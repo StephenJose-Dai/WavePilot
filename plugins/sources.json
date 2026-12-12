@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "defaultSource": "pizzanbeer",
+  "fallbackOrder": [
+    "gw8szl",
+    "dvbr",
+    "va2dg",
+    "somfueal",
+    "ke0zvd"
+  ],
+  "sources": {
+    "pizzanbeer": {
+      "label": "Pizzanbeer",
+      "role": "primary",
+      "directoryCandidates": [
+        "http://pizzanbeer.net/droidstar/plugins/",
+        "http://pizzanbeer.net/plugins/"
+      ],
+      "transport": "HTTP",
+      "notes": "原版 Flathub 说明与社区资料引用的默认下载源。"
+    },
+    "gw8szl": {
+      "label": "GW8SZL / DudeStar",
+      "role": "fallback",
+      "directoryCandidates": [
+        "http://dudestar.gw8szl.co.uk/Droidstar/Vocoder%20Plugins/",
+        "http://dudestar.gw8szl.co.uk/Droidstar/"
+      ],
+      "transport": "HTTP",
+      "notes": "DudeStar / 兼容声码器社区镜像，目录与文件路径有不同写法。"
+    },
+    "dvbr": {
+      "label": "DVBR",
+      "role": "fallback",
+      "directoryCandidates": [
+        "https://cloud.dvbr.net/droidstar/vocoders/"
+      ],
+      "transport": "HTTPS",
+      "notes": "可检索到各平台插件文件目录；页面列出的文件时间为 2025-06-16。"
+    },
+    "va2dg": {
+      "label": "VA2DG",
+      "role": "fallback",
+      "directoryCandidates": [
+        "https://va2dg.ca/dl/droidstar/"
+      ],
+      "transport": "HTTPS",
+      "notes": "社区资料列为备用下载源，目录内容需运行时探测。"
+    },
+    "somfueal": {
+      "label": "Somfueal",
+      "role": "fallback",
+      "directoryCandidates": [
+        "http://somfueal.es/DroidStar/"
+      ],
+      "transport": "HTTP",
+      "notes": "页面列出多平台声码器插件，标注由 pizzanbeer.net 提供。"
+    },
+    "ke0zvd": {
+      "label": "KE0ZVD",
+      "role": "fallback-limited",
+      "directoryCandidates": [
+        "https://ke0zvd.com/droidStar/"
+      ],
+      "directFiles": [
+        "vocoder_plugin.android.arm",
+        "vocoder_plugin.android.arm64"
+      ],
+      "transport": "HTTPS",
+      "notes": "已找到 Android ARM / ARM64 直链，不能作为所有平台的通用镜像。"
+    },
+    "kapihan": {
+      "label": "KAPIHAN Network",
+      "role": "reference-only",
+      "directoryCandidates": [],
+      "reference": "https://kapihan.net/connect/resources/files/droidstar-vocoders.php",
+      "transport": "HTTPS",
+      "notes": "资源索引页列出旧版文件信息，并链接回 Pizzanbeer；不是独立自动下载镜像。"
+    }
+  },
+  "releaseVersion": "26.12.12.0130",
+  "selectionPolicy": {
+    "defaultSource": "pizzanbeer",
+    "defaultFallbackOrder": [
+      "gw8szl",
+      "dvbr",
+      "va2dg",
+      "somfueal",
+      "ke0zvd"
+    ],
+    "manualSelection": "use_selected_source_only",
+    "customUrl": "use_custom_url_only",
+    "fallbackOnlyWhenDefaultSelected": true
+  }
+}

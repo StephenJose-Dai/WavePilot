@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1c2d">
+<title>使用手册 · 频航 WavePilot</title>
+<meta name="description" content="按平台安装 WavePilot，学习配置数字电台节点、查看实时字段、导出通联日志和解决常见问题。">
+<link rel="icon" href="web/icon.png"><link rel="stylesheet" href="web/site.css">
+<script defer src="web/site.js"></script><script defer src="web/manual.js"></script></head>
+<body>
+<header><nav class="wrap" aria-label="网站导航">
+<a class="brand" href="index.html"><img width="36" height="36" src="web/icon.png" alt="">频航 <strong>WavePilot</strong></a>
+<a href="index.html">下载中心</a><a href="manual.html" aria-current="page">使用手册</a>
+<a href="https://github.com/StephenJose-Dai/WavePilot" class="git"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
+</nav></header>
+<main class="wrap handbook">
+<aside>
+<div class="overline">WAVEPILOT GUIDE</div><h1>使用手册</h1>
+<label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="搜索章节或关键词" aria-label="搜索手册" autocomplete="off"></label>
+<div id="contents">
+<div><b>开始使用</b><a href="#intro">认识频航</a><a href="#windows">安装 Windows 版</a><a href="#mac">安装 macOS 版</a><a href="#apple">安装 iPhone 和 iPad 版</a><a href="#android">安装 Android 手机和平板版</a></div>
+<div><b>电台操作</b><a href="#connect">连接第一个节点</a><a href="#log">实时字段与通联记录</a><a href="#location">定位、地图与隐私</a><a href="#desktop">置顶、托盘与自启</a></div>
+<div><b>维护与开发</b><a href="#updates">软件更新</a><a href="#help">常见问题</a><a href="#build">编译与发布</a></div>
+</div>
+<p id="noresults" role="status" hidden>没有匹配的章节，请换个关键词。</p>
+</aside>
+<div class="reader">
+<div class="crumbs"><span id="section">使用手册</span><span id="step"></span></div>
+<article id="intro">
+<h2>认识频航</h2>
+<p class="lead">频航 WavePilot 是一款正在开发的数字业余无线电客户端。它把服务器、当前台站、通话组和发言记录放在同一个工作区。</p>
+<figure><a href="web/console.png" target="_blank" rel="noopener"><img src="web/console.png" alt="频航数字电台控制台"></a><figcaption>桌面客户端截图，使用示例数据。点击图片可查看原图。</figcaption></figure>
+<h3>第一次使用</h3>
+<ol><li>到 <a href="index.html#downloads">下载中心</a> 选择设备和架构。若尚无公开版本，可在 GitHub Actions 自行编译。</li><li>使用安装版时完成权限检查，再按 <a href="#connect">连接第一个节点</a> 配置自己的身份。手机端部分页面位于底栏的「更多」。</li></ol>
+<div class="callout"><b>测试范围</b>原生端可测试 DMR 登录、心跳、来话帧信息和会话记录。语音编解码、实际发射与通联录音尚未接入。</div>
+</article>
+<article id="windows">
+<h2>安装 Windows 版</h2>
+<p class="lead">先在「设置 → 系统 → 系统信息」查看系统类型，再按下表选择 <a href="index.html?device=Windows#downloads">EXE 安装包</a>。</p>
+<table><thead><tr><th>设备</th><th>架构</th></tr></thead><tbody><tr><td>Intel 或 AMD，64 位 Windows 10 / 11</td><td>x64</td></tr><tr><td>基于 ARM 的 64 位 Windows 10 / 11</td><td>ARM64</td></tr><tr><td>32 位 Windows 10</td><td>x86</td></tr></tbody></table>
+<ol><li>从本项目 Release 下载 EXE 与 <code>SHA256SUMS.txt</code>。在下载目录打开 PowerShell 执行下面的命令，核对同名文件的校验值。</li></ol>
+<pre><code>Get-FileHash .\WavePilot-Windows-*.exe -Algorithm SHA256</code></pre>
+<ol start="2"><li>确认来源和摘要无误后运行安装程序。当前默认构建没有 Windows 发布者签名。在受管设备上请遵循管理员要求。</li><li>首次运行需要 WebView2。遇到白屏或运行时缺失时，安装或修复 <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft WebView2 Runtime</a> 后重试。</li></ol>
+<p>当前构建目标从 Windows 10 起步。Windows 7 不在支持范围内。</p>
+</article>
+<article id="mac">
+<h2>安装 macOS 版</h2>
+<p class="lead">Intel 和 Apple Silicon 共用一份 <a href="index.html?device=macOS#downloads">Universal DMG</a>。下载中心提供的是直接分发版本。</p>
+<ol><li>下载 DMG 和同一 Release 下的校验文件，在终端核对 SHA-256。</li></ol>
+<pre><code>cd ~/Downloads
+shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
+<ol start="2"><li>打开 DMG，将频航拖入「应用程序」，弹出磁盘映像，再从「应用程序」启动。</li><li>默认构建使用本机临时签名，未经过 Apple 公证。若仅提示开发者无法验证，请核对来源与摘要后，参考 <a href="https://support.apple.com/zh-cn/102445">Apple 安全打开应用指南</a>，在「系统设置 → 隐私与安全性」查看是否提供「仍要打开」。</li><li>按需授予麦克风和定位权限。桌面设备没有可靠定位源时，可以选择区域级 IP 估算。</li></ol>
+<div class="callout">如果系统报告恶意软件、文件损坏或校验值不一致，请停止安装。无需关闭系统的安全保护。</div>
+</article>
+<article id="apple">
+<h2>安装 iPhone 和 iPad 版</h2>
+<p class="lead">选择 <a href="index.html?device=iPhone#downloads">iPhone 版</a> 或 <a href="index.html?device=iPad#downloads">iPad 版</a>。目标为 iOS 或 iPadOS 15 及以上的 ARM64 真机。两种设备使用独立的 IPA。</p>
+<div class="callout"><b>先看文件名</b>含 <code>Unsigned</code> 的文件是待签名安装包，Safari 下载完成后不能直接安装。公司受管设备可能还会禁止个人签名应用。</div>
+<h3>已有 IPA，用个人账户签名</h3>
+<ol><li>先核对 GitHub Release 中的 SHA-256。准备电脑和自己的 Apple 账户。可参考第三方工具 <a href="https://faq.altstore.io/altstore-classic">AltStore Classic 官方说明</a>，了解兼容系统及账户要求。</li><li>按工具官方步骤在 Windows 或 Mac 安装 AltServer，通过 USB 连接并信任自己的设备，将 AltStore Classic 安装到设备。按系统提示信任自己的开发者身份。较新的系统可能需要启用开发者模式。</li><li>将已核验的 IPA 放到设备「文件」中。打开 AltStore Classic 的 My Apps，使用加号选择对应 IPA，让工具用你的账户签名并安装。使用该工具前请自行确认其来源及账户隐私要求。</li><li>免费个人签名一般需要每 7 天刷新。请在到期前按工具要求连接电脑并刷新。更新时沿用同一账户与应用标识，提前导出重要记录。</li></ol>
+<h3>有 Mac，从源码安装到自己的设备</h3>
+<p>在 Xcode 登录 Apple 账户，按 <a href="#build">编译指南</a> 初始化 iOS 工程。打开 Xcode 工程，在 Signing &amp; Capabilities 开启自动签名，选择自己的 Personal Team，改用唯一的 Bundle Identifier，选择已配对的真机并运行。免费团队的描述文件通常 7 天后过期，到期需重新签名。</p>
+<p>若维护者提供 Ad Hoc 签名包，只有已写入描述文件的设备才可使用，可由维护者通过 Apple Configurator 安装。不要向项目提交 Apple 账户密码、私钥或设备标识。<a href="https://developer.apple.com/support/compare-memberships/">查看 Apple 账户限制</a></p>
+<div class="pair"><a href="web/iphone.png"><img loading="lazy" src="web/iphone.png" alt="iPhone 浅色控制台预览"></a><a href="web/ipad.png"><img loading="lazy" src="web/ipad.png" alt="iPad 横屏控制台预览"></a></div>
+</article>
+<article id="android">
+<h2>安装 Android 手机和平板版</h2>
+<p class="lead">适用于 Android 7.0 及以上。先选 <a href="index.html?device=Android#downloads">Android 手机</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不确定处理器时，选通用版。</p>
+<table><thead><tr><th>包名中的标识</th><th>适用设备</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常见 64 位 ARM 手机及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系统</td></tr><tr><td>x86 / x86_64</td><td>对应 32 或 64 位 Intel 设备与模拟器</td></tr><tr><td>universal</td><td>包含上述四种原生库</td></tr></tbody></table>
+<ol><li>核对 APK 来源及 SHA-256。由文件管理器打开，按系统要求允许当前来源安装。完成后可收回该来源的授权。</li><li>若设备受组织管理或所在地区要求开发者验证，遵循设备显示的安装和验证流程。系统 WebView 过旧时请先更新。</li><li>首次启动按需允许精确定位和麦克风。权限被拒绝时，在应用信息的权限页恢复后重新检查。</li></ol>
+<div class="callout"><b>保留本地记录</b>升级要保持相同包名和签名密钥。手机包和 Pad 包数据独立。若测试包使用另一把临时密钥，请先导出记录，避免直接卸载丢失数据。</div>
+</article>
+<article id="connect">
+<h2>连接第一个节点</h2>
+<p class="lead">下面以 DMR 为例。使用自己的合法呼号、数字 ID 和已获准访问的节点。</p>
+<h3>1　选择协议和服务器</h3>
+<p>打开「服务器列表」，选择 DMR，点击「同步当前协议」。按名称筛选并选择节点，也可按照管理员提供的主机名、端口添加。目录同步失败时先检查网络，切换服务器前请断开当前连接。</p>
+<figure><a href="web/servers.png"><img loading="lazy" src="web/servers.png" alt="服务器列表与手动添加节点入口"></a><figcaption>截图中的测试节点仅供说明。请使用实际可访问的节点。</figcaption></figure>
+<h3>2　保存账户与目标</h3>
+<p>在「账户与身份」同步或填写呼号、DMR ID，核对 ESSID、目标 TGID 与时隙。按节点选择鉴权方式。需要热点密码的节点请使用节点专用密码，切勿填写网站登录密码。</p>
+<figure><a href="web/account.png"><img loading="lazy" src="web/account.png" alt="身份设置和 DMR 网络参数"></a></figure>
+<p>桌面端可勾选「记住当前节点密码」并保存，密码交给系统凭据库。移动端需要使用密码的节点目前按会话输入。</p>
+<h3>3　确认登录</h3>
+<p>返回电台控制台，核对协议、节点和 TGID 后点击连接。收到节点确认才显示已连接。若已登录但无来话，请核对通话组订阅、节点路由以及当前是否有人发言。登录成功本身不会产生语音。</p>
+</article>
+<article id="log">
+<h2>实时字段与通联记录</h2>
+<p class="lead">一段连接可以有多位台站轮流发言。主记录概括整次会话，时间轴保留每一段发言及当时的标识。</p>
+<table><thead><tr><th>字段</th><th>如何理解</th></tr></thead><tbody><tr><td>Callsign</td><td>呼号，可能在收到源 ID 后补全。</td></tr><tr><td>SrcID</td><td>当前发言台站的源 ID。</td></tr><tr><td>DestID</td><td>本段目标 ID，可能是通话组或个人。</td></tr><tr><td>GWID</td><td>该帧报告的网关 ID，可能与发言者不同。</td></tr><tr><td>Info</td><td>例如 Slot2 Group 33 表示时隙 2、组呼、十六进制帧序号 33。组号看 DestID。</td></tr></tbody></table>
+<p>在控制台查看实时字段。无上报时显示空值或破折号。DMR 帧序号随发言变化，结束时保留最后一次有效值。</p>
+<figure><a href="web/log.png"><img loading="lazy" src="web/log.png" alt="按协议和 ID 筛选历史会话"></a></figure>
+<h3>查找、展开、导出</h3>
+<ol><li>打开「通联记录」，按协议筛选，输入呼号或 ID。列表显示会话最近一段发言。</li><li>点击详情，按参与台站和时间线查看各段 RX / TX、时长、目标和网关。多人轮流发言时无须为每个呼号重新连接。</li><li>点击导出 CSV。浏览器或系统支持下载时，选择保存位置。移动端 WebView 的导出能力取决于平台，卸载前请确认文件可以打开。</li></ol>
+<figure><a href="web/segments.png"><img loading="lazy" src="web/segments.png" alt="参与台站与分段时间轴"></a></figure>
+</article>
+<article id="location">
+<h2>定位、地图与隐私</h2>
+<p>在「电台控制台」或「位置与地图」查看双方位置。两页共用视图，拖动或缩放后切换页面仍保留当前范围。选择「显示双方」恢复自动取景，选择「地图定位到本机」只看自己。</p>
+<ul><li>对方没有上报位置时，界面会等待有效 GPS。登记地址与实时位置是两个不同的字段。</li><li>桌面设备没有 GNSS 时可明确同意 IP 区域估算。估算结果无法代表精确位置。</li><li>底图与天气需要联网。没有加载出底图时，先检查网络再点重新加载。</li><li>通联记录在本机保存，历史位置保留行政区文本。呼号查询、天气、地图和区域解析可能使用外部服务。</li></ul>
+<p>安装版在中国区域可直连高德标准地图。若未配置或加载超时，应用会尝试公开备用底图。检查网络后可点击「重新加载」。</p>
+<p>向他人提交日志前，请移除精确坐标、真实账户、密码和令牌。</p>
+</article>
+<article id="desktop">
+<h2>置顶、托盘与自启</h2>
+<ul><li><b>置顶</b>　点击桌面标题栏右侧的图钉。再次点击解除，成功应用后会记住选择。</li><li><b>关闭窗口</b>　点击 X 后选「是」退出程序，选「否」隐藏到托盘并继续运行。要恢复界面，请从系统托盘或菜单栏图标选择打开。没有托盘时请按弹窗提示操作。</li><li><b>开机自启</b>　在「电台控制台 → 快速设置」打开开机自启。设置在当前用户登录时生效。</li><li><b>自动连接</b>　独立开关默认开启。已保存节点、身份和凭据，权限与网络就绪后会尝试登录。关闭自动连接仍可手动登录。</li></ul>
+<p>手机和平板不显示桌面标题栏。移动系统切到后台后可能暂停网络，不保证后台持续接收。</p>
+</article>
+<article id="updates">
+<h2>软件更新</h2>
+<p>进入「关于软件 → 软件更新」。启动后自动检查默认开启，前台运行期间每 6 小时检查一次。也可以随时点击「检查更新」。声码器插件使用独立设置。</p>
+<figure><a href="web/about.png"><img loading="lazy" src="web/about.png" alt="关于软件中的主程序更新设置"></a><figcaption>在「软件更新」中核对关联仓库并检查更新。</figcaption></figure>
+<p>发现新版时可查看更新说明。选择「稍后再说」后，本次运行不重复自动提示同一版本。选择「现在更新」后才开始下载或打开对应页面。</p>
+<ul><li>启用 Tauri 验签的桌面版先下载校验，成功后会断开会话并开始安装，请在通联结束后更新。</li><li>其余桌面版与 Android 通过系统下载并安装。Android 应保持相同应用系列与签名。</li><li>iPhone 和 iPad 请使用原来的个人签名或登记设备的安装渠道。</li></ul>
+</article>
+<article id="help">
+<h2>常见问题</h2>
+<h3>能连接但没有声音，发射按钮也不可用</h3><p>当前原生版本主要验证节点登录、发言元数据和历史记录，语音解码播放、发射及实际录音暂未开放。</p>
+<h3>无法登录或没有自动连接</h3><p>确认网络、节点地址、端口、身份、鉴权方式和密码，查看「系统日志」的登录应答。IPv6 优先默认开启，若当地 IPv6 路由不正常，可临时关闭并对比。移动端需要密码时请手动输入。</p>
+<h3>没有安装包或下载按钮不可用</h3><p>下载页只读取公开正式版。尚未发布、所选架构没有附件或 GitHub API 请求受限时，请查看 <a href="https://github.com/StephenJose-Dai/WavePilot/releases">全部 Release</a>。Actions 测试构件不会自动变成正式版。</p>
+<h3>iPhone 上安装几天后打不开</h3><p>检查个人开发签名是否已到期，按原方式刷新或重新签名。Android 更新失败时请检查新旧包名和密钥。请先备份记录。</p>
+<h3>如何报告问题</h3><p>提交 <a href="https://github.com/StephenJose-Dai/WavePilot/issues">GitHub Issue</a> 时提供版本、系统、架构、复现步骤和去敏日志，并注明安装包来源。</p>
+</article>
+<article id="build">
+<h2>编译与发布</h2>
+<p>推荐从仓库 Actions 运行 <b>WavePilot Packages</b>。不勾选发布时可无密钥试编译，在本次运行的 Artifacts 下载结果。Android 测试密钥仅当前运行有效。</p>
+<h3>本地启动</h3>
+<p>安装 Node.js 24、Rust stable、Python 3.12 和 <a href="https://v2.tauri.app/start/prerequisites/">对应平台的 Tauri 构建依赖</a>，在项目根目录运行以下命令。</p>
+<pre><code>npm ci --ignore-scripts
+npm run dev</code></pre>
+<p>桌面本地发布包使用 <code>npm run build</code>。</p>
+<h3>高德地图（可选）</h3>
+<p>在仓库的 Actions Secrets 填写 <code>AMAP_KEY</code>，使用 Web 端（JS API）类型。如高德要求配套安全密钥，再添加 <code>AMAP_SECURITY_CODE</code>。更新后需重新打包。客户端直连高德，安装包中的凭据可以被提取，请给项目单独设置 Key 和配额。</p>
+<h3>第一次公开发布</h3>
+<ol><li>安装 JDK，运行 <code>python scripts/setup-android.py</code>，按说明配置四个 Android Secrets，备份密钥和密码。</li><li>输入递增版本号，勾选发布。默认 iPhone 和 iPad 均生成需用户个人重签的 IPA。没有 Apple 付费证书时请保持 Ad Hoc 关闭。</li><li>检查 Release 中的源码、安装包、更新清单和校验文件。再通过本网站试下载。</li></ol>
+<p>查看 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整编译命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布配置</a>。</p>
+</article>
+<div class="pager"><a class="link" id="prev" hidden></a><a class="link" id="next" hidden></a></div>
+</div>
+</main>
+<footer><div class="wrap"><span>频航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下载中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反馈问题 ↗</a></div></footer>
+</body></html>

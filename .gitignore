@@ -1,0 +1,19 @@
+# Local-only map credentials
+ui/map-config.local.js
+node_modules/
+**/target/
+src-tauri/gen/schemas/
+__pycache__/
+src-tauri/gen/
+out/
+.env*
+*.jks
+*.keystore
+*.p12
+*.p8
+*.pfx
+*.pem
+*.mobileprovision
+*.key
+*.key.pub
+keystore.properties

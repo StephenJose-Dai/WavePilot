@@ -1,0 +1,294 @@
+use semver::Version;
+use serde_json::{json, Value};
+
+pub fn normalize(label: &str) -> Result<Version, String> {
+    let text = label
+        .strip_prefix('v')
+        .or_else(|| label.strip_prefix('V'))
+        .unwrap_or(label);
+    let parts: Vec<_> = text.split('.').collect();
+    let err = || "无效的发行版本号".to_string();
+    if parts.len() == 4 {
+        if !parts
+            .iter()
+            .zip([2, 2, 2, 4])
+            .all(|(v, len)| v.len() == len && v.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(err());
+        }
+        let a: Vec<u64> = parts.iter().map(|v| v.parse().unwrap()).collect();
+        let max = match a[1] {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if a[0] % 4 == 0 => 29,
+            2 => 28,
+            _ => 0,
+        };
+        if a[2] == 0 || a[2] > max || a[3] / 100 > 23 || a[3] % 100 > 59 {
+            return Err(err());
+        }
+        return Ok(Version::new(a[0], a[1] * 100 + a[2], a[3]));
+    }
+    let v = Version::parse(text).map_err(|_| err())?;
+    if v == Version::new(0, 0, 0)
+        || !v.pre.is_empty()
+        || !v.build.is_empty()
+        || v.major > 99
+        || v.minor >= 2000
+        || v.patch >= 10000
+    {
+        return Err(err());
+    }
+    Ok(v)
+}
+
+pub fn platform(os: &str, arch: &str, variant: &str) -> String {
+    let abi = match arch {
+        "arm" => "armeabi-v7a",
+        "aarch64" => "arm64-v8a",
+        v => v,
+    };
+    match os {
+        "windows" => format!("windows-{}", if arch == "x86" { "i686" } else { arch }),
+        "macos" => format!("darwin-{arch}"),
+        "ios" => {
+            if variant == "ipad" {
+                "ipad-arm64".into()
+            } else {
+                "iphone-arm64".into()
+            }
+        }
+        "android" => format!(
+            "{}-{abi}",
+            if variant == "androidpad" {
+                "androidpad"
+            } else {
+                "android"
+            }
+        ),
+        _ => "other".into(),
+    }
+}
+pub fn validate_repo(s: &str) -> bool {
+    let parts: Vec<_> = s.split('/').collect();
+    parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.len() <= 100
+                && *p != "."
+                && *p != ".."
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        })
+}
+pub fn evaluate(
+    data: &Value,
+    repo: &str,
+    key: &str,
+    current: &Version,
+    signed: bool,
+) -> Result<Value, String> {
+    if !validate_repo(repo) {
+        return Err("未配置 GitHub 仓库".into());
+    }
+    let manual = data.get("tag_name").is_some();
+    let label = if manual {
+        if data["draft"] != false || data["prerelease"] != false {
+            return Err("仅检查正式版".into());
+        }
+        data["tag_name"].as_str().unwrap_or("")
+    } else {
+        if data["schema"] != 1 || data["repository"] != repo {
+            return Err("更新源与当前仓库不匹配".into());
+        }
+        data["displayVersion"].as_str().unwrap_or("")
+    };
+    let v = normalize(label)?;
+    if !manual && data["version"] != v.to_string() {
+        return Err("更新清单版本不一致".into());
+    }
+    if &v <= current {
+        return Ok(json!({"status":"current","latest":label}));
+    }
+    let notes = data[if manual { "body" } else { "notes" }]
+        .as_str()
+        .unwrap_or("")
+        .chars()
+        .take(1600)
+        .collect::<String>();
+    let tag = if manual {
+        label.to_owned()
+    } else {
+        format!("v{label}")
+    };
+    let base = format!("https://github.com/{repo}/releases");
+    let mut url = format!("{base}/tag/{tag}");
+    let mut action = "release";
+    if !manual {
+        let Some(file) = data["downloads"][key].as_str() else {
+            return Ok(json!({"status":"unavailable","latest":label}));
+        };
+        let expected_file = match key {
+            "windows-i686" => format!("WavePilot-Windows-x86-{label}.exe"),
+            "windows-x86_64" => format!("WavePilot-Windows-x64-{label}.exe"),
+            "windows-aarch64" => format!("WavePilot-Windows-arm64-{label}.exe"),
+            "darwin-x86_64" | "darwin-aarch64" => format!("WavePilot-macOS-universal-{label}.dmg"),
+            "ipad-arm64" | "iphone-arm64" => {
+                let name = if key == "ipad-arm64" {
+                    "iPad"
+                } else {
+                    "iPhone"
+                };
+                let marker = match data["appleSigning"].as_str() {
+                    Some("unsigned") => "-Unsigned",
+                    Some("ad-hoc") | None => "",
+                    _ => return Err("未知的 Apple 签名类型".into()),
+                };
+                format!("WavePilot-{name}-arm64{marker}-{label}.ipa")
+            }
+            _ => {
+                let (flavor, abi) = key.split_once('-').ok_or("未知设备")?;
+                let product = match flavor {
+                    "android" => "Android",
+                    "androidpad" => "AndroidPad",
+                    _ => return Err("未知设备".into()),
+                };
+                if !matches!(
+                    abi,
+                    "x86" | "x86_64" | "arm64-v8a" | "armeabi-v7a" | "universal"
+                ) {
+                    return Err("未知架构".into());
+                }
+                format!("WavePilot-{product}-{abi}-{label}.apk")
+            }
+        };
+        if file != expected_file {
+            return Err("更新包与平台、架构或版本不匹配".into());
+        }
+        if !matches!(key, "ipad-arm64" | "iphone-arm64") {
+            url = format!("{base}/download/{tag}/{file}");
+            action = "download";
+        }
+        if signed && (key.starts_with("windows-") || key.starts_with("darwin-")) {
+            let target = &data["platforms"][key];
+            let expected = if let Some(prefix) = url.strip_suffix(".dmg") {
+                format!("{prefix}.app.tar.gz")
+            } else {
+                url.clone()
+            };
+            if target["url"] != expected || target["signature"].as_str().unwrap_or("").is_empty() {
+                return Err("新版缺少对应平台的有效签名清单，已停止更新".into());
+            }
+            url = expected;
+            action = "install";
+        }
+    }
+    Ok(
+        json!({"status":"new","latest":label,"version":v.to_string(),"action":action,
+              "url":url,"notes":notes,"platform":key,"appleSigning":data["appleSigning"]}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const REPO: &str = "example/WavePilot";
+    fn sample() -> Value {
+        json!({"schema":1,"repository":REPO,"displayVersion":"26.12.13.0001",
+          "version":"26.1213.1","downloads":{"windows-i686":"WavePilot-Windows-x86-26.12.13.0001.exe",
+          "androidpad-x86_64":"WavePilot-AndroidPad-x86_64-26.12.13.0001.apk",
+          "ipad-arm64":"WavePilot-iPad-arm64-26.12.13.0001.ipa"}})
+    }
+    #[test]
+    fn calendar_and_semver() {
+        assert!(normalize("26.12.13.0001").unwrap() > normalize("26.12.12.2359").unwrap());
+        assert!(normalize("v1.10.0").unwrap() > normalize("1.9.9").unwrap());
+        for s in [
+            "v1.0.0-rc",
+            "26.02.29.1315",
+            "26.13.01.0000",
+            "26.12.31.2360",
+            "xyz",
+            "../1.2",
+        ] {
+            assert!(normalize(s).is_err());
+        }
+    }
+    #[test]
+    fn routing() {
+        assert_eq!(platform("windows", "x86", "desktop"), "windows-i686");
+        assert_eq!(platform("macos", "aarch64", "desktop"), "darwin-aarch64");
+        assert_eq!(platform("android", "arm", "android"), "android-armeabi-v7a");
+        assert_eq!(
+            platform("android", "x86_64", "androidpad"),
+            "androidpad-x86_64"
+        );
+        let current = normalize("26.12.12.2231").unwrap();
+        let check = |k| evaluate(&sample(), REPO, k, &current, false).unwrap();
+        assert_eq!(check("androidpad-x86_64")["action"], "download");
+        assert_eq!(check("ipad-arm64")["action"], "release");
+        assert_eq!(check("android-x86")["status"], "unavailable");
+    }
+    #[test]
+    fn apple_device_and_signing() {
+        assert_eq!(platform("ios", "aarch64", "iphone"), "iphone-arm64");
+        assert_eq!(platform("ios", "aarch64", "ipad"), "ipad-arm64");
+        let mut data = sample();
+        data["appleSigning"] = json!("unsigned");
+        let current = Version::new(1, 0, 0);
+        assert!(evaluate(&data, REPO, "ipad-arm64", &current, false).is_err());
+        data["downloads"]["iphone-arm64"] =
+            json!("WavePilot-iPhone-arm64-Unsigned-26.12.13.0001.ipa");
+        let offer = evaluate(&data, REPO, "iphone-arm64", &current, false).unwrap();
+        assert_eq!(offer["action"], "release");
+        assert_eq!(offer["appleSigning"], "unsigned");
+        assert!(offer["url"]
+            .as_str()
+            .unwrap()
+            .ends_with("/tag/v26.12.13.0001"));
+    }
+    #[test]
+    fn verification() {
+        let mut data = sample();
+        let key = "windows-i686";
+        let current = normalize("26.12.12.2231").unwrap();
+        assert!(evaluate(&data, REPO, key, &current, true).is_err());
+        let link = evaluate(&data, REPO, key, &current, false).unwrap();
+        data["platforms"][key] = json!({"url":link["url"],"signature":"placeholder"});
+        assert_eq!(
+            evaluate(&data, REPO, key, &current, true).unwrap()["action"],
+            "install"
+        );
+        data["platforms"][key]["url"] = json!("https://example.org/replaced.exe");
+        assert!(evaluate(&data, REPO, key, &current, true).is_err());
+        data["downloads"][key] = json!("WavePilot-Windows-x64-26.12.13.0001.exe");
+        assert!(evaluate(&data, REPO, key, &current, false).is_err());
+        data["downloads"][key] = json!("../a.exe");
+        assert!(evaluate(&data, REPO, key, &current, false).is_err());
+        assert!(evaluate(&sample(), "other/repo", key, &current, false).is_err());
+    }
+    #[test]
+    fn stable_only() {
+        for label in ["26.12.13.0001", "26.12.14.0001"] {
+            assert_eq!(
+                evaluate(
+                    &sample(),
+                    REPO,
+                    "windows-i686",
+                    &normalize(label).unwrap(),
+                    true
+                )
+                .unwrap()["status"],
+                "current"
+            );
+        }
+        let mut manual = json!({"tag_name":"v2.0.0","draft":false,"prerelease":false});
+        let old = Version::new(1, 0, 0);
+        assert_eq!(
+            evaluate(&manual, REPO, "windows-i686", &old, true).unwrap()["action"],
+            "release"
+        );
+        manual["prerelease"] = json!(true);
+        assert!(evaluate(&manual, REPO, "windows-i686", &old, true).is_err());
+    }
+}

@@ -1,0 +1,12 @@
+[package]
+name = "wavepilot-feed-tests"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[lib]
+path = "../../src-tauri/src/release_feed.rs"
+[dependencies]
+semver = "1"
+serde_json = "1"
+base64 = "0.22"
+minisign-verify = "0.3.2"

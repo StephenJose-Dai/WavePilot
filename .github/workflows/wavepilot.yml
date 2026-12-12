@@ -1,0 +1,352 @@
+name: WavePilot Packages
+run-name: WavePilot ${{ inputs.version || 'test' }} · ${{ inputs.publish && '发布' || '仅构建' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号，如 26.12.12.2300 或 1.2.3。仅构建可留空'
+        required: false
+        type: string
+      publish:
+        description: '全部成功后发布 GitHub Release 并设为 Latest'
+        type: boolean
+        default: false
+      iphone:
+        description: '构建 iPhone IPA，默认由安装者重签'
+        type: boolean
+        default: true
+      apple_ad_hoc:
+        description: '使用 Apple Ad Hoc 签名（可选，需证书，公开 IPA 会披露登记的设备标识）'
+        type: boolean
+        default: false
+      ipad:
+        description: '构建 iPad IPA，默认由安装者重签'
+        type: boolean
+        default: true
+      notes:
+        description: '更新说明，会显示在客户端确认框'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+  CARGO_NET_RETRY: '5'
+  PYTHONUTF8: '1'
+  WP_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+  PUBLISH: ${{ inputs.publish }}
+  INCLUDE_IPAD: ${{ inputs.ipad }}
+  INCLUDE_IPHONE: ${{ inputs.iphone }}
+  IOS_SIGNED: ${{ inputs.apple_ad_hoc }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.display }}
+      apple_devices: ${{ steps.plan.outputs.apple_devices }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate version, packaging and signing settings
+        id: plan
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          HAS_ANDROID: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_STORE_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+          HAS_APPLE: ${{ secrets.IOS_CERTIFICATE != '' && secrets.IOS_MOBILE_PROVISION != '' && vars.APPLE_DEVELOPMENT_TEAM != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: python scripts/ci/release.py plan
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check packaging logic
+        run: |
+          node --test tests/map-config.test.mjs
+          python tests/release_test.py
+          cargo test --locked --manifest-path tests/feed/Cargo.toml
+      - name: Archive the versioned source tree
+        env:
+          WP_VERSION: ${{ steps.plan.outputs.display }}
+        run: python scripts/ci/release.py source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-source
+          path: out/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  desktop:
+    needs: prepare
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, label: Windows-x86, target: i686-pc-windows-msvc, bundle: nsis}
+          - {os: windows-2025, label: Windows-x64, target: x86_64-pc-windows-msvc, bundle: nsis}
+          - {os: windows-2025, label: Windows-arm64, target: aarch64-pc-windows-msvc, bundle: nsis}
+          - {os: macos-15, label: macOS-universal, target: universal-apple-darwin, bundle: 'app,dmg'}
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+      WP_TARGET: ${{ matrix.target }}
+      WP_BUNDLE: ${{ matrix.bundle }}
+      WP_LABEL: ${{ matrix.label }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          else
+            rustup target add "$WP_TARGET"
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run tauri -- icon WaveTrail-App-Icon.png
+      - name: Stamp desktop version and update endpoint
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+        run: python scripts/ci/release.py configure desktop
+      - name: Configure AMap for the app only
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+        run: node scripts/prepare-map-config.mjs --from-actions
+      - name: Windows NSIS
+        if: runner.os == 'Windows'
+        run: npm run tauri -- build --ci --target "$WP_TARGET" --bundles "$WP_BUNDLE"
+      - name: macOS universal DMG and app
+        if: runner.os == 'macOS'
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_DEVELOPMENT_TEAM }}
+        run: |
+          if [[ -z "$APPLE_SIGNING_IDENTITY" ]]; then
+            unset APPLE_SIGNING_IDENTITY APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            echo "::warning::Ad hoc macOS signature only. No Apple notarization."
+          elif [[ -z "$APPLE_ID" || -z "$APPLE_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            echo "::warning::No notarization credentials."
+          fi
+          npm run tauri -- build --ci --target "$WP_TARGET" --bundles "$WP_BUNDLE"
+      - name: Remove temporary map configuration
+        if: always()
+        shell: bash
+        run: rm -f ui/map-config.local.js
+      - name: Verify architectures and collect
+        run: python scripts/ci/release.py desktop "$WP_TARGET" "$WP_LABEL"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-${{ matrix.label }}
+          path: out/*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [android, androidpad]
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+      FLAVOR: ${{ matrix.flavor }}
+      CARGO_BUILD_JOBS: '3'
+      GRADLE_OPTS: '-Dorg.gradle.workers.max=2'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK, NDK and Rust targets
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - name: Generate a clean Android project
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          python scripts/ci/release.py configure "$FLAVOR"
+          npm run tauri -- android init --ci --skip-targets-install
+          npm run tauri -- icon WaveTrail-App-Icon.png
+          python scripts/ci/mobile.py android-init
+      - name: Configure AMap for the app only
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+        run: node scripts/prepare-map-config.mjs --from-actions
+      - name: Build four ABI packages and universal APK
+        run: |
+          npm run tauri -- android build --ci --apk --split-per-abi
+          npm run tauri -- android build --ci --apk
+      - name: Remove temporary map configuration
+        if: always()
+        shell: bash
+        run: rm -f ui/map-config.local.js
+      - name: Align, sign and verify all five APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: python scripts/ci/mobile.py android-sign "$FLAVOR"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-${{ matrix.flavor }}
+          path: out/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  apple:
+    name: Apple · ${{ matrix.device }}
+    needs: prepare
+    if: inputs.ipad || inputs.iphone
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(needs.prepare.outputs.apple_devices) }}
+    runs-on: macos-15
+    timeout-minutes: 110
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+      APPLE_DEVELOPMENT_TEAM: ${{ inputs.apple_ad_hoc && vars.APPLE_DEVELOPMENT_TEAM || '' }}
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Generate device-specific iOS project
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          command -v xcodegen || brew install xcodegen
+          command -v pod || brew install cocoapods
+          npm ci --ignore-scripts --no-audit --no-fund
+          python scripts/ci/release.py configure "$DEVICE"
+          if [[ -z "$APPLE_DEVELOPMENT_TEAM" ]]; then unset APPLE_DEVELOPMENT_TEAM; fi
+          npm run tauri -- ios init --ci
+          npm run tauri -- icon WaveTrail-App-Icon.png
+          python scripts/ci/mobile.py apple-init "$DEVICE"
+      - name: Configure AMap for the app only
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+        run: node scripts/prepare-map-config.mjs --from-actions
+      - name: Export Ad Hoc IPA
+        if: env.IOS_SIGNED == 'true'
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
+        run: npm run tauri -- ios build --ci --target aarch64 --export-method release-testing
+      - name: Export unsigned IPA for personal signing
+        if: env.IOS_SIGNED != 'true'
+        run: |
+          unset APPLE_DEVELOPMENT_TEAM
+          echo "::warning::Unsigned IPA. Personal signing is required before installation."
+          npm run tauri -- ios build --ci --target aarch64 --no-sign
+      - name: Remove temporary map configuration
+        if: always()
+        shell: bash
+        run: rm -f ui/map-config.local.js
+      - run: python scripts/ci/mobile.py apple-collect "$DEVICE"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-${{ matrix.device }}
+          path: out/*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  publish:
+    needs: [prepare, desktop, android, apple]
+    if: >-
+      ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
+      needs.desktop.result == 'success' && needs.android.result == 'success' &&
+      (needs.apple.result == 'success' || (!inputs.ipad && !inputs.iphone && needs.apple.result == 'skipped')) }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    concurrency:
+      group: wavepilot-official-release
+      cancel-in-progress: false
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wp-*
+          path: out
+          merge-multiple: true
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify all packages, sign updates, create latest.json and checksums
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          WP_NOTES: ${{ inputs.notes }}
+        run: python scripts/ci/release.py assemble
+      - name: Verify signatures and platform routing with the actual Rust client parser
+        run: cargo run --locked --manifest-path tests/feed/Cargo.toml --bin verify
+      - name: Create draft at the selected commit, verify uploads, then publish as Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/release.py publish

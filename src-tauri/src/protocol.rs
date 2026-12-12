@@ -1,0 +1,837 @@
+// Independent link-layer implementation. Only control messages are sent.
+// No voice encoder, location, or password is included in the station profile.
+#[path = "iax.rs"]
+mod iax;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    io::ErrorKind,
+    net::{ToSocketAddrs, UdpSocket},
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Config {
+    pub mode: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub callsign: String,
+    pub dmr_id: String,
+    pub essid: String,
+    pub module: String,
+    pub cc: u8,
+    pub target: String,
+    pub ipv6: bool,
+    pub auth: String,
+    #[serde(default)]
+    pub iax_user: String,
+}
+
+fn field(text: &str, n: usize) -> Vec<u8> {
+    let mut out = vec![b' '; n];
+    for (d, s) in out.iter_mut().zip(text.bytes()) {
+        if s.is_ascii_graphic() {
+            *d = s;
+        }
+    }
+    out
+}
+fn call(data: &[u8]) -> String {
+    String::from_utf8_lossy(data)
+        .trim_matches([' ', '\0'])
+        .to_string()
+}
+const M17: &[u8] = b" ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
+fn encode17(text: &str) -> Result<[u8; 6], String> {
+    let mut x = 0u64;
+    for c in text.bytes().rev() {
+        x = x * 40 + M17.iter().position(|&b| b == c).ok_or("无效 M17 呼号")? as u64;
+    }
+    Ok(x.to_be_bytes()[2..].try_into().unwrap())
+}
+fn decode17(data: &[u8]) -> String {
+    let mut n = data.iter().fold(0u64, |n, &b| n * 256 + b as u64);
+    if n == 0xffffffffffff {
+        return "ALL".into();
+    }
+    let mut s = String::new();
+    while n > 0 {
+        s.push(M17[(n % 40) as usize] as char);
+        n /= 40;
+    }
+    s.trim().into()
+}
+fn id24(b: &[u8]) -> u32 {
+    u32::from_be_bytes([0, b[0], b[1], b[2]])
+}
+impl Config {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.host.is_empty()
+            || self.port == 0
+            || self.host.len() > 253
+            || self.host.contains(['/', '@', ' ', '\\'])
+        {
+            return Err("服务器地址或端口无效".into());
+        }
+        if self.callsign.len() < 3
+            || self.callsign.len() > 9
+            || !self
+                .callsign
+                .bytes()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'/')
+            || matches!(self.callsign.as_str(), "N0CALL" | "DEMO1")
+        {
+            return Err("请先同步有效的登记呼号".into());
+        }
+        if self.module.len() != 1 || !self.module.as_bytes()[0].is_ascii_uppercase() {
+            return Err("模块无效".into());
+        }
+        match self.mode.as_str() {
+            "IAX" => {
+                if self.iax_user.is_empty()
+                    || self.iax_user.len() > 64
+                    || self.iax_user.chars().any(char::is_control)
+                    || self.auth != "iax"
+                {
+                    return Err("请填写 IAX2 节点注册用户名".into());
+                }
+            }
+            "DMR" => {
+                if self.cc > 15
+                    || self.callsign.len() > 8
+                    || !matches!(self.dmr_id.parse::<u32>(), Ok(1..=16777215))
+                    || !matches!(self.target.parse::<u32>(), Ok(1..=16777215))
+                {
+                    return Err("请检查 DMR ID、呼号、TGID 和色码".into());
+                }
+                if self.essid != "None"
+                    && (self.essid.len() != 2 || !self.essid.bytes().all(|c| c.is_ascii_digit()))
+                {
+                    return Err("ESSID 无效".into());
+                }
+                if !matches!(self.auth.as_str(), "none" | "bm" | "adn" | "tgif" | "dmr") {
+                    return Err("请选择 DMR 网络凭据".into());
+                }
+            }
+            "NXDN" if !matches!(self.target.parse::<u16>(), Ok(1..=65535)) => {
+                return Err("NXDN 目标无效".into())
+            }
+            "REF" | "XRF" | "DCS" if self.callsign.len() > 8 => {
+                return Err("D-STAR 呼号过长".into())
+            }
+            "M17" | "P25" | "NXDN" | "YSF" | "FCS" | "REF" | "XRF" | "DCS" => {}
+            _ => return Err("该协议尚未接入原生登录服务".into()),
+        }
+        Ok(())
+    }
+    fn peer(&self) -> [u8; 4] {
+        let id = self.dmr_id.parse::<u32>().unwrap_or(0);
+        self.essid
+            .parse::<u32>()
+            .map(|ss| id * 100 + ss)
+            .unwrap_or(id)
+            .to_be_bytes()
+    }
+    fn profile(&self) -> Vec<u8> {
+        let mut p = [&b"RPTC"[..], &self.peer()].concat();
+        for (s, len) in [
+            (&self.callsign[..], 8),
+            ("000000000", 9),
+            ("000000000", 9),
+            ("00", 2),
+            (&format!("{:02}", self.cc), 2),
+            ("0.000000", 8),
+            ("0.000000", 9),
+            ("000", 3),
+            ("", 20),
+            ("WavePilot", 19),
+            ("2", 1),
+            ("", 124),
+            ("WavePilot", 40),
+            ("MMDVM", 40),
+        ] {
+            p.extend(field(s, len));
+        }
+        debug_assert_eq!(p.len(), 302);
+        p
+    }
+}
+
+struct Packets {
+    hello: Vec<u8>,
+    ping: Vec<u8>,
+    bye: Vec<u8>,
+}
+impl Packets {
+    fn new(c: &Config) -> Result<Self, String> {
+        let cs = &c.callsign;
+        let (hello, ping, bye) = match c.mode.as_str() {
+            "DMR" => (
+                [&b"RPTL"[..], &c.peer()].concat(),
+                [&b"RPTPING"[..], &c.peer()].concat(),
+                [&b"RPTCL"[..], &c.peer()].concat(),
+            ),
+            "M17" => {
+                let id = encode17(&if cs.len() <= 7 {
+                    format!("{cs:<8}D")
+                } else {
+                    cs.clone()
+                })?;
+                (
+                    [&b"CONN"[..], &id, c.module.as_bytes()].concat(),
+                    [&b"PONG"[..], &id].concat(),
+                    [&b"DISC"[..], &id].concat(),
+                )
+            }
+            "YSF" => {
+                let p = format!("YSFP{cs:<10}").into_bytes();
+                (p.clone(), p, format!("YSFU{cs:<10}").into_bytes())
+            }
+            "P25" => {
+                let mut p = vec![0xf0];
+                p.extend(field(cs, 10));
+                let mut b = p.clone();
+                b[0] = 0xf1;
+                (p.clone(), p, b)
+            }
+            "NXDN" => {
+                let mut p = format!("NXDNP{cs:<10}").into_bytes();
+                p.extend(
+                    c.target
+                        .parse::<u16>()
+                        .map_err(|_| "目标无效")?
+                        .to_be_bytes(),
+                );
+                let mut b = p.clone();
+                b[4] = b'U';
+                (p.clone(), p, b)
+            }
+            "FCS" => {
+                let room = c.name.split_whitespace().next().unwrap_or("");
+                if !room.starts_with("FCS")
+                    || room.len() != 8
+                    || !room[3..].bytes().all(|b| b.is_ascii_digit())
+                    || cs.len() > 6
+                {
+                    return Err("需要 6 位以内呼号与 FCS00101 格式的房间名".into());
+                }
+                let mut p = b"PING".to_vec();
+                p.extend(field(cs, 6));
+                p.extend(room.as_bytes());
+                p.resize(25, 0);
+                (p.clone(), p, b"CLOSE      ".to_vec())
+            }
+            "REF" => (vec![5, 0, 24, 0, 1], vec![3, 96, 0], vec![5, 0, 24, 0, 0]),
+            "XRF" | "DCS" => {
+                let mut p = format!("{cs:<8}D{}\0", c.module).into_bytes();
+                let mut b = p.clone();
+                b[9] = 32;
+                let mut k = format!("{cs:<8}\0").into_bytes();
+                if c.mode == "DCS" {
+                    let reflector = field(&c.name, 8);
+                    p.extend(&reflector);
+                    p.resize(519, 0);
+                    b.extend(&reflector);
+                    k[7] = b'D';
+                    k.extend(&reflector);
+                    k[16] = c.module.as_bytes()[0];
+                }
+                (p, k, b)
+            }
+            _ => return Err("协议未接入".into()),
+        };
+        Ok(Self { hello, ping, bye })
+    }
+}
+fn ack(mode: &str, b: &[u8]) -> bool {
+    match mode {
+        "M17" => b.starts_with(b"ACKN"),
+        "YSF" => b.len() == 14 && b.starts_with(b"YSFP"),
+        "P25" => b.len() == 11 && b[0] == 0xf0,
+        "NXDN" => b.len() == 17 && b.starts_with(b"NXDNP"),
+        "FCS" => matches!(b.len(), 7 | 10) && !b.starts_with(b"NAK"),
+        "XRF" | "DCS" => b.get(10..13) == Some(b"ACK"),
+        _ => false,
+    }
+}
+
+fn send(s: &UdpSocket, b: &[u8]) -> Result<(), String> {
+    s.send(b).map_err(|e| format!("发送控制帧失败：{e}"))?;
+    Ok(())
+}
+fn receive(s: &UdpSocket, buf: &mut [u8]) -> Result<usize, String> {
+    match s.recv(buf) {
+        Ok(n) => Ok(n),
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted
+            ) =>
+        {
+            Ok(0)
+        }
+        Err(e) => Err(format!("接收失败：{e}")),
+    }
+}
+fn login(
+    s: &UdpSocket,
+    c: &Config,
+    p: &Packets,
+    password: &str,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let mut buf = [0; 1024];
+    let mut stage = 0;
+    send(s, &p.hello)?;
+    let mut start = Instant::now();
+    while !cancel.load(Ordering::Acquire) {
+        if start.elapsed() > Duration::from_secs(7) {
+            return Err("登录超时，服务器未确认连接".into());
+        }
+        let n = receive(s, &mut buf)?;
+        let b = &buf[..n];
+        if n == 0 {
+            continue;
+        }
+        if b.starts_with(b"MSTNAK")
+            || b.starts_with(b"NACK")
+            || b.get(10..13) == Some(b"NAK")
+            || b.get(4..8) == Some(b"BUSY")
+            || b.get(4..8) == Some(b"FAIL")
+        {
+            return Err("服务器拒绝登录，请检查账号、网络专用密码和节点".into());
+        }
+        if c.mode == "DMR" && n >= 10 && (b.starts_with(b"RPTACK") || b.starts_with(b"MSTACK")) {
+            match stage {
+                0 => {
+                    let mut proof = [&b"RPTK"[..], &c.peer()].concat();
+                    proof.extend(
+                        Sha256::new()
+                            .chain_update(&b[6..10])
+                            .chain_update(password.as_bytes())
+                            .finalize(),
+                    );
+                    send(s, &proof)?;
+                }
+                _ if b[6..10] != c.peer() => continue,
+                1 => send(s, &c.profile())?,
+                _ => return Ok(()),
+            }
+            stage += 1;
+            start = Instant::now();
+        } else if c.mode == "REF" {
+            if stage == 0 && b == p.hello {
+                let mut data = vec![28, 192, 4, 0];
+                data.extend(c.callsign.as_bytes());
+                data.resize(20, 0);
+                data.extend(b"DV019999");
+                send(s, &data)?;
+                stage = 1;
+                start = Instant::now();
+            } else if stage == 1 && b.get(4..6) == Some(b"OK") {
+                return Ok(());
+            }
+        } else if ack(&c.mode, b) {
+            return Ok(());
+        }
+    }
+    Err("连接已取消".into())
+}
+
+fn voice(mode: &str, b: &[u8]) -> Option<(Value, bool)> {
+    match mode {
+        "DMR" if b.starts_with(b"DMRD") && b.len() >= 53 => {
+            let flags = b[15];
+            let kind = (flags >> 4) & 3;
+            let sub = flags & 15;
+            if kind == 3 || (kind == 2 && !matches!(sub, 1 | 2)) {
+                return None;
+            }
+            let slot = 1 + (flags >> 7);
+            let traffic = if flags & 64 == 0 { "Group" } else { "Private" };
+            let src = id24(&b[5..8]);
+            let dst = id24(&b[8..11]);
+            let gw = u32::from_be_bytes(b[11..15].try_into().ok()?);
+            let stream = u32::from_be_bytes(b[16..20].try_into().ok()?);
+            Some((
+                json!({"sourceId":src,"destinationId":dst,"gatewayId":gw,"streamId":stream.to_string(),"slot":slot,"callType":traffic,"frameNumber":b[4],"info":format!("Slot{slot} {traffic} {:02x}", b[4])}),
+                kind == 2 && sub == 2,
+            ))
+        }
+        "M17" if b.starts_with(b"M17 ") && b.len() == 54 => Some((
+            json!({"callsign":decode17(&b[12..18]),"destinationId":decode17(&b[6..12]),"streamId":u16::from_be_bytes([b[4],b[5]]).to_string(),"info":"M17"}),
+            b[34] & 128 != 0,
+        )),
+        "YSF" if b.starts_with(b"YSFD") && b.len() == 155 => Some((
+            json!({"callsign":call(&b[14..24]),"destinationId":call(&b[24..34]),"gatewayId":call(&b[4..14]),"info":"YSF"}),
+            b[34] & 1 != 0,
+        )),
+        "NXDN" if b.starts_with(b"NXDND") && b.len() == 43 => Some((
+            json!({"sourceId":u16::from_be_bytes([b[5],b[6]]),"destinationId":u16::from_be_bytes([b[7],b[8]]),"info":"NXDN"}),
+            b[9] & 8 != 0,
+        )),
+        "DCS" if b.starts_with(b"0001") && b.len() >= 100 => Some((
+            json!({"callsign":call(&b[31..39]),"destinationId":call(&b[23..31]),"gatewayId":call(&b[7..15]),"streamId":format!("{:02x}{:02x}",b[43],b[44]),"info":"DCS"}),
+            b[45] & 64 != 0,
+        )),
+        _ => None,
+    }
+}
+
+// D-STAR and P25 carry addressing in separate frames. Never substitute
+// the locally configured talkgroup for a missing on-air destination.
+#[derive(Default)]
+struct HeaderState {
+    p25_dest: Option<u32>,
+    dest_seen: Option<Instant>,
+}
+impl HeaderState {
+    fn read(&mut self, mode: &str, raw: &[u8], current: Option<&Value>) -> Option<(Value, bool)> {
+        if mode == "P25" && !raw.is_empty() {
+            match raw[0] {
+                0x65 if raw.len() >= 4 => {
+                    self.p25_dest = Some(id24(&raw[1..4]));
+                    self.dest_seen = Some(Instant::now());
+                }
+                0x66 if raw.len() >= 4 => {
+                    let src = id24(&raw[1..4]);
+                    let mut meta = json!({"sourceId":src,"info":"P25"});
+                    if self
+                        .dest_seen
+                        .take()
+                        .is_some_and(|t| t.elapsed() < Duration::from_millis(500))
+                    {
+                        if let Some(dest) = self.p25_dest.take() {
+                            meta["destinationId"] = json!(dest);
+                        }
+                    } else if let Some(prev) = current.filter(|x| x["sourceId"] == src) {
+                        return Some((prev.clone(), false));
+                    }
+                    return Some((meta, false));
+                }
+                0x80 => {
+                    self.p25_dest = None;
+                    return current.cloned().map(|v| (v, true));
+                }
+                0x62..=0x73 if raw.len() >= 12 => return current.cloned().map(|v| (v, false)),
+                _ => {}
+            }
+            return None;
+        }
+        if matches!(mode, "XRF" | "REF") {
+            let b = if mode == "REF" { raw.get(2..)? } else { raw };
+            if !b.starts_with(b"DSVT") || b.len() < 15 {
+                return None;
+            }
+            let stream = u16::from_be_bytes([b[12], b[13]]).to_string();
+            if b[4] == 0x10 && b.len() >= 56 {
+                return Some((
+                    json!({"callsign":call(&b[42..50]),"destinationId":call(&b[34..42]),"gatewayId":call(&b[18..26]),"streamId":stream,"info":mode}),
+                    false,
+                ));
+            }
+            if b[4] == 0x20 && b.len() >= 27 {
+                return current
+                    .filter(|v| v["streamId"] == stream)
+                    .cloned()
+                    .map(|v| (v, b[14] & 64 != 0));
+            }
+        }
+        voice(mode, raw)
+    }
+}
+
+pub fn run(
+    c: &Config,
+    password: &str,
+    cancel: &AtomicBool,
+    mut emit: impl FnMut(&str, Value),
+) -> Result<(), String> {
+    c.validate()?;
+
+    let mut addresses = (c.host.as_str(), c.port)
+        .to_socket_addrs()
+        .map_err(|e| format!("域名解析失败：{e}"))?
+        .collect::<Vec<_>>();
+    addresses.sort_by_key(|a| a.is_ipv6() != c.ipv6);
+    let mut socket = None;
+    for address in addresses {
+        if cancel.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let Ok(s) = UdpSocket::bind(if address.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        }) else {
+            continue;
+        };
+        if s.connect(address).is_ok() {
+            socket = Some(s);
+            break;
+        }
+    }
+    let s = socket.ok_or("服务器地址不可达")?;
+    s.set_read_timeout(Some(Duration::from_millis(180)))
+        .map_err(|e| e.to_string())?;
+    if c.mode == "IAX" {
+        return iax::run(&s, c, password, cancel, || emit("online", json!({})));
+    }
+    let p = Packets::new(c)?;
+    login(&s, c, &p, password, cancel)?;
+    emit("online", json!({}));
+    let mut buf = [0; 2048];
+    let mut last = Instant::now();
+    let mut ping = last;
+    let mut heard = last;
+    let mut active = None::<Value>;
+    let mut headers = HeaderState::default();
+    let result = (|| {
+        while !cancel.load(Ordering::Acquire) {
+            if last.elapsed() > Duration::from_secs(35) {
+                return Err("服务器心跳超时".into());
+            }
+            if c.mode != "M17" && ping.elapsed() >= Duration::from_secs(5) {
+                send(&s, &p.ping)?;
+                ping = Instant::now();
+            }
+            let n = receive(&s, &mut buf)?;
+            let b = &buf[..n];
+            if active.is_some() && heard.elapsed() > Duration::from_millis(1500) {
+                emit("end", active.take().unwrap());
+            }
+            if n == 0 {
+                continue;
+            }
+            if b.starts_with(b"MSTCL")
+                || b.starts_with(b"MSTNAK")
+                || b.starts_with(b"DISC")
+                || b == p.bye
+            {
+                return Err("服务器已断开连接".into());
+            }
+            if let Some((meta, end)) = headers.read(&c.mode, b, active.as_ref()) {
+                last = Instant::now();
+                // A DMR sequence counter changes on every packet, even within one talkspurt.
+                let same = active.as_ref().is_some_and(|a| {
+                    if c.mode == "DMR" {
+                        [
+                            "sourceId",
+                            "destinationId",
+                            "gatewayId",
+                            "streamId",
+                            "slot",
+                            "callType",
+                        ]
+                        .iter()
+                        .all(|&key| a[key] == meta[key])
+                    } else {
+                        a == &meta
+                    }
+                });
+                if end {
+                    if same {
+                        // Keep the last speech frame, not the sequence of the terminator.
+                        emit("end", active.take().unwrap());
+                    }
+                } else {
+                    if !same {
+                        if let Some(old) = active.take() {
+                            emit("end", old);
+                        }
+                        emit("rx", meta.clone());
+                        active = Some(meta);
+                    } else if c.mode == "DMR" && active.as_ref() != Some(&meta) {
+                        emit("frame", meta.clone());
+                        active = Some(meta);
+                    }
+                    heard = last;
+                }
+            } else if c.mode == "M17" && b.starts_with(b"PING") {
+                send(&s, &p.ping)?;
+                last = Instant::now();
+            } else if ack(&c.mode, b)
+                || (c.mode == "DMR"
+                    && b.starts_with(b"MSTPONG")
+                    && b.get(7..11) == Some(c.peer().as_slice()))
+                || matches!(
+                    (c.mode.as_str(), n),
+                    ("REF", 3) | ("DCS", 17 | 22) | ("XRF", 9) | ("FCS", 130)
+                )
+            {
+                last = Instant::now();
+            }
+        }
+        Ok(())
+    })();
+    if let Some(old) = active {
+        emit("end", old);
+    }
+    let _ = send(&s, &p.bye);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup(mode: &str) -> (UdpSocket, Config) {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        let c = Config {
+            name: if mode == "FCS" { "FCS00101" } else { "LOCAL" }.into(),
+            mode: mode.into(),
+            host: "127.0.0.1".into(),
+            port: server.local_addr().unwrap().port(),
+            callsign: "T3STE".into(),
+            dmr_id: "1234567".into(),
+            essid: "02".into(),
+            target: "46001".into(),
+            module: "B".into(),
+            cc: 1,
+            ipv6: false,
+            auth: "bm".into(),
+            iax_user: "test".into(),
+        };
+        (server, c)
+    }
+    fn frame(flags: u8) -> [u8; 55] {
+        let mut data = [0; 55];
+        data[..4].copy_from_slice(b"DMRD");
+        data[4] = 0x33;
+        data[5..8].copy_from_slice(&4613253u32.to_be_bytes()[1..]);
+        data[8..11].copy_from_slice(&46001u32.to_be_bytes()[1..]);
+        data[11..15].copy_from_slice(&461591002u32.to_be_bytes());
+        data[15] = flags;
+        data[16..20].copy_from_slice(&77u32.to_be_bytes());
+        data
+    }
+    #[test]
+    fn no_short_or_data_packets() {
+        for n in 0..53 {
+            assert!(voice("DMR", &frame(0)[..n]).is_none());
+        }
+        assert!(voice("DMR", &frame(0xa7)).is_none());
+        assert_eq!(
+            voice("DMR", &frame(0x40)).unwrap().0["info"],
+            "Slot1 Private 33"
+        );
+    }
+    #[test]
+    fn dmr_info_frame_number() {
+        for (number, label) in [
+            (0, "00"),
+            (0x06, "06"),
+            (0x33, "33"),
+            (0x9f, "9f"),
+            (255, "ff"),
+        ] {
+            let mut packet = frame(0x80);
+            packet[4] = number;
+            let meta = voice("DMR", &packet).unwrap().0;
+            assert_eq!(meta["info"], format!("Slot2 Group {label}"));
+            assert_eq!(meta["destinationId"], 46001);
+        }
+    }
+    #[test]
+    fn split_headers() {
+        let mut h = HeaderState::default();
+        h.read("P25", &[0x65, 0, 0, 91], None);
+        let mut meta = h.read("P25", &[0x66, 0, 1, 1], None).unwrap().0;
+        assert_eq!(meta["sourceId"], 257);
+        assert_eq!(meta["destinationId"], 91);
+        assert!(h.read("P25", &[0x80], Some(&meta)).unwrap().1);
+        let mut header = [32; 56];
+        header[..4].copy_from_slice(b"DSVT");
+        header[4] = 16;
+        header[42..47].copy_from_slice(b"T3STE");
+        header[18..24].copy_from_slice(b"XRF001");
+        meta = h.read("XRF", &header, None).unwrap().0;
+        assert_eq!(meta["gatewayId"], "XRF001");
+        assert_eq!(meta["callsign"], "T3STE");
+        header[4] = 32;
+        header[14] = 64;
+        assert!(h.read("XRF", &header[..27], Some(&meta)).unwrap().1);
+        header[13] = 9;
+        assert!(h.read("XRF", &header[..27], Some(&meta)).is_none());
+    }
+    #[test]
+    fn reject_invalid_account() {
+        let (_, mut c) = setup("DMR");
+        c.callsign = "N0CALL".into();
+        assert!(c.validate().is_err());
+        c.callsign = "T3STE".into();
+        c.dmr_id = "".into();
+        assert!(c.validate().is_err());
+        c.dmr_id = "1234567".into();
+        c.target = "0".into();
+        assert!(c.validate().is_err());
+    }
+    #[test]
+    fn dmr_rejected_never_online() {
+        let (s, c) = setup("DMR");
+        let master = std::thread::spawn(move || {
+            let mut b = [0; 64];
+            let (_, addr) = s.recv_from(&mut b).unwrap();
+            s.send_to(b"MSTNAK0000", addr).unwrap();
+        });
+        let result = run(&c, "invalid", &AtomicBool::new(false), |_, _| {
+            panic!("unexpected online event")
+        });
+        assert!(result.unwrap_err().contains("拒绝"));
+        master.join().unwrap();
+    }
+    #[test]
+    fn dmr_link_flow() {
+        let (s, c) = setup("DMR");
+        let master = std::thread::spawn(move || {
+            let mut b = [0; 1024];
+            let (n, addr) = s.recv_from(&mut b).unwrap();
+            s.connect(addr).unwrap();
+            assert_eq!(n, 8);
+            assert_eq!(&b[..4], b"RPTL");
+            let peer = 123456702u32.to_be_bytes();
+            assert_eq!(b[4..8], peer);
+            s.send(b"RPTACKabcd").unwrap();
+            let n = s.recv(&mut b).unwrap();
+            assert_eq!(n, 40);
+            assert_eq!(&b[..4], b"RPTK");
+            assert_eq!(&b[8..40], &Sha256::digest(b"abcdtest-key")[..]);
+            let ok = [&b"RPTACK"[..], &peer].concat();
+            s.send(&ok).unwrap();
+            let n = s.recv(&mut b).unwrap();
+            assert_eq!(n, 302);
+            assert_eq!(&b[..4], b"RPTC");
+            assert_eq!(&b[8..16], b"T3STE   ");
+            s.send(&ok).unwrap();
+            for (i, flags) in [0xa1, 0x81, 0x82, 0xa2].into_iter().enumerate() {
+                let mut packet = frame(flags);
+                packet[4] = 0x33 + i as u8;
+                s.send(&packet).unwrap();
+            }
+            let n = s.recv(&mut b).unwrap();
+            assert_eq!(&b[..n], [&b"RPTPING"[..], &peer].concat());
+            s.send(&[&b"MSTPONG"[..], &peer].concat()).unwrap();
+            s.send(&frame(0xc0)).unwrap();
+            let n = s.recv(&mut b).unwrap();
+            assert_eq!(&b[..n], [&b"RPTCL"[..], &peer].concat());
+        });
+        let stop = AtomicBool::new(false);
+        let mut events = vec![];
+        run(&c, "test-key", &stop, |event, v| {
+            if event == "rx" && v["info"] == "Slot2 Private 33" {
+                stop.store(true, Ordering::Release);
+            }
+            events.push((event.to_owned(), v));
+        })
+        .unwrap();
+        master.join().unwrap();
+        assert_eq!(
+            events.iter().map(|e| &e.0[..]).collect::<Vec<_>>(),
+            ["online", "rx", "frame", "frame", "end", "rx", "end"]
+        );
+        let meta = &events[1].1;
+        assert_eq!(meta["sourceId"], 4613253);
+        assert_eq!(meta["destinationId"], 46001);
+        assert_eq!(meta["gatewayId"], 461591002);
+        assert_eq!(meta["info"], "Slot2 Group 33");
+        assert_eq!(events[4].1["info"], "Slot2 Group 35");
+    }
+    #[test]
+    fn iax_registration() {
+        let (s, mut c) = setup("IAX");
+        c.auth = "iax".into();
+        let master = std::thread::spawn(move || {
+            let mut b = [0; 1024];
+            let (n, addr) = s.recv_from(&mut b).unwrap();
+            s.connect(addr).unwrap();
+            assert_eq!(b[11], 13);
+            assert_eq!(&b[14..18], b"test");
+            assert_eq!(n, 22);
+            let mut res = vec![
+                128,
+                4,
+                b[0] & 127,
+                b[1],
+                0,
+                0,
+                0,
+                1,
+                0,
+                1,
+                6,
+                14,
+                14,
+                2,
+                0,
+                2,
+                15,
+                3,
+                97,
+                98,
+                99,
+            ];
+            s.send(&res).unwrap();
+            let n = s.recv(&mut b).unwrap();
+            assert_eq!(&b[n - 32..n], b"e80b5017098950fc58aad83c8c14978e");
+            res.truncate(12);
+            res[8] = 1;
+            res[9] = 2;
+            res[11] = 15;
+            s.send(&res).unwrap();
+            s.recv(&mut b).unwrap();
+            assert_eq!(b[11], 4);
+            s.recv(&mut b).unwrap();
+            assert_eq!(b[11], 17);
+            res[2] = b[0] & 127;
+            res[3] = b[1];
+            s.send(&res).unwrap();
+        });
+        let stop = AtomicBool::new(false);
+        run(&c, "def", &stop, |event, _| {
+            assert_eq!(event, "online");
+            stop.store(true, Ordering::Release);
+        })
+        .unwrap();
+        master.join().unwrap();
+    }
+    #[test]
+    fn reflector_logins() {
+        for (mode, length, response) in [
+            ("M17", 11, &b"ACKN"[..]),
+            ("YSF", 14, b"YSFPLOCAL     "),
+            ("NXDN", 17, b"NXDNPLOCAL     12"),
+            ("P25", 11, b"\xf0LOCAL     "),
+            ("FCS", 25, b"ACK    "),
+            ("REF", 5, b"\x08\xc0\x04\x00OKRW"),
+            ("XRF", 11, b"T3STE   DBACK\0"),
+            ("DCS", 519, b"T3STE   DBACK\0"),
+        ] {
+            let (s, c) = setup(mode);
+            let master = std::thread::spawn(move || {
+                let mut b = [0; 1024];
+                let (n, addr) = s.recv_from(&mut b).unwrap();
+                s.connect(addr).unwrap();
+                assert_eq!(n, length);
+                if mode == "REF" {
+                    s.send(&b[..n]).unwrap();
+                    assert_eq!(s.recv(&mut b).unwrap(), 28);
+                }
+                s.send(response).unwrap();
+                assert!(s.recv(&mut b).unwrap() > 0);
+            });
+            let stop = AtomicBool::new(false);
+            run(&c, "", &stop, |event, _| {
+                assert_eq!(event, "online");
+                stop.store(true, Ordering::Release);
+            })
+            .unwrap();
+            master.join().unwrap();
+        }
+    }
+}

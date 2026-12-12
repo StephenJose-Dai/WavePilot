@@ -1,0 +1,14 @@
+{
+  "name": "wavepilot",
+  "version": "26.1213.3",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "node scripts/prepare-map-config.mjs && tauri dev",
+    "build": "node scripts/update-version.mjs && node scripts/prepare-map-config.mjs && tauri build",
+    "version": "node scripts/update-version.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

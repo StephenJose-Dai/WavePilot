@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="app-version" content="26.12.13.0003">
+  <link rel="icon" type="image/png" href="assets/app-icon.png">
+  <title>频航 WavePilot</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="flightbar" id="windowBar" hidden>
+  <div id="dragSurface" class="drag-surface">
+    <svg viewBox="0 0 38 22" aria-hidden="true"><path d="M2 11h5l3-6 5 14 5-17 5 14 4-9 3 4h4"/></svg>
+    <b>频航 <span>WavePilot</span></b><span id="barMode">数字电台</span>
+  </div>
+  <div class="window-tools" role="group" aria-label="窗口控制">
+    <button id="winPin" type="button" hidden title="窗口置顶" aria-label="窗口置顶" aria-pressed="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 2.8h8M7 2.8v5.1l-2.6 2.6v1.7h11.2v-1.7L13 7.9V2.8M10 12.2v5.3"/></svg></button>
+    <button id="winMin" title="最小化" aria-label="最小化"><svg viewBox="0 0 20 20"><path d="M4 13h12"/></svg></button>
+    <button id="winMax" title="最大化" aria-label="最大化" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3.5 8V4h4.6M12 4h4.5v4M16.5 12v4H12M8 16H3.5v-4"/></svg></button>
+    <button id="winClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 20 20"><path d="m4.6 4.6 10.8 10.8m0-10.8L4.6 15.4"/></svg></button>
+  </div>
+</header>
+<dialog id="exitBox" aria-labelledby="exitQuestion">
+  <span class="eyebrow">WAVEPILOT</span>
+  <h2 id="exitQuestion">是否退出软件？</h2>
+  <p id="exitExplanation"></p>
+  <div class="exit-actions">
+    <button class="secondary-button" id="exitCancel" autofocus>取消</button>
+    <button class="secondary-button" id="exitNo">否，关闭到托盘</button>
+    <button class="primary-button" id="exitYes">是，退出软件</button>
+  </div>
+</dialog>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><img src="assets/app-icon.png" alt="频航 WavePilot 图标"></div>
+      <div class="brand-copy"><strong id="brandTitle">频航 <b>WavePilot</b></strong><small id="brandSubtitle">DIGITAL RADIO</small></div>
+    </div>
+    <div class="side-label" id="sideLabelConsole">运行台</div>
+    <nav class="nav-group">
+      <button class="nav-item active" data-page="radio"><span class="nav-icon">◉</span><span id="navRadio">电台控制台</span><kbd>F1</kbd></button>
+      <button class="nav-item" data-page="servers"><span class="nav-icon">▤</span><span id="navServers">服务器列表</span><kbd>F2</kbd></button>
+      <button class="nav-item" data-page="qso"><span class="nav-icon">≋</span><span id="navQso">通联记录</span><span class="nav-count" id="qsoCount">03</span></button>
+      <button class="nav-item" data-page="status"><span class="nav-icon">◈</span><span id="navStatus">设备状态</span></button>
+    </nav>
+    <div class="side-label" id="sideLabelConfig">配置管理</div>
+    <nav class="nav-group">
+      <button class="nav-item" data-page="accounts"><span class="nav-icon">◎</span><span id="navAccounts">账户与身份</span></button>
+      <button class="nav-item" data-page="audio"><span class="nav-icon">♫</span><span id="navAudio">音频与设备</span></button>
+      <button class="nav-item" data-page="plugins"><span class="nav-icon">⬡</span><span id="navPlugins">声码器与插件</span></button>
+      <button class="nav-item" data-page="location"><span class="nav-icon">⌖</span><span id="navLocation">位置与地图</span></button>
+    </nav>
+    <div class="side-label" id="sideLabelMaintenance">维护</div>
+    <nav class="nav-group">
+      <button class="nav-item" data-page="logs"><span class="nav-icon">⌘</span><span id="navLogs">系统日志</span><span class="live-dot"></span></button>
+      <button class="nav-item" data-page="about"><span class="nav-icon">ⓘ</span><span id="navAbout">关于软件</span></button>
+    </nav>
+    <button class="nav-item mobile-more-item" data-page="more"><span class="nav-icon">⋯</span><span id="navMore">更多</span></button>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="crumb">频航 WAVEPILOT <span>/</span> <b id="pageCrumb">电台控制台</b></div>
+        <h1 id="pageTitle">电台控制台</h1>
+      </div>
+      <div class="topbar-right">
+        
+        <div class="connection-pill" id="connectionPill"><i></i><span id="connectionText">未连接</span></div>
+        <div class="top-clock" id="clock">--:--:--</div>
+
+      </div>
+    </header>
+
+
+    <!-- RADIO CONSOLE -->
+    <section class="page active" id="page-radio">
+      <div class="radio-toolbar card">
+        <div class="toolbar-heading"><div><span class="eyebrow">RADIO SESSION</span><h2 id="radioControlTitle">通信控制</h2></div><span class="session-state" id="sessionState"><i></i><span id="sessionStateLabel">待机</span></span></div>
+        <div class="radio-controls">
+          <label class="field"><span>通信协议</span><select id="modeSelect"><option>DMR</option><option>M17</option><option>YSF</option><option>FCS</option><option>P25</option><option>NXDN</option><option>REF</option><option>XRF</option><option>DCS</option><option>IAX</option></select></label>
+          <label class="field host-field"><span>服务器 / Reflector</span><div class="input-with-action"><select id="radioHost"></select><button class="icon-button" data-page="servers" title="管理服务器">↗</button></div></label>
+          <button class="connect-button" id="connectButton"><span class="connect-icon">⏻</span><span id="connectLabel">连接</span></button>
+          <details class="protocol-advanced" id="protocolAdvanced">
+            <summary id="protocolAdvancedSummary">高级参数 · 模块 A · TS2 · CC0 · TG91</summary>
+            <div class="protocol-advanced-content">
+<label class="field compact-field"><span>模块</span><select id="moduleSelect"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option></select></label>
+          <div class="protocol-fields" id="dmrFields">
+            <label class="field compact-field"><span>Slot</span><select id="slotSelect"><option value="1">TS1</option><option value="2" selected>TS2</option></select></label>
+            <label class="field compact-field"><span>Color Code</span><select id="ccSelect"></select></label>
+            <label class="field compact-field"><span>TGID</span><input id="tgidInput" value="91" inputmode="numeric"></label>
+            <label class="check-field"><input id="privateCall" type="checkbox"><span>私有呼叫</span></label>
+            <label class="check-field" title="软件发射路径开关；只有通信核心实现对应控制后才会改变实际 TX 音频路径。"><input id="swtxToggle" type="checkbox" checked><span>SWTX</span></label>
+            <label class="check-field" title="软件接收路径开关；只有通信核心实现对应控制后才会改变实际 RX 音频路径。"><input id="swrxToggle" type="checkbox" checked><span>SWRX</span></label>
+            <label class="check-field" title="自动增益控制，用于自动调节音频电平。"><input id="agcToggle" type="checkbox" checked><span>AGC</span></label>
+          </div>
+          <div class="protocol-option-help">SWTX：软件发射路径控制；SWRX：软件接收路径控制；AGC：自动增益控制。实际音频路径效果取决于已接入的通信核心。</div>
+          <div class="protocol-fields hidden" id="m17Fields">
+            <label class="field compact-field"><span>CAN</span><select id="canSelect"></select></label>
+            <label class="field compact-field"><span>模式</span><select id="m17Rate"><option>Voice Full</option><option>Voice / Data</option></select></label>
+          </div>
+          <div class="protocol-fields hidden" id="ysfFields">
+            <label class="field"><span>YSF 模式</span><select id="ysfMode"><option>VW</option><option>DN</option></select></label>
+            <label class="field"><span>编码速率</span><select id="ysfRate"><option>Voice Full</option><option>Voice / Data</option></select></label>
+          </div>
+          <div class="protocol-fields hidden" id="p25Fields">
+            <label class="field"><span>P25 目标 ID</span><input id="p25Target" value="31153" inputmode="numeric"></label>
+          </div>
+          <div class="protocol-fields hidden" id="nxdnFields">
+            <label class="field"><span>NXDN 目标 ID</span><input id="nxdnTarget" value="10" inputmode="numeric"></label>
+            <label class="field"><span>RAN</span><select id="nxdnRan"></select></label>
+          </div>
+          <div class="protocol-fields hidden" id="iaxFields">
+            <label class="field"><span>IAX2 注册用户名</span><input id="iaxUser" placeholder="节点提供的注册账号" maxlength="64" autocomplete="off"></label>
+            <label class="field"><span>AllStar 节点号</span><input id="iaxNode" placeholder="输入节点号"></label>
+          </div>
+          <div class="protocol-fields hidden" id="dstarFields">
+            <label class="field"><span>URCALL</span><input id="urcallMain" value="CQCQCQ"></label>
+            <label class="field"><span>MYCALL</span><input id="mycallMain" value="" placeholder="由登记呼号自动填充" readonly></label>
+          </div>
+                      </div>
+          </details>
+          
+        </div>
+        <div class="toolbar-foot"><span id="radioContext">DMR · BrandMeister / 选择服务器后连接</span><span id="hostContext">当前节点：未选择</span></div>
+      </div>
+
+      <section class="tg-activity-card card" id="tgActivityCard" aria-live="polite">
+        <div class="tg-activity-heading">
+          <div><span class="eyebrow">DMR TALK GROUP ACTIVITY</span><h3>TG <b id="tgActivityId">91</b> 实时活动</h3></div>
+          <span class="tg-activity-live"><i></i><b id="tgActivityState">等待网络数据</b></span>
+        </div>
+        <div class="tg-activity-stats">
+          <div><small>近 5 分钟活跃台站</small><strong id="tgRecentCount">—</strong></div>
+          <div><small>当前正在通联</small><strong id="tgLiveCount">—</strong></div>
+          <div class="tg-last-heard"><small>最近听到</small><strong id="tgLastHeard">尚无数据</strong></div>
+        </div>
+        <div class="tg-activity-foot" id="tgActivitySource">实际统计需要服务器提供 Last-Heard 实时数据；不同网络支持情况不同。</div>
+      </section>
+
+      <div class="radio-grid">
+        <div class="radio-main-column">
+          <div class="live-operation-card card">
+            <div class="voice-head">
+              <div><span class="eyebrow">LIVE QSO CONTROL</span><h2 id="liveQsoTitle">实时通联</h2></div>
+              <div class="voice-mode"><span class="live-own-callsign">本机 <b id="liveOwnCallsign">N0CALL</b></span><span class="voice-led" id="voiceLed"></span><span id="voiceStateText">等待音频</span></div>
+            </div>
+            <div class="live-operation-layout">
+              <div class="operator-card card remote-card live-remote-card">
+                <div class="operator-head"><div class="operator-avatar remote-avatar">RX</div><div><span class="eyebrow">CURRENT SPEAKER</span><h3>当前发言人</h3></div><span class="operator-tag remote-tag" id="remoteSpeakerState">等待发言</span></div>
+                <div class="operator-callsign" id="remoteCallsignDisplay" aria-label="Callsign">等待对方呼号</div>
+                <div class="radio-fields" id="liveFields" aria-live="polite">
+                  <div><span>SrcID</span><b id="remoteIdDisplay">—</b></div>
+                  <div><span>DestID</span><b id="remoteDestId">—</b></div>
+                  <div><span>GWID</span><b id="remoteGwId">—</b></div>
+                  <div><span>Info</span><b id="remoteInfo">—</b></div>
+                </div>
+                <div class="operator-meta"><span>登记地址</span><b id="remoteAddressDisplay">等待接收</b></div>
+                <div class="operator-meta"><span>GPS 位置</span><b id="remoteGpsDisplay">等待对方上报</b></div>
+                <div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
+                <div class="participant-roster">
+                  <div class="participant-roster-head"><span id="participantRosterLabel">本次参与台站</span><b id="participantCount">0 位</b></div>
+                  <div class="participant-mini-list" id="participantMiniList"><span class="participant-empty">连接后显示实际发言过的台站</span></div>
+                </div>
+              </div>
+              <div class="voice-island" id="voiceIsland">
+                <div class="island-top"><span class="island-tag">TX <b id="txLevelText">00%</b></span><span class="island-center">VOICE <span>ACTIVITY</span></span><span class="island-tag">RX <b id="rxLevelText">00%</b></span></div>
+                <canvas id="voiceCanvas" width="1000" height="190" aria-label="实时语音声纹"></canvas>
+                <div class="island-bottom"><span><i class="mini-dot tx"></i>本机麦克风</span><span><i class="mini-dot rx"></i>对方下行语音</span></div>
+              </div>
+              <div class="ptt-card card live-ptt-card">
+                <div class="ptt-head"><div><span class="eyebrow">TRANSMIT</span><h3 id="pttTitle">发射控制</h3></div><span class="tx-ready" id="txReady">待命</span></div>
+                <div class="ptt-ring" id="pttRing"><button id="pttButton" disabled aria-pressed="false"><span class="ptt-symbol" aria-hidden="true"></span><b>暂未启用发射</b><small>RX METADATA</small></button></div>
+                <div class="ptt-instructions"><span id="pttInstructionStart">当前支持节点监听</span><span id="pttInstructionStop">语音发射尚未开放</span></div>
+                <div class="ptt-status-row"><span>录音状态</span><b id="recordState">已关闭</b></div>
+              </div>
+            </div>
+            <div class="voice-controls">
+              <div class="level-control"><div class="level-label"><span>Mic 增益</span><strong id="micValue">50%</strong></div><input id="micGain" type="range" min="0" max="100" value="50"><div class="range-scale"><span>0</span><span>50</span><span>100</span></div></div>
+              <div class="level-control"><div class="level-label"><span>输出音量</span><strong id="volumeValue">70%</strong></div><input id="outputVolume" type="range" min="0" max="100" value="70"><div class="range-scale"><span>0</span><span>50</span><span>100</span></div></div>
+              <button class="mic-test" id="micTest"><span>◖</span><b>启用麦克风</b><small id="micStatus">未授权</small></button>
+            </div>
+          </div>
+
+          
+          </div>
+
+          <div class="radio-side-column">
+            <div class="weather-strip card" id="weatherStrip">
+              <div class="weather-strip-head"><div><span class="eyebrow">QSO WEATHER</span><h3 id="weatherTitle">双方天气</h3></div><span class="weather-strip-status" id="weatherStatus">等待定位</span></div>
+              <div class="weather-strip-grid">
+                <div class="weather-chip local-weather-chip">
+                  <div class="weather-chip-top"><span id="weatherLocalLabel">本机天气</span><b id="localWeatherPlace">等待定位</b></div>
+                  <div class="weather-chip-main"><strong id="localWeatherTemp">--°C</strong><span id="localWeatherText">待刷新</span></div>
+                  <small id="localWeatherSource">优先根据定位，其次根据登记位置</small>
+                </div>
+                <div class="weather-chip remote-weather-chip">
+                  <div class="weather-chip-top"><span id="weatherRemoteLabel">对方天气</span><b id="remoteWeatherPlace">等待对方位置</b></div>
+                  <div class="weather-chip-main"><strong id="remoteWeatherTemp">--°C</strong><span id="remoteWeatherText">待刷新</span></div>
+                  <small id="remoteWeatherSource">根据对方 GPS 或登记位置显示</small>
+                </div>
+              </div>
+            </div>
+            <div id="radioMapSlot">
+      <div class="card station-map-card console-map-card" id="consoleStationMapCard">
+        <div class="console-map-heading">
+          <div><span class="eyebrow">LIVE STATION MAP</span><h3>双方位置</h3></div>
+          <span class="console-map-live"><i></i><b>实时位置</b></span>
+        </div>
+        <div class="station-map-toolbar">
+          <div class="map-mode-area">
+            <div class="map-layer-switch" role="group" aria-label="地图类型">
+              <button class="selected" data-map-layer="standard"><span class="map-mode-icon">▦</span><b>标准地图</b></button>
+              <button data-map-layer="transit"><span class="map-mode-icon">▤</span><b>公共交通</b></button>
+            </div>
+          </div>
+          <div class="map-toolbar-spacer"></div>
+          <span class="map-distance-pill"><i></i>直线距离 <b id="stationDistance">等待双方位置</b></span>
+          <button class="secondary-button map-fit-button" id="reloadStationMap">↻ 重新加载</button><button class="secondary-button map-fit-button" id="mapFitBoth">显示双方</button>
+        </div>
+        <div class="station-map" id="stationMap" aria-label="本机和对方电台位置地图">
+          <div class="station-map-sdk" id="stationMapSdk" aria-hidden="true"></div>
+          <div class="station-map-tiles" id="stationMapTiles"></div>
+          <svg class="station-map-overlay" id="stationMapOverlay" aria-hidden="true"><line id="stationMapLink" x1="0" y1="0" x2="0" y2="0"/></svg>
+          <div class="station-map-markers" id="stationMapMarkers"></div>
+          <div class="station-map-controls"><button id="stationMapZoomIn" aria-label="放大">＋</button><button id="stationMapZoomOut" aria-label="缩小">−</button><button id="stationMapLocateOwn" aria-label="定位到本机">◎</button></div>
+          <div class="station-map-status" id="stationMapStatus">地图底图加载中…</div>
+          <div class="station-map-attribution" id="stationMapAttribution">© OpenStreetMap contributors</div>
+        </div>
+        <div class="station-map-legend">
+          <div><i class="own"></i><span><b>本机位置<span id="mapOwnCall"></span></b><small id="mapOwnRegion">等待定位</small></span></div>
+          <div><i class="remote"></i><span><b>对方位置<span id="mapRemoteCall"></span></b><small id="mapRemoteRegion">等待对方上报</small></span></div>
+          <div class="map-distance-detail"><span>两点直线距离</span><b id="mapDistanceDetail">—</b></div>
+        </div>
+      </div>
+            </div>
+            <div class="quick-settings card">
+            <div class="quick-head"><h3 id="quickSettingsTitle">快速设置</h3><button class="text-button" data-page="audio" id="quickSettingsMore">全部设置 ↗</button></div>
+            <label class="quick-toggle" id="autoStartRow"><span><b>开机自启</b><small id="autoStartHint">正在读取系统设置</small></span><input id="autoStart" type="checkbox" disabled><i></i></label>
+            <label class="quick-toggle"><span><b>启动时自动连接</b><small id="autoConnectHint">使用已保存的身份和服务器</small></span><input id="autoConnect" type="checkbox" checked><i></i></label>
+            <label class="quick-toggle"><span><b id="recordToggleTitle">自动录音</b><small id="recordToggleHelp">默认关闭；开启后上下行分轨</small></span><input id="recordToggle" type="checkbox"><i></i></label>
+            <label class="quick-toggle"><span><b id="ipv6ToggleTitle">IPv6 优先</b><small id="ipv6ToggleHelp">服务器支持时优先使用 IPv6</small></span><input id="ipv6Toggle" type="checkbox" checked><i></i></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DEVICE STATUS -->
+    <section class="page" id="page-status">
+      <div class="page-intro"><div><span class="eyebrow">DEVICE & LINK STATUS</span><h2>设备状态</h2><p>集中查看本机呼号、数字 ID、网络地址、链路、声码器、调制解调器和接收信号状态。</p></div></div>
+      <div class="radio-support-grid">
+            <div class="operator-card card own-card">
+              <div class="operator-head"><div class="operator-avatar own-avatar">ME</div><div><span class="eyebrow">LOCAL STATION</span><h3>本机电台</h3></div><span class="operator-tag">MYCALL</span></div>
+              <div class="operator-callsign" id="ownCallsignDisplay">N0CALL</div>
+              <div class="operator-meta"><span>DMR ID</span><b id="ownIdDisplay">—</b></div>
+              <div class="operator-meta"><span>ESSID</span><b id="ownEssidDisplay">02</b></div>
+              <div class="operator-meta"><span>本机 IP（本地接口）</span><b id="ownIpDisplay">读取中</b></div>
+              <div class="operator-meta"><span>本机定位</span><b id="ownGpsDisplay">等待 GPS 授权</b></div>
+            </div>
+            <div class="signal-card card">
+            <div class="signal-head"><div><span class="eyebrow">RADIO LINK</span><h3>链路与设备状态</h3></div><span class="small-muted" id="lastUpdate">最后更新：—</span></div>
+            <div class="signal-stats">
+              <div class="signal-stat"><span>网络链路</span><b id="networkStatus">未连接</b><small id="latencyText">PING —</small></div>
+              <div class="signal-stat"><span>声码器</span><b id="vocoderStatus">MBE / 未启动</b><small>软件声码器</small></div>
+              <div class="signal-stat"><span>调制解调器</span><b id="modemStatus">未连接</b><small id="modemDetail">MMDVM / USB</small></div>
+              <div class="signal-stat"><span>接收信号</span><b id="signalStrength">— dBm</b><small>RSSI</small></div>
+            </div>
+            <div class="signal-foot"><span id="streamInfo">Stream ID：—</span><span id="frameInfo">Frame：—</span><span id="gpsFreshness">远端 GPS：未接收</span><span>服务器 IP：<b id="serverIpDisplay">未连接</b></span></div>
+          </div>
+        </div>
+    </section>
+
+    <!-- SERVER DIRECTORY -->
+    <section class="page" id="page-servers">
+      <div class="page-intro"><div><span class="eyebrow">SERVER LIST</span><h2 id="serverPageHeading">服务器列表</h2><p>按协议管理服务器，支持官方目录同步、自定义地址和手动添加。</p></div><button class="primary-button" id="syncServers">↻ 同步当前协议</button></div>
+      <div class="server-summary-grid"><div class="summary-card"><span>协议类型</span><b id="serverProtocolCount">10</b><small>全部支持的协议</small></div><div class="summary-card"><span>当前目录节点</span><b id="serverNodeCount">—</b><small id="serverNodeHint">等待载入节点</small></div><div class="summary-card"><span>目录来源</span><b id="serverSourceLabel">官方列表</b><small>可切换自定义服务器列表</small></div><div class="summary-card"><span>上次同步</span><b id="serverSyncTime">未同步</b><small>缓存与更新状态</small></div></div>
+      <div class="card server-directory-card">
+        <div class="directory-toolbar"><div class="protocol-tabs" id="serverProtocolTabs"><button class="selected" data-mode="DMR">DMR</button><button data-mode="M17">M17</button><button data-mode="YSF">YSF</button><button data-mode="FCS">FCS</button><button data-mode="P25">P25</button><button data-mode="NXDN">NXDN</button><button data-mode="REF">REF</button><button data-mode="XRF">XRF</button><button data-mode="DCS">DCS</button><button data-mode="IAX">IAX</button></div><div class="directory-actions"><input id="serverSearch" placeholder="搜索服务器名称或地址"><button class="secondary-button" id="addServerOpen">＋ 添加服务器</button></div></div>
+        <div class="directory-source-row"><div><span class="source-dot"></span><span id="directorySourceText">服务器列表 · 等待同步</span></div><button class="text-button" id="sourceSettingsOpen">目录来源设置</button></div>
+        <div class="server-table-wrap"><table class="data-table"><thead><tr><th>服务器名称</th><th>地址</th><th>端口</th><th>网络 / 说明</th><th>状态</th><th>操作</th></tr></thead><tbody id="serverRows"></tbody></table></div>
+        <div class="table-foot"><span id="serverTableCount">显示 0 个节点</span><span>可同步目录或手动添加节点。</span></div>
+      </div>
+      <div class="card directory-settings" id="directorySettings">
+        <div class="section-title"><div><span class="eyebrow">DIRECTORY SOURCE</span><h3 id="serverListSourceTitle">服务器列表来源配置</h3></div><span class="subtle-tag">HTTP / HTTPS</span></div>
+        <div class="settings-grid"><label class="field"><span id="serverListSourceLabel">服务器列表来源</span><select id="serverSource"><option value="official">官方服务器列表</option><option value="custom">自定义服务器列表</option></select></label><label class="field" id="customServerWrap"><span>自定义目录 URL</span><input id="customServer" placeholder="https://example.com/hosts"></label><label class="field"><span>同步策略</span><select id="syncPolicy"><option>启动时检查 + 手动同步</option><option>仅手动同步</option><option>每 24 小时同步</option><option>每周同步</option></select></label></div>
+        <div class="inline-actions"><button class="primary-button" id="saveDirectory">保存目录配置</button><button class="secondary-button" id="resetDirectory">恢复默认</button><span class="inline-status" id="directoryStatus">配置尚未修改</span></div>
+      </div>
+      <div class="card manual-server-card">
+        <div class="section-title"><div><span class="eyebrow">CUSTOM HOSTS</span><h3>手动添加节点</h3></div><span class="subtle-tag">按当前协议保存</span></div>
+        <div class="manual-host-grid"><label class="field"><span>节点名称</span><input id="newHostName" placeholder="My DMR Server"></label><label class="field"><span>主机名 / IP</span><input id="newHostAddress" placeholder="radio.example.net"></label><label class="field"><span>端口</span><input id="newHostPort" type="number" min="1" max="65535" placeholder="62031"></label><label class="field"><span>节点密码</span><input id="newHostUser" disabled placeholder="请在账户与身份中配置"></label><button class="primary-button" id="addServer">添加到目录</button></div>
+      </div>
+    </section>
+
+    <!-- QSO LOGS -->
+    <section class="page" id="page-qso">
+      <div class="page-intro"><div><span class="eyebrow">QSO HISTORY</span><h2>通联记录</h2><p>会话显示最近一次发言，详情保留每段 RX / TX 的 SrcID、DestID、GWID 和 Info。</p></div><button class="secondary-button" id="exportQso">⇩ 导出 CSV</button></div>
+      <div class="server-summary-grid"><div class="summary-card"><span>通联会话</span><b id="qsoTotal">3</b><small>一次连接 / 通话组会话计一条</small></div><div class="summary-card"><span>累计通联时长</span><b id="qsoDuration">00:18:42</b><small>会话总时长</small></div><div class="summary-card"><span>发言明细</span><b id="qsoSegmentsTotal">10</b><small>TX / RX 独立发言段</small></div><div class="summary-card"><span>参与台站</span><b id="qsoParticipantsTotal">5</b><small>按会话去重统计</small></div></div>
+      <div class="card">
+        <div class="directory-toolbar"><div class="filter-pills" id="qsoFilters"><button class="selected" data-filter="all">全部</button><button data-filter="DMR">DMR</button><button data-filter="M17">M17</button><button data-filter="D-STAR">D-STAR</button><button data-filter="other">其他协议</button></div><input id="qsoSearch" class="search-input" placeholder="搜索呼号、ID、Info、服务器"></div>
+        <div class="qso-table-wrap"><table class="data-table qso-data-table"><thead><tr><th>通联时间</th><th>本机 / 参与台站</th><th>最近发言</th><th>协议 / 服务器 / TG</th><th>本机 / 参与者 QTH</th><th>时长</th><th>详情</th></tr></thead><tbody id="qsoRows"></tbody></table></div>
+        <div class="qso-mobile-cards" id="qsoCards"></div>
+        <div class="table-foot"><span id="qsoTableCount">显示 3 条记录</span><span>每次连接形成一条会话；每位台站的每次 RX 发言及本机 TX 均形成独立时间轴明细。</span></div>
+      </div>
+    </section>
+
+    <!-- ACCOUNTS -->
+    <section class="page" id="page-accounts">
+      <div class="page-intro"><div><span class="eyebrow">IDENTITY & AUTH</span><h2>账户与身份</h2><p>管理呼号、数字 ID、ESSID；专用鉴权字段会根据当前选择的协议和服务器动态显示。</p></div><button class="primary-button" id="saveAccounts">保存账户配置</button></div>
+      <div class="card identity-sync-card">
+        <div class="section-title"><div><span class="eyebrow">REGISTERED RADIO IDENTITY</span><h3 id="identitySyncTitle">官方登记资料自动同步</h3></div><span class="subtle-tag" id="identityLookupStatus">等待查询</span></div>
+        <p class="identity-sync-intro" id="identitySyncIntro">首次输入呼号或 DMR ID 作为查询索引，WavePilot 会从 RadioID.net 获取登记资料；以后启动时自动重新核对。登记姓名、呼号、DMR ID 和登记 QTH 不通过手工输入伪造。</p>
+        <div class="identity-lookup-row">
+          <label class="field"><span id="identityQueryLabel">查询索引（呼号 / DMR ID）</span><input id="identityLookupQuery" placeholder="例如 BG5WLW 或 1234567" autocomplete="off" spellcheck="false"></label>
+          <button class="primary-button" id="lookupRadioIdentity">⌕ 查询并自动填写</button>
+        </div>
+        <div class="identity-source-grid">
+          <div class="identity-source-card">
+            <div class="identity-source-head"><b id="radioIdTitle">RadioID.net</b><span class="source-pill" id="radioIdSourceState">主要登记来源</span></div>
+            <div class="identity-facts">
+              <div><small id="identityNameLabel">登记姓名</small><b id="identityNameDisplay">等待同步</b></div>
+              <div><small id="identityQthLabel">登记 QTH</small><b id="identityQthDisplay">等待同步</b></div>
+              <div><small id="identityUpdatedLabel">最后核对</small><b id="identityUpdatedDisplay">—</b></div>
+            </div>
+            <label class="field token-field"><span id="radioIdTokenLabel">RadioID API Token（可选）</span><input id="radioIdApiToken" type="password" autocomplete="off" placeholder="可留空；按需提供个人 API Token"></label>
+            <small class="identity-source-note" id="radioIdPolicyNote">只进行单条精确查询，不下载或镜像整库。商业产品、公开分发或批量用途须遵守 RadioID 数据使用政策并取得所需批准。</small>
+          </div>
+          <div class="identity-source-card bm-source-card">
+            <div class="identity-source-head"><b id="brandMeisterTitle">BrandMeister</b><span class="source-pill" id="bmSyncStatus">补充来源 · 未查询</span></div>
+            <div class="identity-facts">
+              <div><small id="bmAccountLabel">网络账户</small><b id="bmAccountName">等待查询</b></div>
+              <div><small id="bmHotspotLabel">热点配置</small><b id="bmHotspotStatus">未关联 API Key</b></div>
+              <div><small id="bmTgLabel">静态 / 动态 TG</small><b id="bmTalkgroupSummary">—</b></div>
+              <div><small id="bmDeviceLabel">登记热点 / 中继</small><b id="bmDeviceSummary">等待查询</b></div>
+            </div>
+            <label class="field token-field"><span id="bmApiKeyLabel">BrandMeister API Key（可选）</span><input id="bmApiKey" type="password" autocomplete="off" placeholder="只在需要读取个人热点配置时填写"></label>
+            <small class="identity-source-note warning-note" id="bmApiPolicyNote">不要填写 BrandMeister 登录密码。API Key 权限敏感；WavePilot 只执行只读 GET 请求，不会保存此 Key，也不会修改热点或账户配置。建议单独创建并可随时撤销。</small>
+          </div>
+        </div>
+      </div>
+      <div class="account-layout">
+        <div class="card account-main-card">
+          <div class="section-title"><div><span class="eyebrow">STATION IDENTITY</span><h3>电台身份</h3></div><span class="verified-chip">本机资料</span></div>
+          <div class="settings-grid two-col"><label class="field"><span>业余无线电呼号 Callsign</span><input id="accountCallsign" value="" autocomplete="off" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>DMR ID</span><input id="accountDmrId" inputmode="numeric" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>ESSID</span><select id="accountEssid"><option value="None">None</option><option value="01">01</option><option value="02" selected>02</option><option value="03">03</option><option value="04">04</option><option value="05">05</option><option value="06">06</option><option value="07">07</option><option value="08">08</option><option value="09">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option></select></label><label class="field"><span>默认呼叫组 TGID</span><input id="accountTgid" value="91" inputmode="numeric"></label></div>
+          <div class="section-divider"></div>
+          <div class="section-title"><div><span class="eyebrow">D-STAR CALL SETTINGS</span><h3>D-STAR 呼叫设置</h3></div></div>
+          <div class="settings-grid two-col"><label class="field"><span>MYCALL · 本机呼号</span><input id="mycall" value="" placeholder="自动跟随登记呼号" readonly></label><label class="field"><span>URCALL · 目标呼号</span><input id="urcall" value="CQCQCQ"></label><label class="field"><span>RPTR1</span><input id="rptr1" placeholder="本机中继器呼号"></label><label class="field"><span>RPTR2</span><input id="rptr2" placeholder="目标反射器呼号"></label><label class="field full-span"><span>用户文本 USRTXT</span><input id="userText" placeholder="最多 20 个字符"></label></div>
+        </div>
+        <div class="card account-auth-card">
+          <div class="section-title"><div><span class="eyebrow">NETWORK CREDENTIALS</span><h3>网络专用鉴权信息</h3></div><span class="lock-chip">按需填写</span></div>
+          <div class="credential-list">
+            <div class="credential-context-field"><label for="credentialNetworkSelect">凭据配置范围</label><select id="credentialNetworkSelect"><option value="auto">跟随当前选中的服务器</option><option value="bm">BrandMeister</option><option value="tgif">TGIF Network</option><option value="adn">ADN / DMR+</option><option value="asl">ASL Web Transceiver</option><option value="dmr">其他 DMR 节点</option><option value="none">不配置额外网络密码</option></select></div><div class="credential-hint" id="credentialHint">当前服务器：BrandMeister。仅显示该网络可能需要的专用凭据；如果网络不要求密码，请留空。</div>
+            <label class="credential-row" data-credential="bm"><span class="network-logo bm">BM</span><span class="credential-info"><b>BrandMeister</b><small>仅在所选 DMR 网络要求时填写</small></span><span class="password-wrap"><input id="bmPassword" type="password" placeholder="输入 BM 密码"><button class="reveal" data-reveal="bmPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="tgif"><span class="network-logo tgif">TG</span><span class="credential-info"><b>TGIF Network</b><small>TGIF 网络专用密码（可选）</small></span><span class="password-wrap"><input id="tgifPassword" type="password" placeholder="输入 TGIF 密码"><button class="reveal" data-reveal="tgifPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="adn"><span class="network-logo adn">AD</span><span class="credential-info"><b>ADN / DMR+</b><small>ADN / DMR+ 网络专用密码（可选）</small></span><span class="password-wrap"><input id="adnPassword" type="password" placeholder="输入 ADN 密码"><button class="reveal" data-reveal="adnPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="dmr"><span class="network-logo bm">DM</span><span class="credential-info"><b>DMR 节点密码</b><small>当前节点的 Homebrew 密码</small></span><span class="password-wrap"><input id="dmrPassword" type="password" autocomplete="off" placeholder="输入节点密码"><button class="reveal" data-reveal="dmrPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="iax"><span class="network-logo asl">IA</span><span class="credential-info"><b>IAX2 节点注册</b><small>仅使用该节点的注册密码。不要填写网站密码。</small></span><span class="password-wrap"><input id="iaxPassword" type="password" autocomplete="off" placeholder="输入注册密码"><button class="reveal" data-reveal="iaxPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="asl"><span class="network-logo asl">AS</span><span class="credential-info"><b>AllStarLink</b><small>ASL Web Transceiver 网站登录密码</small></span><span class="password-wrap"><input id="aslPassword" type="password" placeholder="输入 ASL 密码"><button class="reveal" data-reveal="aslPassword">◉</button></span></label>
+          </div>
+          <div id="keyringRow" hidden><label class="quick-toggle"><span><b>记住当前节点密码</b><small>点击保存后写入系统凭据库，仅供本机此身份和节点使用。</small></span><input id="rememberSecret" type="checkbox"><i></i></label>
+          <button class="text-button" id="forgetSecret">删除当前节点的已存密码</button><p class="credential-note" id="keyringStatus" role="status"></p></div>
+          <div class="credential-note">这些字段不是 WavePilot 的注册账户。只有你选择对应网络且该网络要求鉴权时才填写；普通 DMR、M17、D-STAR 用户无需创建统一账户。ASL Pass 指 ASL Web Portal 网站登录密码，不是 AllStar 节点密码。桌面端可选用系统凭据库保存 DMR 或 IAX2 节点密码。API 密钥和网页密码仅供本次使用。</div>
+        </div>
+      </div>
+      <div class="card profile-card">
+        <div class="section-title"><div><span class="eyebrow">STATION PROFILE</span><h3>登记 QTH 与本机设备资料</h3></div><span class="subtle-tag" id="stationProfileStatus">等待自动识别</span></div>
+        <p class="profile-privacy-note">登记呼号、DMR ID、姓名及登记 QTH 来自 RadioID.net；BrandMeister 仅补充网络账户和热点配置。本机实时 GPS QTH 单独显示，不覆盖登记 QTH。设备型号、系统、CPU 架构、RAM 与存储由本机原生接口读取。</p>
+        <input id="profileLat" type="hidden" value=""><input id="profileLon" type="hidden" value="">
+        <div class="settings-grid three-col"><label class="field"><span>登记位置 QTH（RadioID 官方登记）</span><input id="profileLocation" placeholder="由 RadioID.net 登记资料自动填充" readonly></label><label class="field"><span>设备描述（自动）</span><input id="profileDescription" value="正在识别设备…" readonly></label><label class="field"><span>设备 URL</span><input id="profileUrl" value="https://www.qrz.com"></label><label class="field"><span>软件 ID</span><input id="softwareId" value="20261211" readonly></label><label class="field"><span>Package ID</span><input id="packageId" value="club.daishenghui.wavepilot" readonly></label><label class="field"><span>DMR+ Options</span><input id="dmrOptions" placeholder="Options=TS1=91;TS2=3100;"></label></div>
+        <div class="profile-device-grid" aria-label="自动识别的设备资料">
+          <div><span>设备型号</span><b id="profileDeviceModel">正在识别…</b></div>
+          <div><span>操作系统 / 版本</span><b id="profileDeviceOs">正在识别…</b></div>
+          <div><span>CPU 架构</span><b id="profileDeviceArch">正在识别…</b></div>
+          <div><span>运行内存</span><b id="profileDeviceRam">正在读取…</b></div>
+          <div><span>存储容量（应用所在主卷）</span><b id="profileDeviceStorage">正在读取…</b></div>
+          <div><span>识别状态</span><b id="profileDeviceStatus">等待系统接口</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUDIO -->
+    <section class="page" id="page-audio">
+      <div class="page-intro"><div><span class="eyebrow">AUDIO & HARDWARE</span><h2>音频与设备</h2><p>配置真实输入输出设备、麦克风增益、输出音量、声道与录音策略。</p></div><button class="secondary-button" id="refreshDevices">↻ 刷新设备</button></div>
+      <div class="audio-layout">
+        <div class="card">
+          <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
+          <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option>系统默认麦克风</option><option>Microphone Array</option><option>USB Audio Device</option><option>Headset Microphone</option></select></label>
+          <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option>系统默认扬声器</option><option>Speakers (Realtek Audio)</option><option>USB Audio Device</option><option>Headset Earphone</option></select></label>
+          <div class="audio-meter-block"><div class="level-label"><span>输入电平</span><strong id="inputMeterText">0%</strong></div><div class="meter-track"><i id="inputMeter"></i></div><div class="level-label"><span>输出电平</span><strong id="outputMeterText">0%</strong></div><div class="meter-track"><i id="outputMeter"></i></div></div>
+          <div class="inline-actions"><button class="primary-button" id="enableMic">授权并测试麦克风</button><span class="inline-status" id="audioPermissionStatus">尚未请求麦克风权限</span></div>
+        </div>
+        <div class="card">
+          <div class="section-title"><div><span class="eyebrow">AUDIO PROCESSING</span><h3>音频处理</h3></div></div>
+          <div class="audio-slider"><div class="level-label"><span>Mic 增益</span><strong id="audioMicValue">50%</strong></div><input id="audioMicGain" type="range" min="0" max="100" value="50"></div>
+          <div class="audio-slider"><div class="level-label"><span>输出音量</span><strong id="audioVolumeValue">70%</strong></div><input id="audioOutputVolume" type="range" min="0" max="100" value="70"></div>
+          <div class="audio-option"><span><b>AGC 自动增益控制</b><small>自动平衡输入音量</small></span><label class="switch"><input id="audioAgc" type="checkbox" checked><i></i></label></div>
+          <div class="audio-option"><span><b>噪声抑制</b><small>降低环境底噪</small></span><label class="switch"><input id="noiseSuppression" type="checkbox" checked><i></i></label></div>
+          <div class="audio-option"><span><b>回声消除</b><small>减少扬声器回灌</small></span><label class="switch"><input id="echoCancellation" type="checkbox" checked><i></i></label></div>
+        </div>
+      </div>
+      <div class="card recording-card">
+        <div class="section-title"><div><span class="eyebrow">CALL RECORDING</span><h3>通话录音</h3></div><span class="default-off">默认关闭</span></div>
+        <div class="recording-master"><div><b>自动录音</b><small>开启后，按通联方向分别保存录音文件。</small></div><label class="switch"><input id="recordingEnabled" type="checkbox"><i></i></label></div>
+        <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat" disabled><option>WAV · PCM 16-bit</option><option>FLAC · 无损压缩</option></select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" disabled></label></div>
+        <div class="recording-note">本版本仅保存录音偏好，尚未接入通联录音。</div>
+      </div>
+      <div class="card hardware-card">
+        <div class="section-title"><div><span class="eyebrow">RADIO MODEM</span><h3>调制解调器 / MMDVM</h3></div><span class="subtle-tag">硬件参数</span></div>
+        <div class="settings-grid three-col"><label class="field"><span>Modem</span><select id="modemType"><option>None</option><option>MMDVM</option><option>DVMEGA</option><option>ZumSpot</option><option>自定义串口设备</option></select></label><label class="field"><span>串口 / 设备</span><select id="modemPort"><option>自动检测</option><option>COM3</option><option>COM4</option><option>/dev/ttyUSB0</option></select></label><label class="field"><span>Baud</span><select id="modemBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label><label class="field"><span>RX Frequency</span><input id="rxFreq" value="438800000"></label><label class="field"><span>TX Frequency</span><input id="txFreq" value="438800000"></label><label class="field"><span>RX Offset</span><input id="rxOffset" value="0"></label><label class="field"><span>TX Offset</span><input id="txOffset" value="0"></label><label class="field"><span>RX Level</span><input id="rxLevel" type="number" value="50"></label><label class="field"><span>TX Level</span><input id="txLevel" type="number" value="50"></label><label class="field"><span>RF Level</span><input id="rfLevel" type="number" value="100"></label><label class="field"><span>TX Delay</span><input id="txDelay" type="number" value="100"></label><label class="field"><span>DC Offset RX / TX</span><input id="dcOffset" value="0 / 0"></label></div>
+        <div class="settings-grid three-col modem-levels"><label class="field"><span>D-STAR TX Level</span><input value="50" type="number"></label><label class="field"><span>DMR TX Level</span><input value="50" type="number"></label><label class="field"><span>YSF TX Level</span><input value="50" type="number"></label><label class="field"><span>P25 TX Level</span><input value="50" type="number"></label><label class="field"><span>NXDN TX Level</span><input value="50" type="number"></label><label class="field"><span>CW ID TX Level</span><input value="50" type="number"></label></div>
+        <div class="settings-grid three-col"><label class="check-field"><input id="ipv6Audio" type="checkbox" checked><span>IPv6 优先</span></label><label class="check-field"><input id="mmdvmDirect" type="checkbox"><span>MMDVM Direct</span></label></div>
+      </div>
+    </section>
+
+    <!-- PLUGINS -->
+    <section class="page" id="page-plugins">
+      <div class="page-intro"><div><span class="eyebrow">VOCODER & EXTENSIONS</span><h2>声码器与插件</h2><p>插件在每次启动时自动检查更新；缺失或版本过旧时自动下载、校验并安装。</p></div><button class="secondary-button" id="checkPlugins">↻ 手动检查更新</button></div>
+      <div class="plugin-status-banner"><div class="plugin-symbol">⬡</div><div><b>插件运行环境</b><span>每次启动先检查 Pizzanbeer；主源不可用或缺少匹配文件时自动切换备用镜像。安装前验证签名、哈希、版本和系统 ABI。</span></div><span class="status-badge warning">未加载真实插件</span></div>
+      <div class="plugin-grid">
+        <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon mbe">MBE</div><span class="status-badge success">内置选项</span></div><h3>MBE / AMBE 软件声码器</h3><p>用于 DMR、D-STAR、P25、NXDN 等 AMBE 语音模式。</p><div class="plugin-meta"><span>来源</span><b>内置组件</b><span>状态</span><b>等待核心接入</b><span>架构</span><b id="platformArch">Windows x64</b></div><button class="secondary-button full-button" data-plugin="MBE">查看组件信息</button></div>
+        <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon codec">C2</div><span class="status-badge success">内置选项</span></div><h3>Codec2</h3><p>用于 M17 语音编码，支持 Voice Full 与 Voice / Data 模式。</p><div class="plugin-meta"><span>来源</span><b>内置组件</b><span>状态</span><b>等待核心接入</b><span>架构</span><b id="platformArch2">Windows x64</b></div><button class="secondary-button full-button" data-plugin="Codec2">查看组件信息</button></div>
+        <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon ambe">USB</div><span class="status-badge neutral">硬件选项</span></div><h3>AMBE USB 硬件声码器</h3><p>兼容 DVSI、ThumbDV、DVstick 等 USB 声码器设备。</p><div class="plugin-meta"><span>来源</span><b>USB 设备</b><span>状态</span><b>未检测到设备</b><span>接口</span><b>USB / Serial</b></div><button class="secondary-button full-button" id="scanVocoder">扫描硬件设备</button></div>
+      </div>
+      <div class="card plugin-manager">
+        <div class="section-title"><div><span class="eyebrow">PLUGIN MANAGER</span><h3>插件下载与管理</h3></div><span class="subtle-tag">启动时自动检查</span></div>
+        <div class="settings-grid three-col"><label class="field"><span>首选下载源</span><select id="pluginSource">
+          <option value="pizzanbeer" selected>Pizzanbeer（默认首选）</option>
+          <option value="gw8szl">GW8SZL / DudeStar</option>
+          <option value="dvbr">DVBR 社区镜像</option>
+          <option value="va2dg">VA2DG 镜像</option>
+          <option value="somfueal">Somfueal 镜像</option>
+          <option value="ke0zvd">KE0ZVD（部分平台直链）</option>
+          <option value="custom">自定义插件地址</option>
+        </select></label>
+        <label class="field hidden" id="pluginUrlWrap"><span>自定义插件目录 / 文件地址</span><input id="pluginUrl" placeholder="https://example.com/plugins/"></label>
+        <input type="hidden" id="pluginArch" value="auto"></div>
+        <div class="plugin-mirror-policy">
+          <div class="mirror-policy-head"><b>自动故障切换</b><span class="auto-update-tag">PRIMARY → FALLBACK</span></div>
+          <p>默认使用 Pizzanbeer；只有它不可用或没有当前设备对应文件时，才按顺序尝试备用源。用户手动选择其他来源或填写自定义地址后，只使用用户指定的来源，不自动切换。</p>
+          <div class="mirror-chip-row"><span class="mirror-chip primary">1 · Pizzanbeer</span><span class="mirror-chip">2 · GW8SZL</span><span class="mirror-chip">3 · DVBR</span><span class="mirror-chip">4 · VA2DG</span><span class="mirror-chip">5 · Somfueal</span></div>
+          <small>KE0ZVD 提供部分 Android 直链；KAPIHAN 提供资源索引，不作为自动二进制目录源。</small>
+        </div>
+        <div class="plugin-install-row"><div><b>声码器 / 解码器组件</b><small id="pluginSourceSummary">每次启动自动检查；有更新时自动下载。也可手动检查或修复。</small></div><button class="primary-button" id="downloadPlugin">手动修复 / 重新下载</button></div>
+        <div class="plugin-auto-note"><span class="auto-update-dot"></span><span><b>自动更新已启用</b><small>每次启动先检查 Pizzanbeer；不可用时自动切换备用镜像。相同文件校验通过后不重复下载。</small></span><span class="auto-update-tag">AUTO</span></div>
+        <div class="progress-wrap hidden" id="pluginProgressWrap"><div class="progress-label"><span id="pluginProgressText">正在检查…</span><b id="pluginProgressPct">0%</b></div><div class="progress-track"><i id="pluginProgress"></i></div></div>
+        <div class="plugin-log" id="pluginLog">[系统] 默认首选 Pizzanbeer；备用镜像仅在主源不可用或用户手动选择时启用。</div>
+      </div>
+    </section>
+
+    <!-- SYSTEM LOGS -->
+    <section class="page" id="page-logs">
+      <div class="page-intro"><div><span class="eyebrow">SYSTEM OBSERVABILITY</span><h2>系统日志</h2><p>通联记录与系统运行日志完全分离；服务器、网络、插件下载和异常均独立记录。</p></div><button class="secondary-button" id="exportLogs">⇩ 导出日志</button></div>
+      <div class="log-tabs" id="logTabs"><button class="selected" data-log="system">系统运行</button><button data-log="server">服务器连接</button><button data-log="plugin">插件下载</button><button data-log="error">错误与警告</button></div>
+      <div class="card log-console-card"><div class="log-toolbar"><div><span class="console-led"></span><b id="logHeading">系统运行日志</b><small id="logCount">0 条记录</small></div><div><input id="logSearch" placeholder="搜索日志内容"></div></div><div class="log-console" id="logConsole" role="log" aria-live="polite"></div><div class="log-footer"><span id="logFooterStatus">日志轮转：启用</span><span>本地时间 · 自动刷新</span></div></div>
+      <div class="card log-policy">
+        <div class="log-policy-heading">
+          <div><b>统一日志保留策略</b><small>根据相关规定，业余无线电通联记录至少应保存 2 年，以备有关部门依法查阅；本软件将同一最低期限应用于全部日志。</small></div>
+          <span class="retention-lock"><i></i>最低 2 年</span>
+        </div>
+        <div class="retention-controls">
+          <label class="retention-field"><span>年</span><input id="logRetentionYears" type="number" min="2" max="100" step="1" value="2"></label>
+          <label class="retention-field"><span>天</span><input id="logRetentionDays" type="number" min="0" max="9999" step="1" value="0"></label>
+          <label class="retention-field"><span>小时</span><input id="logRetentionHours" type="number" min="0" max="23" step="1" value="0"></label>
+          <label class="retention-field"><span>分钟</span><input id="logRetentionMinutes" type="number" min="0" max="59" step="1" value="0"></label>
+          <label class="retention-field"><span>秒</span><input id="logRetentionSeconds" type="number" min="0" max="59" step="1" value="0"></label>
+          <button class="primary-button" id="saveRetentionPolicy">保存并应用</button>
+        </div>
+        <div class="retention-foot" id="retentionStatus">根据相关规定，通联记录至少保存 2 年以备查阅；全部日志统一执行不少于 2 年的保存期限。历史记录保存在本机数据库中。</div>
+      </div>
+    </section>
+
+
+    <!-- LOCATION & MAP -->
+    <section class="page" id="page-location">
+      <div class="page-intro"><div><span class="eyebrow">LOCATION & MAP SETTINGS</span><h2>位置与地图设置</h2><p>查看双方位置与直线距离，或切换地图图层。</p></div><button class="secondary-button" id="refreshLocation">↻ 刷新定位状态</button></div>
+      <div id="locationMapSlot"></div>
+      <div class="location-settings-grid">
+        <div class="card location-source-card">
+          <div class="section-title"><div><span class="eyebrow">NATIVE LOCATION</span><h3>本机定位状态</h3></div><span class="status-badge neutral" id="locationSourceStatus">等待系统定位</span></div>
+          <p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
+          <div class="location-live-grid">
+            <div><span>本机行政区</span><b id="locationRegion">等待定位</b></div>
+            <div><span>精度 / Accuracy</span><b id="locationAccuracy">—</b></div>
+            <div><span>定位来源</span><b id="locationProvider">—</b></div>
+            <div><span>卫星星座</span><b id="locationConstellation">由系统报告</b></div>
+            <div><span>最后更新</span><b id="locationUpdated">—</b></div>
+            <div><span>状态</span><b id="locationLiveState">尚未启动</b></div>
+          </div>
+          <div class="location-actions"><button class="primary-button" id="openOwnMap" disabled>地图定位到本机</button></div>
+        </div>
+      <div class="card map-service-card">
+        <div class="section-title"><div><span class="eyebrow">MAP PROVIDER</span><h3>地图服务</h3></div><span class="subtle-tag" id="mapProviderStatus">自动选择标准地图源</span></div>
+        <div class="map-service-foot map-service-readonly"><span>标准地图根据所在地区选择服务，加载失败时尝试备用地图源。切换至公共交通图层可查看线路。</span></div>
+      </div>
+      </div>
+      </section>
+
+    <!-- ABOUT -->
+    <section class="page" id="page-about">
+      <div class="about-hero card">
+        <div class="about-logo"><div class="brand-mark"><img src="assets/app-icon.png" alt="频航 WavePilot 图标"></div></div>
+        <span class="eyebrow">DIGITAL RADIO</span>
+        <h2>频航 WavePilot</h2>
+        <div class="about-version">版本 <b id="appVersion">26.12.13.0003</b></div>
+      </div>
+
+      <div class="card app-update-card">
+        <div class="section-title"><div><span class="eyebrow">GITHUB RELEASES</span><h3>软件更新</h3></div><button class="secondary-button" id="checkAppUpdate">检查更新</button></div>
+        <label class="quick-toggle"><span><b>自动检查软件更新</b><small>启动后和运行期间每 6 小时检查一次</small></span><input id="autoAppUpdates" type="checkbox" checked><i></i></label>
+        <p id="appUpdateSource">GitHub · 正式版</p>
+        <p id="appUpdateStatus" role="status">等待检查</p>
+        <div class="wp-help"><a href="https://stephenjose-dai.github.io/WavePilot/" data-external-url="https://stephenjose-dai.github.io/WavePilot/">下载中心 ↗</a><a href="https://stephenjose-dai.github.io/WavePilot/manual.html" data-external-url="https://stephenjose-dai.github.io/WavePilot/manual.html">使用手册 ↗</a><a href="https://github.com/StephenJose-Dai/WavePilot/releases" data-external-url="https://github.com/StephenJose-Dai/WavePilot/releases">GitHub Releases ↗</a></div>
+      </div>
+      <div class="card preference-card">
+        <div class="section-title"><div><span class="eyebrow">APP PREFERENCES</span><h3 id="prefTitle">界面偏好</h3></div><span class="subtle-tag" id="prefTag">语言 · 主题</span></div>
+        <div class="settings-grid">
+          <label class="field"><span id="languageLabel">显示语言</span><select id="languageSelect"><option value="zh-CN">中文简体</option><option value="zh-TW">中文繁體</option><option value="en">English</option></select></label>
+          <label class="field"><span id="themeLabel">界面主题</span><select id="themeSelect"><option value="dark">暗黑</option><option value="light">白天</option><option value="auto">自动</option></select></label>
+        </div>
+        <p class="credential-note" id="prefHelp">默认采用中文简体与暗黑主题。自动模式会在 07:00-18:59 使用白天主题，其余时段切换为暗黑主题。</p>
+      </div>
+
+      <div class="card device-resources-card">
+        <div class="section-title"><div><span class="eyebrow">DEVICE & RESOURCE</span><h3>当前设备与资源信息</h3></div><span class="subtle-tag" id="deviceResourceStatus">读取中</span></div>
+        <div class="device-info-grid">
+          <div><span>设备型号</span><b id="deviceModel">等待原生设备信息</b></div>
+          <div><span>操作系统</span><b id="deviceOs">等待识别</b></div>
+          <div><span>系统版本</span><b id="deviceOsVersion">—</b></div>
+          <div><span>处理器架构</span><b id="deviceArch">自动识别</b></div>
+        </div>
+        <div class="resource-metrics">
+          <div class="resource-metric"><span>运行内存 · RAM 总量</span><b id="ramTotal">—</b><small>系统报告的物理内存容量</small></div>
+          <div class="resource-metric"><span>当前可用运行内存</span><b id="ramAvailable">—</b><small id="ramAvailableNote">由操作系统提供</small></div>
+          <div class="resource-metric"><span>存储总容量</span><b id="storageTotal">—</b><small>应用数据所在主存储卷</small></div>
+          <div class="resource-metric"><span>已用 / 可用存储</span><b id="storageUsed">—</b><small id="storageAvailable">等待读取</small></div>
+        </div>
+        <p class="device-resource-note" id="deviceResourceNote">系统未公开的硬件信息会显示为不可用。</p>
+      </div>
+      <div class="author-card card">
+        <div class="author-product-mark"><img src="assets/app-icon.png" alt="软件图标"></div>
+        <div class="author-info"><span class="eyebrow">AUTHOR & MAINTAINER</span><h3>戴戴的Linux</h3><p>业余无线电呼号：<b>BG5WLW</b></p><p class="author-motto">软件由戴戴的Linux强力驱动</p></div>
+      </div>
+      <div class="about-grid about-contact-grid">
+        <div class="card contact-card">
+          <span class="eyebrow">AUTHOR PLATFORMS</span><h3>作者平台</h3>
+          <div class="author-icon-links">
+            <a class="author-icon-link" href="https://github.com/StephenJose-Dai" data-external-url="https://github.com/StephenJose-Dai" title="GitHub" aria-label="GitHub"><span class="brand-icon github-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.55.1.76-.24.76-.53v-2.08c-3.1.68-3.75-1.31-3.75-1.31-.5-1.28-1.24-1.62-1.24-1.62-1.02-.7.08-.69.08-.69 1.13.08 1.72 1.16 1.72 1.16 1 1.71 2.63 1.22 3.27.93.1-.72.39-1.22.71-1.5-2.48-.28-5.09-1.24-5.09-5.53 0-1.22.44-2.21 1.16-2.99-.12-.28-.5-1.42.11-2.95 0 0 .95-.3 3.05 1.14a10.6 10.6 0 0 1 5.55 0c2.1-1.44 3.04-1.14 3.04-1.14.61 1.53.23 2.67.11 2.95.72.78 1.15 1.77 1.15 2.99 0 4.3-2.61 5.24-5.1 5.52.4.35.76 1.03.76 2.08V22c0 .29.2.63.77.52A11.1 11.1 0 0 0 12 .9Z"/></svg></span></a>
+            <a class="author-icon-link" href="https://daishenghui.club" data-external-url="https://daishenghui.club" title="个人博客" aria-label="个人博客"><span class="brand-icon blog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v3H4zm0 6h16v2H4zm0 5h10v2H4zm0 4h7v2H4z"/></svg></span></a>
+            <a class="author-icon-link" href="https://dh.daishenghui.club" data-external-url="https://dh.daishenghui.club" title="网址导航" aria-label="网址导航"><span class="brand-icon nav-icon-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 2.5 20.5l9.5-3.8 9.5 3.8L12 2Zm0 5.2 4.7 9.2-4.7-1.9-4.7 1.9L12 7.2Z"/></svg></span></a>
+          </div>
+        </div>
+        <div class="card contact-card">
+          <span class="eyebrow">QR CODES</span><h3>二维码</h3>
+          <div class="qr-grid">
+            <a class="qr-item" href="http://weixin.qq.com/r/DBImPunEp7TYra1d90ce" data-external-url="http://weixin.qq.com/r/DBImPunEp7TYra1d90ce"><img src="assets/qrcode-official-account.webp" alt="微信公众号二维码"><b>微信公众号</b></a>
+            <div class="qr-item"><img src="assets/qrcode-douyin.webp" alt="抖音二维码"><b>抖音</b></div>
+            <a class="qr-item" href="http://xhslink.com/NQbX6t" data-external-url="http://xhslink.com/NQbX6t"><img src="assets/qrcode-xiaohongshu.webp" alt="小红书二维码"><b>小红书</b></a>
+          </div>
+        </div>
+      </div>
+      <div class="card legal-card">
+        <div class="section-title"><div><span class="eyebrow">LICENSE & LEGAL</span><h3>许可协议与免责声明</h3></div><span class="subtle-tag">自定义非商业源码许可</span></div>
+        <div class="legal-copy">
+          <h4>非商业源码共享许可协议</h4>
+          <p>本协议适用于本项目由许可方原创并有权授权的代码、界面、文档、图形及其他作品。个人非商业使用须保留版权、作者信息和本协议；未经许可方事先书面授权，不得将本项目或其衍生版本用于商业、营利、收费、广告变现、商业服务、商业集成或其他直接/间接营利活动。</p>
+          <h4>修改、衍生与源代码公开</h4>
+          <p>修改或制作衍生版本后，如向第三方提供、发布二进制、公开发布、部署供第三方使用或以其他方式传播，必须同时公开完整对应源代码，包括全部修改、构建脚本、必要配置和补丁，并继续保留本协议及原版权、作者信息。不得删除、遮挡或篡改原始版权和来源声明。</p>
+          <h4>名称、标识与作者身份</h4>
+          <p>本协议不授予使用许可方姓名、作者名称、呼号、商标、产品名称、图标、标识或官方身份进行品牌命名、商业宣传、背书、代言或暗示授权合作的权利。未经事先书面许可，不得使用相关名称和标识；依法必须保留的版权归属及许可声明不属于品牌宣传授权。</p>
+          <h4>第三方组件与上游代码</h4>
+          <p>第三方组件、字体、地图数据、声码器、通信核心及其他依赖仍受各自许可证和服务条款约束，本协议不改变其权利。当前版本未包含未经授权的第三方通信核心源代码。未来如引入 GPL 或其他具有强制性许可要求的第三方代码，必须逐项保留其原许可证并遵守相应义务，不得以本项目自定义许可限制第三方许可证已授予的权利；如无法满足本项目的非商业授权目标，应采用独立实现或取得相应权利人的额外授权。</p>
+          <h4>免责声明</h4>
+          <p>软件及相关资料按“现状”和“可用状态”提供，不作任何明示或默示保证，包括适销性、特定用途适用性、准确性、连续可用性、安全性、兼容性和不侵权保证。许可方不保证通信、定位、地图、录音、声码器、插件、更新、网络节点或第三方服务持续可用或结果准确。在适用法律允许的最大范围内，许可方不对因下载、安装、使用、修改、传播或无法使用本软件而产生的直接、间接、附带、特殊、惩罚性或后果性损失承担责任，包括数据丢失、设备损坏、通信中断、定位偏差、监管处罚、业务损失及第三方索赔。法律明确不得排除或限制的责任除外。</p>
+          <p>用户须自行确认呼号、执照、数字 ID、频率、发射功率、设备、通信内容、定位上报和软件使用符合其所在国家或地区的有关规定，并自行承担相应责任。</p>
+          <p class="translation-note">本协议为项目自定义许可，不是 GPL，也不属于 OSI 认可的开源许可证。第三方组件的原许可证优先适用。</p>
+          <div class="legal-actions"><button class="secondary-button" id="showLicenseDetails">查看完整许可与免责说明</button></div>
+        </div>
+      </div>
+    </section>
+
+
+    <section class="page" id="page-more">
+      <div class="page-intro"><div><span class="eyebrow">MORE</span><h2>更多功能</h2><p>账户、设备、位置、插件和维护功能。</p></div></div>
+      <div class="more-grid">
+        <button class="more-card" data-page="accounts"><span>◎</span><b>账户与身份</b><small>呼号、DMR ID、专用凭据</small></button>
+        <button class="more-card" data-page="audio"><span>♫</span><b>音频与设备</b><small>麦克风、扬声器、录音</small></button>
+        <button class="more-card" data-page="location"><span>⌖</span><b>位置与地图</b><small>定位、地图服务、隐私</small></button>
+        <button class="more-card" data-page="plugins"><span>⬡</span><b>声码器与插件</b><small>组件、架构、插件管理</small></button>
+        <button class="more-card" data-page="logs"><span>⌘</span><b>系统日志</b><small>运行、服务器、插件、错误</small></button>
+        <button class="more-card" data-page="about"><span>ⓘ</span><b>关于软件</b><small>版本、作者、许可</small></button>
+      </div>
+    </section>
+
+    <footer class="main-footer"><span id="footerLabel">戴戴的Linux版权所有 · <b id="footerCopyright">©2026</b></span></footer>
+  </main>
+</div>
+
+<!-- Startup permission and location information -->
+<div class="modal-backdrop visible" id="gpsGate">
+  <div class="modal gps-modal gps-gate-expanded">
+    <div class="modal-symbol gps-symbol" aria-hidden="true">
+      <svg viewBox="0 0 64 64" role="img" focusable="false">
+        <defs>
+          <linearGradient id="accessDeviceGradient" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#70f0d8"/>
+            <stop offset="1" stop-color="#53a9ff"/>
+          </linearGradient>
+        </defs>
+        <rect x="13" y="7" width="27" height="45" rx="7" fill="#102b3d" stroke="url(#accessDeviceGradient)" stroke-width="2.4"/>
+        <path d="M21 14h11M21 19h11" fill="none" stroke="#8ddfd8" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+        <circle cx="26.5" cy="44.5" r="2" fill="#8ddfd8"/>
+        <path d="M42 27.5 54 32v9.5c0 7-5.2 11.7-12 15-6.8-3.3-12-8-12-15V32z" fill="#164a4b" stroke="url(#accessDeviceGradient)" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="m36.5 40.5 4 4 7.5-8" fill="none" stroke="#a4ffe8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <span class="eyebrow">DEVICE ACCESS CHECK</span>
+    <h2>设备权限检查</h2>
+    <label class="check-field" id="desktopLocation"><input id="ipFallbackConsent" type="checkbox"><span>电脑无可用定位时，允许通过 IP 估算所在区域</span></label>
+    <div class="permission-list" id="permissionStatusRows">
+      <div class="permission-row" data-permission="location"><span class="permission-symbol">⌖</span><span><b>系统定位服务</b><small>手机和平板需精准定位授权；无 GPS 的电脑可使用系统网络辅助或经同意的 IP 区域估算</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="microphone"><span class="permission-symbol">🎙</span><span><b>麦克风</b><small>语音发射输入权限</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="recording"><span class="permission-symbol">◉</span><span><b>录音与文件写入</b><small>由麦克风授权、录音能力和存储写入共同决定；录音默认关闭</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="network"><span class="permission-symbol">⌁</span><span><b>网络连接</b><small>连接无线电服务器与同步目录</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="wifi"><span class="permission-symbol">◔</span><span><b>Wi-Fi / 局域网</b><small>按系统权限检查；使用有线网络时不强制打开 Wi-Fi</small></span><em>系统检查</em></div>
+      <div class="permission-row" data-permission="storage"><span class="permission-symbol">▣</span><span><b>本地文件访问</b><small>保存录音、日志和导出文件</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="speaker"><span class="permission-symbol">◖</span><span><b>扬声器输出</b><small>检测系统输出设备；多数系统不单独弹出权限</small></span><em>待检查</em></div>
+    </div>
+    <div class="modal-actions vertical-actions"><button class="primary-button full-button" id="allowGps">检查权限并继续</button>
+      <button class="text-button" id="exitWithoutGps">退出</button></div>
+    </div>
+</div>
+
+<!-- Generic modal -->
+<div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modalContent"></div></div>
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+<dialog id="appUpdateDialog" aria-labelledby="appUpdateTitle">
+  <span class="eyebrow">WAVEPILOT · GITHUB RELEASES</span>
+  <h2 id="appUpdateTitle">发现新版本</h2>
+  <p id="appUpdateVersion"></p>
+  <div id="appUpdateNotes"></div>
+  <p id="appUpdateHint" role="status"></p>
+  <div class="update-actions">
+    <button class="secondary-button" id="postponeUpdate" autofocus>稍后再说</button>
+    <button class="primary-button" id="acceptUpdate">现在更新</button>
+  </div>
+</dialog>
+<script src="map-config.local.js"></script>
+<script src="app.js"></script>
+<script src="updates.js"></script>
+<script src="lifecycle.js"></script>
+</body>
+</html>

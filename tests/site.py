@@ -1,0 +1,92 @@
+"""Playwright regression for project Pages, using release fixtures instead of the user's account."""
+import os,sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts/ci'))
+from release import version_info,expected
+repo='StephenJose-Dai/WavePilot'
+v=version_info('26.12.13.0105')
+files,inventory=expected(v,True,True,True)
+inventory.add('SHA256SUMS.txt')
+pages=(ROOT/'docs/index.html').as_uri()
+manual=(ROOT/'docs/manual.html').as_uri()
+errors=[]
+def ok(value,desc):
+    assert value,desc
+    print('PASS',desc,flush=True)
+def response(mode):
+    assets=inventory if mode!='missing' else {n for n in inventory if not n.endswith('.ipa')}
+    return dict(tag_name=v['tag'],draft=False,prerelease=mode=='prerelease',assets=[
+        dict(name=n,state='uploaded',size=1024*512,browser_download_url='https://untrusted.invalid/'+n) for n in assets])
+def launch(b,width,mode='live'):
+    p=b.new_page(viewport=dict(width=width,height=870))
+    p.set_default_timeout(4500)
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.route('https://**/*',lambda r:r.abort())
+    p.route('https://api.github.com/repos/'+repo+'/releases/latest',lambda route:
+        route.fulfill(status={'404':404,'limit':403}.get(mode,200),json=response(mode),
+                      headers={'Access-Control-Allow-Origin':'*'}))
+    return p
+def fit(p):
+    return p.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
+def downloads(b):
+    p=launch(b,1390)
+    p.goto(pages)
+    p.wait_for_selector('#download[aria-disabled=false]')
+    for key,name in files.items():
+        platform,abi=key.split('-',1)
+        device=dict(darwin='macOS',windows='Windows',android='Android',androidpad='AndroidPad',iphone='iPhone',ipad='iPad')[platform]
+        p.click('[data-device="'+device+'"]')
+        if platform in ('android','androidpad','windows'):
+            if platform=='windows':abi={'i686':'x86','x86_64':'x64','aarch64':'arm64'}[abi]
+            p.select_option('#arch',abi)
+        ok(p.locator('#download').get_attribute('href')=='https://github.com/'+repo+'/releases/download/'+v['tag']+'/'+name,'package '+key)
+    ok(p.locator('#source').get_attribute('href').endswith('.zip') and p.locator('#hashes').get_attribute('href').endswith('SHA256SUMS.txt'),'source and SHA-256')
+    p.close()
+    for mode in ['404','limit','prerelease','missing']:
+        p=launch(b,360,mode)
+        p.goto(pages+'?device=iPhone')
+        p.wait_for_function("!document.querySelector('#state').innerText.includes('正在读取')")
+        ok(fit(p) and not p.locator('#download').get_attribute('href') and 'github.com/' in p.locator('#release').get_attribute('href'),mode+' fallback without false links')
+        p.close()
+def book(b):
+    for w in [320,393,768,1440]:
+        p=launch(b,w)
+        p.goto(pages)
+        p.wait_for_selector('#download[aria-disabled=false]')
+        for button in p.locator('[data-device]').all():
+            button.click()
+            assert fit(p)
+        p.click('#howto')
+        p.wait_for_selector('#android')
+        ok(fit(p),'download layout and manual link '+str(w))
+        for a in p.locator('#contents a').all():
+            anchor=a.get_attribute('href')
+            p.evaluate('hash=>location.hash=hash',anchor)
+            p.wait_for_selector(anchor+':visible')
+            assert fit(p),(anchor,w)
+        ok(p.locator('article:visible').count()==1 and p.locator('article').count()==12,'all 12 chapters '+str(w))
+        p.fill('#query','GWID')
+        p.press('#query','Enter')
+        p.wait_for_selector('#log:visible')
+        ok(p.url.endswith('#log'),'search and jump '+str(w))
+        p.fill('#query','no-match-123')
+        ok(p.locator('#noresults').is_visible(),'empty search '+str(w))
+        p.close()
+    p=launch(b,1024)
+    p.goto(pages)
+    p.click('.actions a[href="manual.html#connect"]')
+    p.wait_for_selector('#connect:visible')
+    ok(p.url.endswith('manual.html#connect') and
+       {file.name for file in (ROOT/'docs').glob('*.html')}=={'index.html','manual.html'},
+       'home links to first connection guide and only two site pages exist')
+    p.close()
+
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
+    try:
+        downloads(browser)
+        book(browser)
+        ok(not errors,'no JavaScript errors '+str(errors))
+    finally:browser.close()

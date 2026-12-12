@@ -1,0 +1,185 @@
+use tauri::{AppHandle, Manager};
+
+#[cfg(desktop)]
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, WindowEvent,
+};
+#[cfg(desktop)]
+use tauri_plugin_autostart::ManagerExt;
+
+#[cfg(desktop)]
+fn restore(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = window.emit("shell-restored", ());
+    }
+}
+
+#[cfg(desktop)]
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "show", "打开频航 WavePilot", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "退出软件", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("wavepilot")
+        .tooltip("频航 WavePilot")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => restore(app),
+            "quit" => {
+                let _ = app.emit_to("main", "shell-quit", ());
+                // A failed webview must not leave a process stuck in the tray.
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    handle.exit(0);
+                });
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|icon, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                restore(icon.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg(desktop)]
+pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    builder
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            // A second launch must not reopen a window deliberately hidden to the tray.
+            if let Some(window) = app.get_webview_window("main") {
+                if window.is_visible().unwrap_or(false) {
+                    restore(app);
+                }
+            }
+        }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .args(["--autostart"])
+                .build(),
+        )
+        .setup(|app| {
+            if let Err(e) = tray(app) {
+                eprintln!("无法创建托盘图标: {e}");
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.emit("shell-close", ());
+                }
+            }
+        })
+}
+
+#[tauri::command]
+pub fn shell_state(app: AppHandle) -> serde_json::Value {
+    #[cfg(desktop)]
+    return serde_json::json!({
+        "desktop": true,
+        "tray": app.tray_by_id("wavepilot").is_some(),
+        "autostart": app.autolaunch().is_enabled().ok(),
+        "login": std::env::args_os().any(|a| a == "--autostart"),
+        "pinned": app.get_webview_window("main").and_then(|w|w.is_always_on_top().ok()),
+        "maximized": app.get_webview_window("main").and_then(|w|w.is_maximized().ok()).unwrap_or(false)
+    });
+    #[cfg(mobile)]
+    {
+        let _ = app;
+        serde_json::json!({"desktop":false,"tray":false})
+    }
+}
+
+#[tauri::command]
+pub async fn set_window_pinned(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        let window = app.get_webview_window("main").ok_or("主窗口不存在")?;
+        window
+            .set_always_on_top(enabled)
+            .map_err(|e| e.to_string())?;
+        // Window managers can apply the request on a later event-loop iteration.
+        // Keep the UI thread free while waiting for the native state to settle.
+        tauri::async_runtime::spawn_blocking(move || {
+            for _ in 0..12 {
+                let current = window.is_always_on_top().map_err(|e| e.to_string())?;
+                if current == enabled {
+                    return Ok(current);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            window.is_always_on_top().map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, enabled);
+        Err("窗口置顶仅适用于桌面端".into())
+    }
+}
+
+#[tauri::command]
+pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        let service = app.autolaunch();
+        if enabled {
+            service.enable()
+        } else {
+            service.disable()
+        }
+        .map_err(|e| e.to_string())?;
+        service.is_enabled().map_err(|e| e.to_string())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, enabled);
+        Err("此平台不提供桌面开机自启".into())
+    }
+}
+
+#[tauri::command]
+pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
+    if action == "quit" {
+        app.exit(0);
+        return Ok(false);
+    }
+    #[cfg(desktop)]
+    {
+        let w = app.get_webview_window("main").ok_or("主窗口不存在")?;
+        match action.as_str() {
+            "minimize" => w.minimize(),
+            "toggle" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
+            "toggle" => w.maximize(),
+            "drag" => w.start_dragging(),
+            "hide" if app.tray_by_id("wavepilot").is_some() => w.hide(),
+            "hide" => return Err("系统托盘不可用，窗口已保留，请使用最小化。".into()),
+            "maximized" => return w.is_maximized().map_err(|e| e.to_string()),
+            _ => return Err("未知窗口操作".into()),
+        }
+        .map_err(|e| e.to_string())?;
+        Ok(w.is_maximized().unwrap_or(false))
+    }
+    #[cfg(mobile)]
+    Err("移动端使用应用内窗口控制".into())
+}

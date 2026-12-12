@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1c2d">
+<title>频航 WavePilot · 下载中心</title>
+<meta name="description" content="下载频航 WavePilot，浏览数字电台控制台、通联记录和多平台安装指南。">
+<link rel="icon" href="web/icon.png"><link rel="stylesheet" href="web/site.css">
+<script defer src="web/site.js"></script><script defer src="web/download.js"></script></head>
+<body>
+<header><nav class="wrap" aria-label="网站导航">
+<a class="brand" href="index.html"><img width="36" height="36" src="web/icon.png" alt="">频航 <strong>WavePilot</strong></a>
+<a href="index.html" aria-current="page">下载中心</a><a href="manual.html">使用手册</a>
+<a href="https://github.com/StephenJose-Dai/WavePilot" class="git"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
+</nav></header>
+<main>
+<section class="hero">
+<div class="wrap hero-layout">
+<div class="intro">
+<div class="eyebrow"><i data-icon="signal"></i>数字业余无线电客户端</div>
+<h1>频航 <em>WavePilot</em></h1>
+<p>连接数字电台节点，查看当前发言台站。<br>多人轮流通联时，按时间回看每一段发言。</p>
+<div class="actions"><a class="btn" href="#downloads"><i data-icon="download"></i>选择安装包</a><a class="btn ghost" href="manual.html#connect"><i data-icon="list"></i>首次连接指南</a></div>
+<div class="note">测试版支持节点登录和通联记录，语音收发尚未开放。</div>
+</div>
+<a href="web/live.png" target="_blank" rel="noopener" class="preview" aria-label="放大查看控制台截图">
+<img class="desktop" src="web/live.png" alt="电台控制台中的台站资料、声纹和发射控制区，使用示例数据">
+<img class="phone" src="web/iphone.png" alt="iPhone 浅色模式界面">
+</a>
+</div></section>
+<section id="downloads" class="wrap">
+<div class="heading"><div><div class="overline">DOWNLOADS</div><h2>下载安装包</h2></div>
+<a class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases" id="allReleases">全部版本 <i data-icon="external"></i></a></div>
+<div class="chooser">
+<div id="platforms" role="group" aria-label="选择平台">
+<button data-device="Windows" aria-pressed="true"><i data-icon="windows"></i>Windows</button>
+<button data-device="macOS"><i data-icon="apple"></i>macOS</button>
+<button data-device="iPhone"><i data-icon="phone"></i>iPhone</button>
+<button data-device="iPad"><i data-icon="tablet"></i>iPad</button>
+<button data-device="Android"><i data-icon="android"></i>Android</button>
+<button data-device="AndroidPad"><i data-icon="pad"></i>Android 平板</button>
+</div>
+<div class="package">
+<div class="summary"><div class="package-head"><h3 id="system">Windows</h3><span id="version" hidden></span></div>
+<p id="requires">Windows 10 / 11 · EXE 安装程序</p>
+<a id="howto" class="link" href="manual.html#windows">查看安装步骤 <i data-icon="arrow"></i></a></div>
+<div class="pick"><label for="arch">选择架构</label>
+<select id="arch" disabled><option>正在加载…</option></select></div>
+<a id="download" class="btn solid" aria-disabled="true"><i data-icon="download"></i><span>下载 EXE</span></a>
+</div>
+<div class="release-bar"><span id="state" role="status">正在读取 GitHub 正式版…</span><button id="retry" class="link" hidden>重新检查</button><a href="https://github.com/StephenJose-Dai/WavePilot/releases/latest" class="link" id="release">前往 GitHub Release <i data-icon="external"></i></a></div>
+<noscript>请启用 JavaScript 获取最新安装包，或从上面的 GitHub Release 手动下载。</noscript>
+</div>
+<p id="caution" class="notice"></p>
+<div id="extras" hidden><a id="source" class="link" hidden>下载版本源码</a><a id="hashes" class="link" hidden>SHA-256 校验文件</a><a id="changelog" class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases/latest">查看发布说明</a></div>
+</section>
+<section class="wrap guides">
+<div class="heading"><div><div class="overline">QUICK START</div><h2>从这里开始</h2></div><a class="link" href="manual.html">完整手册 <i data-icon="arrow"></i></a></div>
+<div class="shortcuts">
+<a href="manual.html#connect"><i data-icon="signal"></i><h3>连接第一个节点</h3><p>设置呼号、DMR ID 与服务器，确认节点是否已登录。</p><b>首次连接 <i data-icon="arrow"></i></b></a>
+<a href="manual.html#log"><i data-icon="list"></i><h3>读懂通联记录</h3><p>区分发言者、通话组和网关，查看多人发言时间线并导出 CSV。</p><b>查看字段 <i data-icon="arrow"></i></b></a>
+<a href="manual.html#updates"><i data-icon="refresh"></i><h3>保持版本更新</h3><p>设置自动检查，按设备选择更新包，处理无法覆盖安装的问题。</p><b>更新指南 <i data-icon="arrow"></i></b></a>
+</div>
+</section></main>
+<footer><div class="wrap"><span>频航 WavePilot · 戴戴的 Linux</span><a href="manual.html#build">编译指南</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反馈问题 ↗</a></div></footer>
+</body></html>

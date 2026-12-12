@@ -1,0 +1,317 @@
+'use strict';
+const nativeApp=Boolean(window.__TAURI__?.core?.invoke);
+const invoke=(command,params={})=>window.__TAURI__.core.invoke(command,params);
+const mobileDevice=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||
+  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let shell={desktop:!mobileDevice,tray:false,maximized:false};
+let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken='',loginTimer,retryTimer;
+let automatic=false,retries=0,stopping=false;
+const errorText=e=>String(e?.message||e);
+
+const pinKey='wp-window-pinned';
+let pinBusy=false,pinReady=false;
+function paintPin(){
+  const button=$('winPin'),on=shell.pinned===true;
+  button.hidden=!pinReady||!shell.desktop;
+  button.disabled=pinBusy;
+  button.setAttribute('aria-pressed',String(on));
+  const words=({
+    'zh-CN':['窗口置顶','取消置顶'],
+    'zh-TW':['視窗置頂','取消置頂'],
+    'en':['Always on top','Unpin window']
+  })[getLang()]||['窗口置顶','取消置顶'];
+  button.title=words[Number(on)];
+  button.setAttribute('aria-label',button.title);
+}
+async function setPinned(enabled,remember=false){
+  if(pinBusy||!pinReady||!shell.desktop||quitting)return;
+  pinBusy=true;paintPin();
+  try{
+    const result=await invoke('set_window_pinned',{enabled});
+    if(typeof result!=='boolean')throw Error('无法读取窗口状态');
+    shell.pinned=result;
+    if(result!==enabled)throw Error('当前桌面未应用该设置');
+    if(remember){
+      try{storage.setItem(pinKey,enabled?'1':'0');}
+      catch{toast('窗口状态已更改，但无法保存下次启动的设置','warn');return;}
+    }
+  }catch(e){
+    toast('窗口置顶设置失败 · '+errorText(e),'error');
+  }finally{pinBusy=false;paintPin();}
+}
+function initPin(){
+  pinReady=nativeApp&&typeof shell.pinned==='boolean';
+  $('winPin').onclick=()=>setPinned(!shell.pinned,true);
+  let saved=null;
+  try{saved=storage.getItem(pinKey);}catch{}
+  paintPin();
+  if(nativeApp&&saved!==null&&(saved==='1')!==shell.pinned)setPinned(saved==='1');
+}
+
+function applySize(full){
+  shell.maximized=full;
+  $('winMax').setAttribute('aria-pressed',String(full));
+  $('winMax').title=full?'还原':'最大化';
+  $('winMax').setAttribute('aria-label',$('winMax').title);
+  $('winMax').querySelector('path').setAttribute('d',full?
+    'M3 7h10v10H3z M7 5V3h10v10h-2':'M3.5 8V4h4.6M12 4h4.5v4M16.5 12v4H12M8 16H3.5v-4');
+  document.body.classList.toggle('expanded',full&&(!shell.desktop||!nativeApp));
+}
+async function windowAction(action){
+  try{
+    if(action==='hide'||action==='minimize')stopTransmit();
+    if(shell.desktop&&nativeApp){
+      const result=await invoke('shell_action',{action});
+      if(action==='toggle'||action==='maximized')applySize(result);
+    }
+  }catch(e){toast(errorText(e),'error');}
+}
+function askToClose(){
+  if(!shell.desktop||$('exitBox').open||quitting)return;
+  const tray=shell.desktop&&shell.tray;
+  $('exitQuestion').textContent=shell.desktop?'是否退出软件？':'关闭当前窗口？';
+  $('exitExplanation').textContent=shell.desktop?
+    tray?'选择“是”将断开连接并退出。选择“否”只关闭窗口，软件继续运行，请从系统托盘重新打开。':'系统托盘不可用。选择“是”退出软件，选择“否”最小化到任务栏。':
+    '选择“是”结束本次会话，选择“否”收起应用内窗口。';
+  $('exitNo').textContent=shell.desktop?(tray?'否，关闭到托盘':'否，最小化'):'否，收起窗口';
+  $('exitYes').textContent=shell.desktop?'是，退出软件':'是，结束会话';
+  $('exitBox').showModal();
+}
+async function quitApp(){
+  if(quitting)return;
+  quitting=true;clearInterval(permissionExitTimer);clearTimeout(retryTimer);
+  try{
+    await disconnectLink('退出软件');if(micStream)stopMic();
+    clearGpsRuntime();
+    await Promise.race([Promise.allSettled([...pendingWrites]),new Promise(r=>setTimeout(r,1500))]);
+  }finally{
+    if(nativeApp){
+      try{await invoke('shell_action',{action:'quit'});}
+      catch(e){quitting=false;toast(errorText(e),'error');}
+    }else window.close();
+  }
+}
+function paintStartup(){
+  document.documentElement.dataset.windowUi=shell.desktop?'desktop':'mobile';
+  $('windowBar').hidden=!shell.desktop;
+  if(!shell.desktop&&$('exitBox').open)$('exitBox').close();
+  $('autoStart').disabled=!shell.desktop||typeof shell.autostart!=='boolean';
+  $('autoStart').checked=!!shell.autostart&&shell.desktop;
+  $('autoStartHint').textContent=!shell.desktop?'仅桌面系统支持登录时启动':$('autoStart').disabled?'无法读取系统启动项':'登录系统时启动 WavePilot';
+  $('desktopLocation').hidden=!shell.desktop;
+}
+async function bindShell(){
+  $('winMin').onclick=()=>windowAction('minimize');
+  $('winMax').onclick=()=>windowAction('toggle');
+  $('winClose').onclick=askToClose;
+  $('dragSurface').ondblclick=()=>{if(shell.desktop)windowAction('toggle');};
+  $('dragSurface').onmousedown=e=>{
+    if(e.button===0&&e.detail===1&&nativeApp&&shell.desktop){e.preventDefault();windowAction('drag');}
+  };
+  $('exitCancel').onclick=()=>$('exitBox').close();
+  $('exitNo').onclick=()=>{
+    $('exitBox').close();
+    windowAction(shell.desktop&&!shell.tray?'minimize':'hide');
+  };
+  $('exitYes').onclick=async()=>{
+    $('exitBox').close();
+    if(shell.desktop)await quitApp();
+  };
+  $('autoStart').onchange=async()=>{
+    const next=$('autoStart').checked;$('autoStart').disabled=true;
+    try{
+      shell.autostart=await invoke('set_autostart',{enabled:next});
+      if(shell.autostart!==next)throw Error('系统未应用更改');
+      toast(next?'已开启开机自启':'已关闭开机自启');
+    }catch(e){toast('设置启动项失败 · '+errorText(e),'error');}
+    finally{paintStartup();}
+  };
+  $('autoConnect').onchange=()=>{
+    if(!$('autoConnect').checked)clearTimeout(retryTimer);
+    persist();$('autoConnectHint').textContent=$('autoConnect').checked?'下次启动自动登录当前节点':'下次启动保持离线';
+  };
+  $('accountTgid').oninput=()=>{$('tgidInput').value=$('accountTgid').value;updateProtocolAdvancedSummary();};
+  $('tgidInput').addEventListener('input',()=>{$('accountTgid').value=$('tgidInput').value;});
+  $('accountEssid').addEventListener('change',()=>{syncCredentialVisibility();persist();});
+  $('iaxUser').onchange=()=>{syncCredentialVisibility();persist();};
+  $('forgetSecret').onclick=()=>saveNetworkSecret(true);
+  if(nativeApp){
+    try{
+      shell=await invoke('shell_state');
+      applySize(shell.maximized);syncCredentialVisibility();
+      await window.__TAURI__.event.listen('shell-close',askToClose);
+      await window.__TAURI__.event.listen('shell-quit',quitApp);
+      await window.__TAURI__.event.listen('radio-link',e=>handleLink(e.payload));
+      if(shell.desktop)await window.__TAURI__.event.listen('shell-restored',()=>{
+        if(shell.pinned)setPinned(true);
+      });
+      let resizeTimer;
+      if(shell.desktop)window.addEventListener('resize',()=>{
+        clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>windowAction('maximized'),100);
+      });
+    }catch(e){addError('窗口或事件初始化失败 · '+errorText(e));}
+  }
+  paintStartup();initPin();
+}
+function nodeConfig(){
+  const host=selectedHost(),mode=$('modeSelect').value,auth=networkAuth();
+  if(!host||!host.address||!(+host.port))throw Error('请同步服务器列表并选择真实节点，或手动添加节点');
+  const callsign=$('accountCallsign').value.trim().toUpperCase(),dmrId=$('accountDmrId').value.trim();
+  if(!callsign||['DEMO1','N0CALL'].includes(callsign))throw Error('请先在账户与身份中同步呼号');
+  const target=$(mode==='NXDN'?'nxdnTarget':mode==='P25'?'p25Target':mode==='IAX'?'iaxNode':'tgidInput').value.trim();
+  if(mode==='DMR'&&(!/^[1-9]\d{0,7}$/.test(dmrId)||Number(dmrId)>16777215||!/^[1-9]\d{0,7}$/.test(target)||+target>16777215))throw Error('请检查 DMR ID 和 TGID');
+  const iaxUser=$('iaxUser').value.trim();
+  if(mode==='IAX'&&!iaxUser)throw Error('请在高级参数中填写 IAX2 注册用户名');
+  return {mode,iaxUser,name:host.name,host:host.address,port:+host.port,callsign,dmrId,essid:$('accountEssid').value,
+    auth,module:$('moduleSelect').value,cc:+$('ccSelect').value,target,ipv6:$('ipv6Toggle').checked};
+}
+async function saveNetworkSecret(forget=false){
+  if($('keyringRow').hidden||(!forget&&!$('rememberSecret').checked))return true;
+  try{
+    const config=nodeConfig(),field=$(config.auth+'Password');
+    if(!forget&&!field?.value)throw Error('请先填写此节点的专用密码');
+    await invoke('store_secret',{config,password:forget?null:field.value});
+    field.value='';$('rememberSecret').checked=false;
+    $('keyringStatus').textContent=forget?'已删除当前节点的密码':'已将当前节点的密码保存到系统凭据库';
+    return true;
+  }catch(e){
+    $('keyringStatus').textContent=errorText(e);toast(errorText(e),'error');return false;
+  }
+}
+function showLinkHint(text){
+  $('autoConnectHint').textContent=text;
+  $('radioContext').textContent=text;
+}
+async function launchAfterAccess(){
+  await bootReady;
+  if(launchAttempted||quitting||$('gpsGate').classList.contains('visible'))return;
+  launchAttempted=true;
+  setTimeout(wavePilotUpdates.automatic,1500);
+  if(!$('autoConnect').checked)return;
+  if(!selectedHost()&&initialSelection&&state.selectedHosts?.[state.mode]&&!state.savedNodes[state.mode]){
+    // Restore legacy directory selections by exact name. Never choose a different server.
+    try{
+      const mode=state.mode;
+      const result=await invoke('sync_hosts',{mode,customUrl:state.serverSource==='custom'?state.customServer:null});
+      if(connected||connecting||mode!==$('modeSelect').value||selectedHost())return;
+      catalog[mode]=result.hosts.map(h=>({...h,network:'已同步目录'}));
+      fillRadioHosts();renderServers();
+    }catch(e){addServerLog('恢复服务器失败 · '+errorText(e),'WARN');}
+  }
+  if(!connected&&!connecting&&$('autoConnect').checked)connectLink(true);
+}
+async function connectLink(auto){
+  if(connected||connecting||quitting||stopping||$('gpsGate').classList.contains('visible'))return;
+  clearTimeout(retryTimer);
+  let config;
+  try{config=nodeConfig();}catch(e){
+    showLinkHint(errorText(e));if(!auto)toast(errorText(e),'warn');return;
+  }
+  if(radioIdentityLookupBusy){showLinkHint('请等待登记信息同步完成');return;}
+  if(!nativeApp){showLinkHint('请使用已安装的客户端');return;}
+  if(!navigator.onLine){showLinkHint('等待网络恢复');if(auto)waitForNetwork();return;}
+  automatic=auto;persist();
+  const token=linkToken=makeHistoryId('connection');
+  connecting=true;updateConnectionUI();
+  showLinkHint((auto?'正在自动连接 · ':'正在连接 · ')+config.name);
+  addServerLog((auto?'启动自动连接':'手动连接')+' · '+config.mode+' / '+config.name);
+  loginTimer=setTimeout(()=>failLink('服务器登录超时',token),30000);
+  try{
+    const password=['DMR','IAX'].includes(config.mode)&&config.auth!=='none'?$(config.auth+'Password')?.value||null:null;
+    await invoke('start_link',{config,password,token});
+  }catch(e){failLink(errorText(e),token);}
+}
+function waitForNetwork(){
+  window.addEventListener('online',()=>{
+    if($('autoConnect').checked&&!connected&&!connecting&&!quitting)connectLink(true);
+  },{once:true});
+}
+async function failLink(reason,token){
+  if(!token||token!==linkToken)return;
+  const retry=automatic&&/超时|域名解析|不可达|接收失败|发送控制帧失败/.test(reason)&&retries<2;
+  await disconnectLink(reason);
+  addServerLog(reason,'ERROR');showLinkHint(reason);toast(reason,'error');
+  if(retry&&!quitting&&$('autoConnect').checked){
+    const delay=[5000,15000][retries++];
+    showLinkHint(reason+'，'+delay/1000+' 秒后重试');
+    retryTimer=setTimeout(()=>{if($('autoConnect').checked)connectLink(true);},delay);
+  }
+}
+function handleLink({token,event,data={}}){
+  if(!token||token!==linkToken||quitting)return;
+  if(event==='offline'){failLink(data.message||'服务器已断开',token);return;}
+  if(event==='online'&&connecting){
+    clearTimeout(loginTimer);connecting=false;connected=true;sessionStart=Date.now();retries=0;
+    updateConnectionUI();showRadioFields(null);
+    $('remoteCallsignDisplay').textContent='等待远端发言';$('remoteSpeakerState').textContent='监听中';
+    $('lastUpdate').textContent='最后更新：'+now();
+    createQsoSession();renderTgActivity();refreshNetworkInfo(selectedHost());
+    const label='服务器已确认 · '+$('radioHost').value;
+    addServerLog(label);showLinkHint(label);
+    return;
+  }
+  if(!connected)return;
+  if(event==='rx'){
+    beginRxTalkspurt(data);
+    if(data.sourceId&&$('modeSelect').value==='DMR')resolveCaller(data.sourceId,token);
+  }
+  if(event==='frame'){
+    const seg=activeQsoSegment;
+    if(seg?.direction!=='RX'||seg.streamId!==String(data.streamId)||seg.sourceId!==String(data.sourceId)
+      ||seg.destinationId!==String(data.destinationId)||seg.gatewayId!==String(data.gatewayId)||!data.info)return;
+    // Update the live counter without an IndexedDB write or a new log entry per packet.
+    seg.info=String(data.info);
+    if($('liveFields').dataset.segment===seg.id)$('remoteInfo').textContent=seg.info;
+    if(currentPage==='qso'&&Date.now()-(handleLink.lastPaint||0)>500){
+      handleLink.lastPaint=Date.now();refreshQsoViews();
+    }
+  }
+  if(event==='end')endRxTalkspurt(data);
+}
+const callerCache=new Map();
+async function resolveCaller(id,token){
+  const key=String(id);
+  if(!/^\d{6,8}$/.test(key)||!nativeApp)return;
+  if(!callerCache.has(key)){
+    if(callerCache.size>=250)callerCache.delete(callerCache.keys().next().value);
+    callerCache.set(key,invoke('lookup_radioid_user',{query:key,apiToken:null}).catch(()=>null));
+  }
+  const station=await callerCache.get(key);
+  if(token===linkToken&&station&&String(station.dmrId)===key){
+    updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
+  }
+}
+async function disconnectLink(reason='已断开连接'){
+  clearTimeout(loginTimer);clearTimeout(retryTimer);
+  if(!connected&&!connecting&&!linkToken)return;
+  linkToken='';automatic=false;stopping=true;stopTransmit('disconnect');
+  connected=false;connecting=false;sessionStart=null;
+  finishQsoSession(reason);showRadioFields(null);
+  $('remoteCallsignDisplay').textContent='等待对方呼号';$('remoteSpeakerState').textContent='已结束';
+  $('remoteAddressDisplay').textContent='等待接收';$('remoteGpsDisplay').textContent='等待对方上报';
+  $('remoteIpDisplay').textContent='协议未提供';
+  mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
+  updateConnectionUI();renderTgActivity();renderSessionParticipants();
+  addServerLog(reason);showLinkHint(reason);
+  try{if(nativeApp)await invoke('stop_link');}catch(e){addError(errorText(e));}
+  finally{stopping=false;}
+}
+async function startAccessCheck(){
+  const allowed=await initGpsGate();
+  if(!nativeApp||!allowed||!$('autoConnect').checked||(!state.callsign&&!state.identityLookupQuery))return;
+  const ready=()=>{
+    if(!$('allowGps').disabled&&$('gpsGate').classList.contains('visible')&&!quitting)requestGps();
+  };
+  if(!navigator.onLine){window.addEventListener('online',ready,{once:true});return;}
+  ready();
+}
+function init(){
+  restoreForm();fillRadioHosts();
+  restoring=false;syncCredentialVisibility();renderServers();renderQso();renderTgActivity();renderLogs();
+  syncUi();initClock();bindEvents();refreshWeatherSummary();loadDeviceResources();renderLocationPageDefaults();
+  renderNetworkInfo();refreshNetworkInfo().then(()=>addSystem('本机网络地址已读取：'+localIpText()));
+  drawWave();initStationMap();
+  bootReady=Promise.all([bindShell(),bindNetworkEvents(),loadHistoryData(),autoSyncRadioIdentity()]);
+  wavePilotUpdates.init();startAccessCheck();autoCheckPluginsOnStartup();
+}
+init();

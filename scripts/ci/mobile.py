@@ -1,0 +1,137 @@
+"""Prepare fresh Tauri mobile projects and validate the actual package payloads."""
+import base64
+import os
+from pathlib import Path
+import plistlib
+import re
+import secrets
+import shutil
+import subprocess as sp
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+from release import ROOT, NATIVE, OUT, ABIS, require, version, read_json, apple_filename
+
+ANDROID = NATIVE/'gen/android'
+APPLE = NATIVE/'gen/apple'
+
+def android_init():
+    manifest=ANDROID/'app/src/main/AndroidManifest.xml'
+    xml=manifest.read_text()
+    permissions=('ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO',
+                 'MODIFY_AUDIO_SETTINGS','ACCESS_NETWORK_STATE')
+    lines=[f'    <uses-permission android:name="android.permission.{p}" />' for p in permissions
+           if 'android.permission.'+p+'"' not in xml]
+    require('<application' in xml, 'Missing Android application')
+    xml=xml.replace('<application','\n'.join(lines)+'\n    <application',1)
+    manifest.write_text(xml)
+    gradle=ANDROID/'app/build.gradle.kts'
+    build=gradle.read_text()
+    match=re.search(r'compileSdk\s*=\s*(\d+)',build)
+    require(match and match[1]=='37','Inspect new Tauri SDK requirements before upgrading CLI')
+    require('minSdk = 24' in build,'Android 7.0 minimum changed')
+    # Make the NDK picked by Gradle match the one used by cargo.
+    build=build.replace('android {\n','android {\n    ndkVersion = "28.2.13676358"\n',1)
+    gradle.write_text(build)
+    (ANDROID/'gradlew').chmod(0o755)
+
+def apk_abis(path):
+    with ZipFile(path) as z:
+        return {m[1] for name in z.namelist() if (m:=re.fullmatch(r'lib/([^/]+)/libwavepilot_lib\.so',name))}
+
+def android_sign(variant):
+    require(variant in ('android','androidpad'),'Invalid Android variant')
+    label='AndroidPad' if variant=='androidpad' else 'Android'
+    v=version()
+    OUT.mkdir(exist_ok=True)
+    app_id=read_json(NATIVE/'tauri.conf.json')['identifier']
+    tools=Path(os.environ['ANDROID_HOME'])/'build-tools/37.0.0'
+    choices={}
+    for apk in (ANDROID/'app/build/outputs/apk').rglob('*.apk'):
+        if 'release' not in apk.name.lower():continue
+        abis=apk_abis(apk)
+        require(abis and abis<=set(ABIS),f"Unexpected native libraries in {apk.name}")
+        name='universal' if abis==set(ABIS) else next(iter(abis)) if len(abis)==1 else ''
+        require(name and name not in choices,f'Unexpected duplicate or incomplete APK {apk.name}')
+        choices[name]=apk
+    require(set(choices)==set(ABIS)|{'universal'},f'Not all five APKs present: {list(choices)}')
+    with TemporaryDirectory() as tmp:
+        store=Path(tmp)/'sign.jks'
+        key=os.getenv('ANDROID_KEYSTORE_BASE64','').strip()
+        if key:
+            store.write_bytes(base64.b64decode(key,validate=True))
+            alias=os.environ['ANDROID_KEY_ALIAS']
+            require(alias and os.getenv('ANDROID_STORE_PASSWORD') and os.getenv('ANDROID_KEY_PASSWORD'),
+                    'Android signing secrets incomplete')
+        else:
+            require(os.environ.get('PUBLISH')=='false','Missing permanent Android signing key')
+            print('::warning::Testing only. Temporary APK key cannot update an earlier installation.')
+            alias='wavepilot-test'
+            os.environ['ANDROID_STORE_PASSWORD']=os.environ['ANDROID_KEY_PASSWORD']=secrets.token_hex(18)
+            sp.run(['keytool','-genkeypair','-keyalg','RSA','-keysize','3072','-validity','30',
+                    '-alias',alias,'-keystore',str(store),'-storepass:env','ANDROID_STORE_PASSWORD',
+                    '-keypass:env','ANDROID_KEY_PASSWORD','-dname','CN=WavePilot Testing'],check=True)
+        for abi,apk in choices.items():
+            dest=OUT/f"WavePilot-{label}-{abi}-{v['display']}.apk"
+            aligned=Path(tmp)/(abi+'.apk')
+            sp.run([tools/'zipalign','-P','16','-f','4',apk,aligned],check=True)
+            sp.run([tools/'apksigner','sign','--ks',store,'--ks-key-alias',alias,
+                    '--ks-pass','env:ANDROID_STORE_PASSWORD','--key-pass','env:ANDROID_KEY_PASSWORD',
+                    '--v4-signing-enabled','false','--out',dest,aligned],check=True)
+            sp.run([tools/'apksigner','verify','--verbose',dest],check=True)
+            info=sp.check_output([tools/'aapt','dump','badging',dest],text=True)
+            require(f"name='{app_id}'" in info and f"versionCode='{v['code']}'" in info and
+                    f"versionName='{v['version']}'" in info and "sdkVersion:'24'" in info,
+                    'Built APK package name, SDK or version mismatch')
+            require(apk_abis(dest)==apk_abis(apk),'ABI changed during signing')
+
+def apple_init(device):
+    family={'iphone':1,'ipad':2}[device]
+    projects=list(APPLE.glob('*.xcodeproj/project.pbxproj'))
+    require(len(projects)==1,'Expected one Xcode project')
+    project=projects[0]
+    text=project.read_text()
+    text=re.sub(r'(?m)^\s*TARGETED_DEVICE_FAMILY = [^;]+;\s*$','',text)
+    text,n=re.subn(r'(?m)^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = ',rf'\1TARGETED_DEVICE_FAMILY = {family};\n\1PRODUCT_BUNDLE_IDENTIFIER = ',text)
+    require(n>0,'No Apple device target found')
+    project.write_text(text)
+    infos=list(APPLE.glob('*_iOS/Info.plist'))
+    require(len(infos)==1,'No generated iOS plist')
+    info=plistlib.loads(infos[0].read_bytes())
+    info.update(NSMicrophoneUsageDescription='用于检测麦克风及电台语音输入。',
+        NSLocationWhenInUseUsageDescription='用于显示本机电台位置、距离与当地天气。',
+        NSLocalNetworkUsageDescription='用于连接用户配置的局域网电台节点。')
+    infos[0].write_bytes(plistlib.dumps(info))
+
+def apple_collect(device):
+    signed=os.environ.get('IOS_SIGNED')=='true'
+    family={'iphone':1,'ipad':2}[device]
+    paths=list((APPLE/'build').rglob('*.ipa'))
+    require(len(paths)==1,f'Expected one IPA, got {paths}')
+    with ZipFile(paths[0]) as z:
+        files=z.namelist()
+        path=next(f for f in files if re.fullmatch('Payload/[^/]+[.]app/Info.plist',f))
+        info=plistlib.loads(z.read(path))
+        require(info.get('UIDeviceFamily')==[family],f'Unexpected device family for {device}')
+        require(info['CFBundleIdentifier']==read_json(NATIVE/'tauri.conf.json')['identifier'],'Wrong iOS identifier')
+        require(info['CFBundleShortVersionString']==version()['version'],'Wrong iOS app version')
+        require('NSLocationWhenInUseUsageDescription' in info and 'NSMicrophoneUsageDescription' in info,'iOS permissions missing')
+        prefix=path.removesuffix('Info.plist')
+        require(prefix+info['CFBundleExecutable'] in files,'No IPA executable')
+        if not signed:
+            require(not any(n.endswith('embedded.mobileprovision') for n in files),'Unexpected embedded device profile')
+        if signed:
+            require(prefix+'_CodeSignature/CodeResources' in files,'IPA is not signed')
+            with TemporaryDirectory() as tmp:
+                sp.run(['/usr/bin/ditto','-x','-k',paths[0],tmp],check=True)
+                app=Path(tmp)/prefix
+                sp.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
+                profile=plistlib.loads(sp.check_output(['security','cms','-D','-i',app/'embedded.mobileprovision']))
+                require(profile.get('ProvisionedDevices') and not profile['Entitlements'].get('get-task-allow'),
+                        'Use an Ad Hoc distribution profile with registered devices')
+    OUT.mkdir(exist_ok=True)
+    shutil.copyfile(paths[0],OUT/apple_filename(device,version()['display'],signed))
+
+if __name__=='__main__':
+    {'android-init':android_init,'android-sign':android_sign,
+     'apple-init':apple_init,'apple-collect':apple_collect}[sys.argv[1]](*sys.argv[2:])
