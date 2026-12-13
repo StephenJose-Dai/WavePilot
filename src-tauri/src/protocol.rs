@@ -145,14 +145,14 @@ impl Config {
             ("00", 2),
             (&format!("{:02}", self.cc), 2),
             ("0.000000", 8),
-            ("0.000000", 9),
+            ("0.0000000", 9),
             ("000", 3),
             ("", 20),
             ("WavePilot", 19),
-            ("2", 1),
+            ("4", 1), // Homebrew simplex software terminal, independent of the selected TS.
             ("", 124),
             ("WavePilot", 40),
-            ("MMDVM", 40),
+            ("WavePilot_Tauri", 40),
         ] {
             p.extend(field(s, len));
         }
@@ -277,6 +277,17 @@ fn receive(s: &UdpSocket, buf: &mut [u8]) -> Result<usize, String> {
         Err(e) => Err(format!("接收失败：{e}")),
     }
 }
+fn dmr_rejection(c: &Config, stage: u8) -> String {
+    let peer = u32::from_be_bytes(c.peer());
+    let detail = match stage {
+        0 => "RPTL 身份登记被拒绝，尚未发送密码校验。请核对节点、DMR ID 和 ESSID，确认没有其他客户端占用相同身份",
+        1 if c.auth == "bm" => "RPTK 密码校验被拒绝。请核对当前节点的 Hotspot Security 热点密码及账号状态，勿填网站密码或 API Key",
+        1 => "RPTK 密码校验被拒绝，请核对节点专用密码和账号状态",
+        _ => "RPTC 终端配置被拒绝。密码校验已获确认，请检查节点对软件终端的支持和接入限制",
+    };
+    format!("DMR {peer} · {detail}")
+}
+
 fn login(
     s: &UdpSocket,
     c: &Config,
@@ -290,6 +301,14 @@ fn login(
     let mut start = Instant::now();
     while !cancel.load(Ordering::Acquire) {
         if start.elapsed() > Duration::from_secs(7) {
+            if c.mode == "DMR" {
+                let step = match stage {
+                    0 => "RPTL",
+                    1 => "RPTK",
+                    _ => "RPTC",
+                };
+                return Err(format!("DMR {step} 登录超时，服务器未确认连接"));
+            }
             return Err("登录超时，服务器未确认连接".into());
         }
         let n = receive(s, &mut buf)?;
@@ -297,7 +316,11 @@ fn login(
         if n == 0 {
             continue;
         }
-        if b.starts_with(b"MSTNAK")
+        if c.mode == "DMR" {
+            if b.starts_with(b"MSTNAK") || b.starts_with(b"NACK") {
+                return Err(dmr_rejection(c, stage));
+            }
+        } else if b.starts_with(b"MSTNAK")
             || b.starts_with(b"NACK")
             || b.get(10..13) == Some(b"NAK")
             || b.get(4..8) == Some(b"BUSY")
@@ -673,6 +696,37 @@ mod tests {
         assert!(c.validate().is_err());
     }
     #[test]
+    fn dmr_rejection_stages() {
+        for (step, label) in ["RPTL", "RPTK", "RPTC"].into_iter().enumerate() {
+            let (s, mut c) = setup("DMR");
+            c.auth = "bm".into();
+            c.essid = "03".into();
+            let peer = c.peer();
+            let master = std::thread::spawn(move || {
+                let mut b = [0; 512];
+                let (_, addr) = s.recv_from(&mut b).unwrap();
+                s.connect(addr).unwrap();
+                if step > 0 {
+                    s.send(b"RPTACKabcd").unwrap();
+                    assert_eq!(s.recv(&mut b).unwrap(), 40);
+                }
+                if step > 1 {
+                    s.send(&[&b"RPTACK"[..], &peer].concat()).unwrap();
+                    assert_eq!(s.recv(&mut b).unwrap(), 302);
+                }
+                s.send(&[&b"MSTNAK"[..], &peer].concat()).unwrap();
+            });
+            let error =
+                run(&c, "dummy-secret", &AtomicBool::new(false), |_, _| panic!()).unwrap_err();
+            assert!(
+                error.contains(label)
+                    && error.contains("123456703")
+                    && !error.contains("dummy-secret")
+            );
+            master.join().unwrap();
+        }
+    }
+    #[test]
     fn dmr_rejected_never_online() {
         let (s, c) = setup("DMR");
         let master = std::thread::spawn(move || {
@@ -708,6 +762,8 @@ mod tests {
             assert_eq!(n, 302);
             assert_eq!(&b[..4], b"RPTC");
             assert_eq!(&b[8..16], b"T3STE   ");
+            assert_eq!(b[97], b'4');
+            assert!(b[262..].starts_with(b"WavePilot_Tauri"));
             s.send(&ok).unwrap();
             for (i, flags) in [0xa1, 0x81, 0x82, 0xa2].into_iter().enumerate() {
                 let mut packet = frame(flags);

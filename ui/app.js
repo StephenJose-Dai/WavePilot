@@ -9,6 +9,7 @@ const PAGE_TITLES_BY_LANG = {
 const PAGE_TITLES = PAGE_TITLES_BY_LANG['zh-CN'];
 
 const defaultState = {
+  fontScale:100,
   mode:'DMR',host:'',module:'A',slot:'2',cc:'0',tgid:'91',privateCall:false,can:'0',m17Rate:'Voice Full',ysfMode:'VW',ysfRate:'Voice Full',p25Target:'31153',nxdnTarget:'10',nxdnRan:'0',iaxNode:'',
   callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261211',packageId:'WavePilot_Tauri',dmrOptions:'',
   micGain:50,outputVolume:70,agc:true,swtx:true,swrx:true,noiseSuppression:true,echoCancellation:true,recording:false,recordUplink:true,recordDownlink:true,recordFormat:'WAV · PCM 16-bit',recordPath:'Recordings/',captureDevice:'系统默认麦克风',playbackDevice:'系统默认扬声器',modemType:'None',modemBaud:'115200',ipv6:true,mmdvmDirect:false,language:'zh-CN',theme:'dark',
@@ -16,8 +17,20 @@ const defaultState = {
   autoConnect:true,credentialScope:'auto',savedNodes:{},selectedHosts:{},manualHosts:{},gpsMode:'',gpsLat:null,gpsLon:null
 };
 let state={...defaultState},initialSelection='',manualHosts={};
+function applyFontScale(value){
+  const n=Number(value);
+  const size=Number.isFinite(n)&&n>=85&&n<=150?Math.round(n/5)*5:100;
+  state.fontScale=size;
+  document.documentElement.style.fontSize=size+'%';
+  document.documentElement.classList.toggle('large-text',size>110);
+  $('fontScale').value=String(size);
+  $('fontValue').textContent=size+'%';
+  $('fontScale').setAttribute('aria-valuetext',size+'%');
+  if(amapPort)renderStationMap();
+}
 function restoreSettings(){
 state={...defaultState,...JSON.parse(storage.getItem('wavepilot-app-full')||'{}')};
+applyFontScale(state.fontScale);
 if(state.callsign==='N0CALL'){state.callsign='';if(state.mycall==='N0CALL')state.mycall='';}
 if(!state.pluginSource||state.pluginSource==='builtin')state.pluginSource='pizzanbeer';
 // TX is permanently click-to-toggle; discard any former time-limit and press/hold preferences.
@@ -80,6 +93,8 @@ function updatePageHeading(page=currentPage){const dict=PAGE_TITLES_BY_LANG[getL
 function applyLanguage(){
   const lang=getLang(); const dict=I18N[lang]||I18N['zh-CN'];
   document.documentElement.lang=lang;
+  $('fontLabel').textContent=lang==='en'?'Font size':lang==='zh-TW'?'字體大小':'字体大小';
+  $('fontReset').textContent=lang==='en'?'Reset':lang==='zh-TW'?'恢復預設':'恢复默认';
   paintStorageActions();
   if(typeof paintPin==='function')paintPin();
   if(!$('bmApiKey').value.trim()&&$('bmHotspotStatus').dataset.profile!=='loaded'){
@@ -948,7 +963,7 @@ function toStationPoint(p,kind){
 }
 function sdkView(){
   const own=toStationPoint(mapOwnPosition,'own'),remote=toStationPoint(mapRemotePosition,'remote');
-  return {own,remote,dark:activeTheme()==='dark',fit:mapAutoFit,zoom:stationMapState.zoom,
+  return {own,remote,fontScale:state.fontScale,dark:activeTheme()==='dark',fit:mapAutoFit,zoom:stationMapState.zoom,
     center:(!mapAutoFit&&preservedView)||own?.xy||remote?.xy||[stationMapState.centerLon,stationMapState.centerLat]};
 }
 function stopAmap(){
@@ -979,7 +994,7 @@ function failAmap(reason){
 }
 function showMapError(){
   if(mapOwnPosition?.region==='行政区信息待解析'){
-    mapOwnPosition.region='行政区暂不可用';
+    mapOwnPosition.region='已定位 · '+amapFailure.split('，')[0].replace(/。$/,'');
     $('locationRegion').textContent=$('ownGpsDisplay').textContent=mapOwnPosition.region;
     syncStationLegend();
   }
@@ -1003,7 +1018,13 @@ function mapMessage(data){
   if(data.type==='region'||data.type==='geocode-failed'){
     const region=Array.isArray(data.parts)?composeAdminRegion(data.parts.filter(v=>typeof v==='string')).slice(0,100):'';
     if(!mapOwnPosition||[mapOwnPosition.lat,mapOwnPosition.lon].join(',')!==data.id)return;
-    const area=region||'行政区暂不可用';
+    const failure={
+      auth:'高德 Key 无效或类型不符',code:'高德安全校验失败',origin:'高德来源受限',
+      quota:'高德服务额度或频率超限',empty:'高德未返回该位置的行政区',
+      timeout:'高德行政区查询超时',plugin:'高德地址插件加载失败'
+    }[data.reason]||'高德地址查询失败';
+    const area=region||'已定位 · '+failure;
+    if(!region&&mapOwnPosition.region!==area)addSystem(failure+'，可在地图中点击重新加载。','WARN');
     if(mapOwnPosition.region!==area){
       mapOwnPosition.region=area;
       renderLocationStatus();
@@ -1111,7 +1132,14 @@ function fitStationMap(){
 }
 function initStationMap(){
   const map=$('stationMap');if(!map||map.dataset.bound)return;map.dataset.bound='1';
-  const reload=()=>{resetMap();renderStationMap();};
+  const reload=()=>{
+    resetMap();
+    if(mapOwnPosition?.region?.startsWith('已定位 · ')){
+      mapOwnPosition.region='行政区信息待解析';
+      renderLocationStatus();
+    }
+    renderStationMap();
+  };
   window.addEventListener('online',reload);
   $('reloadStationMap').onclick=reload;
   map.addEventListener('pointerdown',e=>{
@@ -1539,6 +1567,9 @@ function bindEvents(){
   $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=exportLogs;$('saveRetentionPolicy').onclick=saveRetentionPolicy;
   $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息；正式版需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
   $('allowGps').onclick=requestGps;$('exitWithoutGps').onclick=exitWithoutGps;$('refreshLocation').onclick=()=>{if(state.gpsMode==='system'){if(gpsWatchId!==null){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}watchGps();toast('已重新启动持续定位');}else if(state.gpsMode==='ip'){refreshIpFallback();toast('正在刷新 IP 区域估算');}else{$('gpsGate').classList.add('visible');}};if($('openOwnMap'))$('openOwnMap').onclick=()=>{if(mapOwnPosition){$('stationMapLocateOwn').click();$('stationMap').scrollIntoView({behavior:'smooth',block:'center'});}};if($('ipFallbackConsent')){$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';$('ipFallbackConsent').onchange=e=>{storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');if($('ipFallbackToggle'))$('ipFallbackToggle').checked=e.target.checked;};}if($('ipFallbackToggle')){$('ipFallbackToggle').checked=$('ipFallbackConsent')?.checked||false;$('ipFallbackToggle').onchange=e=>{if($('ipFallbackConsent'))$('ipFallbackConsent').checked=e.target.checked;storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');};}if($('locationBroadcastToggle'))$('locationBroadcastToggle').onchange=e=>{if(e.target.checked&&(state.gpsMode==='ip'||state.gpsMode!=='system'||gpsAccuracy>1000)){e.target.checked=false;showModal(`<span class="eyebrow">LOCATION ACCURACY</span><h2>当前定位精度不足以进行位置上报</h2><p>只有系统提供的有效高精度定位数据才可通过协议上报。IP 区域级估算或尚未取得精准坐标时，不会被伪装成 GPS 位置发送。</p><div class="modal-actions"><button class="primary-button" id="closeComponent">知道了</button></div>`);return;}if(e.target.checked){showModal(`<span class="eyebrow">LOCATION BROADCAST</span><h2>确认实时上报本机位置</h2><p>启用后，若当前协议支持位置数据上报，本机经纬度会随位置变化通过无线电网络发送。其他电台、反射器或网络节点可能接收或保存这些信息；开发者无法控制第三方留存。</p><div class="modal-actions"><button class="primary-button" id="confirmLocationBroadcast">确认开启</button><button class="secondary-button" id="cancelLocationBroadcast">暂不开启</button></div>`);}else{addSystem('用户关闭本机实时位置上报');}};$('modalBackdrop').addEventListener('click',e=>{if(e.target===$('modalBackdrop'))closeModal();});document.addEventListener('click',async e=>{if(e.target.id==='closeComponent')closeModal();if(e.target.id==='permissionExitNow'){if(permissionExitTimer!==null){clearInterval(permissionExitTimer);permissionExitTimer=null;}exitWithoutGps();}if(e.target.id==='confirmLocationBroadcast'){closeModal();if($('locationBroadcastToggle'))$('locationBroadcastToggle').checked=true;addSystem('用户已明确同意协议实时上报本机位置','WARN');toast('实时位置上报已启用');}if(e.target.id==='cancelLocationBroadcast'){closeModal();if($('locationBroadcastToggle'))$('locationBroadcastToggle').checked=false;}const reveal=e.target.closest('[data-reveal]');if(reveal){e.preventDefault();const input=$(reveal.dataset.reveal);input.type=input.type==='password'?'text':'password';}const ext=e.target.closest('[data-external-url]');if(ext){e.preventDefault();const url=ext.dataset.externalUrl;if(window.__TAURI__?.opener?.openUrl){try{await window.__TAURI__.opener.openUrl(url);}catch(err){toast(`无法打开系统浏览器：${String(err)}`,'error');}}else{window.open(url,'_blank','noopener,noreferrer');}}if(e.target.id==='showLicenseDetails'){openLicenseDetails();}});
+  $('fontScale').addEventListener('input',e=>applyFontScale(e.target.value));
+  $('fontScale').addEventListener('change',persist);
+  $('fontReset').addEventListener('click',()=>{applyFontScale(100);persist();});
   $('captureDevice').addEventListener('change',persist);$('credentialNetworkSelect').addEventListener('change',()=>{syncCredentialVisibility();persist();});if($('languageSelect'))$('languageSelect').addEventListener('change',()=>{persist();applyLanguage();updatePageHeading();toast(getLang()==='en'?'Language updated':'界面语言已更新');});if($('themeSelect'))$('themeSelect').addEventListener('change',()=>{persist();applyTheme();toast(getLang()==='en'?'Theme updated':'主题已更新');});$('playbackDevice').addEventListener('change',persist);$('modemType').addEventListener('change',persist);$('modemBaud').addEventListener('change',persist);
   document.addEventListener('keydown',e=>{if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='F1'){e.preventDefault();navigate('radio');}if(e.key==='F2'){e.preventDefault();navigate('servers');}if(e.key==='Escape'&&!$('exitBox').open){closeModal();stopTransmit();}});
 }

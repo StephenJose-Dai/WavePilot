@@ -282,10 +282,11 @@ def amap_credentials(b):
         clearMap(){} add(items){window.pins=items.length} resize(){} setZoomAndCenter(){} setFitView(){} destroy(){}
         getZoom(){return 11} setZoom(z){window.newZoom=z}
       },Marker:class {},Pixel:class {},Polyline:class {},
-      Geocoder:class {getAddress(xy,cb){window.geocoded=xy;if(window.geoFail){cb('error',{});return;}setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'福建省',city:'泉州市',district:'测试区'}}}),20)}}
-    };window.wavePilotAmapReady();"""
+      Geocoder:class {getAddress(xy,cb){window.geocoded=xy;window.geoCount=(window.geoCount||0)+1;if(window.geoFail){cb('error',window.geoKey?{info:'INVALID_USER_KEY'}:{});return;}setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'福建省',city:'泉州市',district:'测试区'}}}),20)}}
+    };if(window.geoLate){const Geo=AMap.Geocoder;delete AMap.Geocoder;AMap.plugin=(name,done)=>setTimeout(()=>{AMap.Geocoder=Geo;done()},50)}
+    window.wavePilotAmapReady();"""
     frame=(root/'src-tauri/src/amap.html').read_text()
-    for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail']:
+    for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail','geo-key']:
         p=new(b)
         secret='test-code' if mode=='paired' else ''
         key='' if mode=='empty' else 'test-key'
@@ -302,7 +303,7 @@ def amap_credentials(b):
             if mode=='error' and len(requests)==1:
                 route.abort()
             else:
-                route.fulfill(content_type='application/javascript',body='window.geoFail='+dumps(mode=='geo-fail')+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
+                route.fulfill(content_type='application/javascript',body='window.geoLate='+dumps(mode=='paired')+';window.geoFail='+dumps(mode in ('geo-fail','geo-key'))+';window.geoKey='+dumps(mode=='geo-key')+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
         p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
         p.route('https://webapi.amap.com/maps?*',intercept)
         p.goto(app_url)
@@ -340,7 +341,11 @@ def amap_credentials(b):
               and p.evaluate("!window.AMap && $('stationMapSdk').style.display==='block'"),
               'AMap direct SDK request in isolated frame: '+mode)
         if mode=='geo-fail':
-            wait_ui(p,"mapOwnPosition.region==='行政区暂不可用'")
+            wait_ui(p,"mapOwnPosition.region==='已定位 · 高德地址查询失败'")
+            check(child.evaluate("geoCount===2"),'one retry for geocoder service failure')
+        elif mode=='geo-key':
+            wait_ui(p,"mapOwnPosition.region.includes('Key 无效')")
+            check(child.evaluate("geoCount===1"),'no retry for rejected geocoder key')
         else:
             wait_ui(p,"mapOwnPosition.region.includes('泉州市')")
         check(not unexpected and child.evaluate("!!window.geocoded") and
@@ -517,6 +522,17 @@ def storage_and_about(b):
     p.evaluate("navigate('about')")
     check(p.evaluate("""!document.querySelector('#localFolders,#openInstallFolder,#openDataFolder,#installFolderPath,#dataFolderPath')&&
           !/安装目录|数据目录|本机文件/.test($('page-about').textContent)"""),'about omits both folder paths and launch buttons')
+    p.locator('#fontScale').fill('150')
+    wait_ui(p,"state.fontScale===150&&$('fontValue').textContent==='150%'&&getComputedStyle(document.documentElement).fontSize==='24px'")
+    check(p.evaluate("JSON.parse(storage.getItem('wavepilot-app-full')).fontScale===150"),'font size persisted')
+    p.reload()
+    receive_first(p)
+    p.evaluate("navigate('about')")
+    wait_ui(p,"$('fontScale').value==='150'&&getComputedStyle(document.documentElement).fontSize==='24px'")
+    p.set_viewport_size({'width':360,'height':700})
+    check(p.evaluate("['fontReset','fontScale','fontValue'].every(id=>$(id).getBoundingClientRect().right<=360)"),'font controls fit narrow screen after restart at 150%')
+    p.click('#fontReset')
+    check(p.evaluate("state.fontScale===100&&getComputedStyle(document.documentElement).fontSize==='16px'"),'restore font size')
     p.click('#storageLicense')
     wait_ui(p,"!!$('storageLicenseText')&&$('storageLicenseText').textContent.includes('ZETETIC')")
     check(p.locator('#storageLicenseText').is_visible(),'bundled SQLCipher notice available offline')

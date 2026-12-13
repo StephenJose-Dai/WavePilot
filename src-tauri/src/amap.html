@@ -28,32 +28,56 @@ function reasonFor(error){
   if(/OVER_LIMIT|OVER_QUOTA|EXCEEDED|CUQPS|QPS_HAS_EXCEEDED/.test(text))return 'quota';
   return '';
 }
+let querySerial=0;
 function geocode(own){
-  if(!own?.resolve||geocoded===own.id)return;
+  if(!own?.resolve){geocoded='';querySerial++;return;}
+  if(geocoded===own.id)return;
   geocoded=own.id;
-  let settled=false;
-  const timer=setTimeout(()=>finish('timeout'),6500);
-  function finish(status,result){
-    if(settled)return;
-    settled=true;
-    clearTimeout(timer);
-    if(geocoded!==own.id)return;
-    if(status==='complete'&&result?.regeocode){
-      const a=result.regeocode.addressComponent||{};
-      send('region',{id:own.id,parts:[a.province,Array.isArray(a.city)?a.city.join(''):a.city,a.district]});
-    }else{
-      send('geocode-failed',{id:own.id});
-      const reason=reasonFor(result);
-      if(reason)send('diagnostic',{reason});
+  const serial=++querySerial;
+  const current=()=>serial===querySerial&&latest?.own?.id===own.id;
+  function lookup(attempt){
+    if(!current())return;
+    let settled=false;
+    const timer=setTimeout(()=>finish('timeout'),5000);
+    function finish(status,result){
+      if(settled)return;
+      settled=true;
+      clearTimeout(timer);
+      if(!current())return;
+      const a=result?.regeocode?.addressComponent;
+      const parts=[a?.province,a?.city,a?.district].map(v=>Array.isArray(v)?v.join(''):v);
+      if(status==='complete'&&parts.some(v=>typeof v==='string'&&v.trim())){
+        send('region',{id:own.id,parts});
+        return;
+      }
+      const reason=reasonFor(result)||(['complete','no_data'].includes(status)?'empty':
+        status==='timeout'?'timeout':status==='plugin'?'plugin':'service');
+      if(!attempt&&['timeout','service','plugin'].includes(reason)){
+        setTimeout(()=>lookup(1),600);
+        return;
+      }
+      send('geocode-failed',{id:own.id,reason});
+      if(reasonFor(result))send('diagnostic',{reason});
     }
+    function ready(){
+      if(settled||!current())return;
+      try{
+        if(!AMap.Geocoder)return finish('plugin');
+        new AMap.Geocoder({radius:1000,extensions:'base'}).getAddress(own.xy,finish);
+      }catch(e){finish('error',e);}
+    }
+    try{
+      if(AMap.Geocoder)ready();
+      else if(AMap.plugin)AMap.plugin('AMap.Geocoder',ready);
+      else finish('plugin');
+    }catch(e){finish('plugin',e);}
   }
-  try{
-    new AMap.Geocoder({radius:1000,extensions:'base'}).getAddress(own.xy,finish);
-  }catch{finish('error');}
+  lookup(0);
 }
 function update(){
   if(!map||!latest)return;
   const {own,remote,fit,zoom,center}=latest;
+  document.body.style.fontSize=(12*latest.fontScale/100)+'px';
   const objects=[];
   for(const p of [own,remote].filter(Boolean)){
     const content=document.createElement('div');

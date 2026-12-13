@@ -355,7 +355,7 @@
           <div class="section-title"><div><span class="eyebrow">NETWORK CREDENTIALS</span><h3>网络专用鉴权信息</h3></div><span class="lock-chip">按需填写</span></div>
           <div class="credential-list">
             <div class="credential-context-field"><label for="credentialNetworkSelect">凭据配置范围</label><select id="credentialNetworkSelect"><option value="auto">跟随当前选中的服务器</option><option value="bm">BrandMeister</option><option value="tgif">TGIF Network</option><option value="adn">ADN / DMR+</option><option value="asl">ASL Web Transceiver</option><option value="dmr">其他 DMR 节点</option><option value="none">不配置额外网络密码</option></select></div><div class="credential-hint" id="credentialHint">当前服务器：BrandMeister。仅显示该网络可能需要的专用凭据；如果网络不要求密码，请留空。</div>
-            <label class="credential-row" data-credential="bm"><span class="network-logo bm">BM</span><span class="credential-info"><b>BrandMeister</b><small>仅在所选 DMR 网络要求时填写</small></span><span class="password-wrap"><input id="bmPassword" type="password" placeholder="输入 BM 密码"><button class="reveal" data-reveal="bmPassword">◉</button></span></label>
+            <label class="credential-row" data-credential="bm"><span class="network-logo bm">BM</span><span class="credential-info"><b>BrandMeister</b><small>填写热点密码，勿填网站密码或 API Key</small></span><span class="password-wrap"><input id="bmPassword" type="password" placeholder="Hotspot Security 热点密码"><button class="reveal" data-reveal="bmPassword">◉</button></span></label>
             <label class="credential-row" data-credential="tgif"><span class="network-logo tgif">TG</span><span class="credential-info"><b>TGIF Network</b><small>TGIF 网络专用密码（可选）</small></span><span class="password-wrap"><input id="tgifPassword" type="password" placeholder="输入 TGIF 密码"><button class="reveal" data-reveal="tgifPassword">◉</button></span></label>
             <label class="credential-row" data-credential="adn"><span class="network-logo adn">AD</span><span class="credential-info"><b>ADN / DMR+</b><small>ADN / DMR+ 网络专用密码（可选）</small></span><span class="password-wrap"><input id="adnPassword" type="password" placeholder="输入 ADN 密码"><button class="reveal" data-reveal="adnPassword">◉</button></span></label>
             <label class="credential-row" data-credential="dmr"><span class="network-logo bm">DM</span><span class="credential-info"><b>DMR 节点密码</b><small>当前节点的 Homebrew 密码</small></span><span class="password-wrap"><input id="dmrPassword" type="password" autocomplete="off" placeholder="输入节点密码"><button class="reveal" data-reveal="dmrPassword">◉</button></span></label>
@@ -520,6 +520,12 @@
         <div class="settings-grid">
           <label class="field"><span id="languageLabel">显示语言</span><select id="languageSelect"><option value="zh-CN">中文简体</option><option value="zh-TW">中文繁體</option><option value="en">English</option></select></label>
           <label class="field"><span id="themeLabel">界面主题</span><select id="themeSelect"><option value="dark">暗黑</option><option value="light">白天</option><option value="auto">自动</option></select></label>
+          <div class="font-setting">
+            <label id="fontLabel" for="fontScale">字体大小</label>
+            <input id="fontScale" type="range" min="85" max="150" step="5" value="100">
+            <output id="fontValue" for="fontScale">100%</output>
+            <button type="button" class="btn" id="fontReset">恢复默认</button>
+          </div>
         </div>
         <p class="credential-note" id="prefHelp">默认采用中文简体与暗黑主题。自动模式会在 07:00-18:59 使用白天主题，其余时段切换为暗黑主题。</p>
       </div>
