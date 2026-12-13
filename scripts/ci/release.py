@@ -139,9 +139,41 @@ def source_zip():
             if rel in ('docs/demo.html','scripts/build-demo.py','scripts/capture-previews.py','docs/PLATFORM-PREVIEWS.md') or rel.startswith('docs/screenshots/'):continue
             if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(ROOT):continue
             if {'target','node_modules','gen','__pycache__','out'} & set(Path(rel).parts):continue
-            if re.search(r'(?i)(\.env|map-config\.local|keystore|\.jks$|\.p12$|\.p8$|\.key$|\.pem$|\.mobileprovision$|\.pyc$|\.pfx$|local\.properties$)',rel):continue
+            if re.search(r'(?i)(\.sqlite(?:3)?(?:-(?:journal|wal|shm))?$|\.env|map-config\.local|keystore|\.jks$|\.p12$|\.p8$|\.key$|\.pem$|\.mobileprovision$|\.pyc$|\.pfx$|local\.properties$)',rel):continue
             z.write(p,'WavePilot/'+rel)
         require('WavePilot/.github/workflows/wavepilot.yml' in z.namelist(),'Workflow missing in source archive')
+
+def check_windows_files(root, label):
+    """Check the installed payload. The NSIS bootstrapper itself may be 32-bit."""
+    import struct
+    machine={'Windows-x86':0x14c,'Windows-x64':0x8664,'Windows-arm64':0xaa64}[label]
+    for name in ('wavepilot.exe','vcruntime140.dll','msvcp140.dll'):
+        file=root/name
+        require(file.is_file(),f'{label}: missing {name} in installation directory')
+        with file.open('rb') as f:
+            require(f.read(2)==b'MZ',f'Invalid executable {name}')
+            f.seek(60)
+            offset=int.from_bytes(f.read(4),'little')
+            f.seek(offset)
+            require(f.read(4)==b'PE\0\0',f'Invalid PE header for {name}')
+            arch=struct.unpack('<H',f.read(2))[0]
+        # ARM64X runtime images can be loaded on Windows on Arm.
+        valid={machine}
+        if name.endswith('.dll') and machine==0xaa64:valid.add(0xa64e)
+        require(arch in valid,f'{label}: wrong architecture for {name} (0x{arch:04x})')
+    for name in ('Help/WavePilot.txt','Licenses/LICENSE.txt','Licenses/NOTICE.md'):
+        file=root/name
+        require(file.is_file() and file.stat().st_size>0,f'{label}: missing {name}')
+
+def check_windows_installer(installer, label):
+    from tempfile import TemporaryDirectory
+    # 7-Zip is installed on the Windows GitHub runners. Do not execute the installer.
+    tool=shutil.which('7z') or shutil.which('7z',path=str(Path(os.getenv('ProgramFiles','C:/Program Files'))/'7-Zip'))
+    require(tool is not None,'Install 7-Zip to verify the NSIS payload')
+    with TemporaryDirectory(prefix='wp-installer-') as directory:
+        sp.run([tool,'x','-y','-bd','-bso0','-o'+directory,str(installer.resolve())],check=True)
+        check_windows_files(Path(directory), label)
+    print(f'{label}: verified EXE, VC++ runtime DLLs, help and licenses')
 
 def locate_desktop(target,label):
     v=version()
@@ -157,21 +189,15 @@ def locate_desktop(target,label):
         apps=list(folder.glob('macos/*.app'))
         require(len(apps)==1,'Missing .app bundle')
         exe=apps[0]/'Contents/MacOS/wavepilot'
-        sp.run(['lipo','-verify_arch','arm64','x86_64',str(exe)],check=True)
+        # -verify_arch consumes all following arguments as architecture names.
+        sp.run(['lipo',str(exe),'-verify_arch','arm64','x86_64'],check=True)
         sp.run(['codesign','--verify','--deep','--strict',str(apps[0])],check=True)
         sp.run(['hdiutil','verify',str(files[0])],check=True)
         if os.getenv('WP_PUBLIC_KEY'):
             sp.run(['tar','-czf',str(OUT/(stem+'.app.tar.gz')),'-C',str(apps[0].parent),apps[0].name],
                    check=True,env=dict(os.environ,COPYFILE_DISABLE='1'))
     else:
-        import struct
-        with (NATIVE/'target'/target/'release/wavepilot.exe').open('rb') as f:
-            f.seek(60)
-            off=struct.unpack('<I',f.read(4))[0]
-            f.seek(off+4)
-            machine=struct.unpack('<H',f.read(2))[0]
-        require(machine=={'Windows-x86':0x14c,'Windows-x64':0x8664,'Windows-arm64':0xaa64}[label],
-                'Invalid Windows architecture')
+        check_windows_installer(files[0], label)
 
 def apple_filename(device,display,adhoc):
     name={'iphone':'iPhone','ipad':'iPad'}[device]

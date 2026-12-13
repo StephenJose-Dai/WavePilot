@@ -1,28 +1,52 @@
 """Run the client UI against isolated Tauri, device and protocol fixtures."""
-import csv, os, tempfile
+import csv, os, tempfile, json, mimetypes, time
+from urllib.parse import urlsplit
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 root=Path(__file__).resolve().parents[1]
 issues=[]
+app_url='http://tauri.localhost/index.html'
+csp=json.loads((root/'src-tauri/tauri.conf.json').read_text(encoding='utf-8'))['app']['security']['csp']
+
+def app_asset(route):
+    # A stable Tauri origin gives reloads persistent preferences. Never read a developer's Key.
+    name=urlsplit(route.request.url).path.lstrip('/')
+    if name=='map-config.local.js':name='map-config.example.js'
+    asset=(root/'ui'/name).resolve()
+    if not asset.is_relative_to(root/'ui') or not asset.is_file():
+        route.fulfill(status=404)
+        return
+    mime=mimetypes.guess_type(asset.name)[0] or 'application/octet-stream'
+    route.fulfill(body=asset.read_bytes(),content_type=mime,headers={'Content-Security-Policy':csp})
+
+
 def new(browser, width=1440,height=960):
     p=browser.new_page(viewport={'width':width,'height':height})
     p.set_default_timeout(5000)
     p.route('https://**/*',lambda r:r.abort())
     p.route('http://**/*',lambda r:r.abort())
+    p.route('http://tauri.localhost/**',app_asset)
     p.on('pageerror',lambda e:issues.append(str(e.stack)))
     return p
+def wait_ui(page, condition):
+    # Playwright's wait_for_function uses eval when polling, which the app CSP forbids.
+    deadline=time.monotonic()+5
+    while not page.evaluate("Boolean("+condition+")"):
+        if time.monotonic()>=deadline: raise AssertionError((condition,issues))
+        page.wait_for_timeout(35)
+
 def check(cond,label):
     assert cond, (label,issues)
     print('PASS',label,flush=True)
 def client(b,width=1440,height=960,desktop=True):
     p=new(b,width,height)
     p.add_init_script('('+stub+')({ready:true,login:false,auto:true,desktop:'+str(desktop).lower()+'})')
-    p.goto((root/'ui/index.html').as_uri())
+    p.goto(app_url)
     receive_first(p)
     return p
 
 def receive_first(p):
-    p.wait_for_function("connecting&&ops.some(o=>o[0]==='start_link')&&!!events['radio-link']")
+    wait_ui(p,"connecting&&ops.some(o=>o[0]==='start_link')&&!!events['radio-link']")
     p.evaluate("""()=>{
       events['radio-link']({payload:{event:'online',token:linkToken}});
       events['radio-link']({payload:{event:'rx',token:linkToken,data:{
@@ -30,7 +54,7 @@ def receive_first(p):
         info:'Slot2 Group 33',streamId:'stream-1'
       }}});
     }""")
-    p.wait_for_function("connected && activeQsoSegment")
+    wait_ui(p,"connected && activeQsoSegment")
 
 def permissions(b):
     p=new(b)
@@ -40,7 +64,7 @@ def permissions(b):
         localStorage.setItem('wp-preview-entry','1');
         navigator.permissions.query=async({name})=>({state:name==='microphone'?'denied':'granted'});
     """)
-    p.goto((root/'ui/index.html').as_uri())
+    p.goto(app_url)
     p.wait_for_selector('#permissionErrorDetail')
     check(p.evaluate("""$('gpsGate').classList.contains('visible') && !launchAttempted &&
         !connected && !ops.some(o=>o[0]==='start_link') && typeof enterDemoMode==='undefined' &&
@@ -48,8 +72,8 @@ def permissions(b):
     p.close()
     p=new(b)
     p.add_init_script('('+stub+')({ready:false,login:false,auto:false});localStorage.clear()')
-    p.goto((root/'ui/index.html').as_uri())
-    p.wait_for_function("pinReady")
+    p.goto(app_url)
+    wait_ui(p,"pinReady")
     check(p.evaluate("""$('gpsGate').classList.contains('visible') &&
         Array.from($('gpsGate').querySelectorAll('button')).map(x=>x.id).join(',')==='allowGps,exitWithoutGps' &&
         !qsoRecords.length && !qsoSegments.length && !selectedHost() && !mapOwnPosition"""),
@@ -58,16 +82,16 @@ def permissions(b):
     p.keyboard.press('Escape')
     check(not p.locator('#exitBox').is_visible(),'Escape cancels close on access gate')
     p.click('#allowGps')
-    p.wait_for_function("launchAttempted")
-    check(p.evaluate("!connected&&!connecting&&state.gpsMode==='system'&&!qsoRecords.length&&!allHosts('DMR').length"),
-          'first run uses device position and empty unconfigured directory')
+    wait_ui(p,"launchAttempted")
+    check(p.evaluate("!connected&&!connecting&&state.gpsMode==='system'&&!qsoRecords.length&&allHosts('DMR').length>=40&&!selectedHost()"),
+          'first run uses device position and built-in directory without a preselected server')
     p.close()
 
 def fields_and_history(b):
     p=client(b)
     check(p.locator('#winPin').is_visible() and p.locator('#winPin').get_attribute('aria-pressed')=='false','desktop starts unpinned')
     p.click('#winPin')
-    p.wait_for_function('shell.pinned && !pinBusy')
+    wait_ui(p,'shell.pinned && !pinBusy')
     fields=lambda:p.locator('#liveFields b').all_text_contents()
     check(fields()==['4613253','46001','461591002','Slot2 Group 33'],'screenshot fields')
     p.click('#winMin')
@@ -112,7 +136,7 @@ def fields_and_history(b):
     p.click('#connectButton')
     p.fill('#tgidInput','46001') if p.locator('#tgidInput').is_visible() else p.evaluate("()=>{accountTgid.value=tgidInput.value='46001';persist()}")
     p.locator('#autoStartRow').click()
-    p.wait_for_function('pendingWrites.size===0')
+    wait_ui(p,'pendingWrites.size===0')
     p.reload()
     receive_first(p)
     check(p.locator('#winPin').get_attribute('aria-pressed')=='true','client remembers pinned state')
@@ -123,7 +147,7 @@ def fields_and_history(b):
     p.reload();p.wait_for_timeout(1550)
     check(p.evaluate("!connected&&!connecting&&!$('autoConnect').checked"),'automatic connection can be disabled')
     p.click('#winClose');p.click('#exitYes')
-    p.wait_for_function("ops.some(o=>o[0]==='shell_action'&&o[1].action==='quit')")
+    wait_ui(p,"ops.some(o=>o[0]==='shell_action'&&o[1].action==='quit')")
     check(p.evaluate("!connected&&!linkToken"),'exit closes session')
     p.close()
 
@@ -160,17 +184,19 @@ def map_and_ip(b):
       navigate('location');
       WavePilotRadioEvents.onRxStart({srcId:'12345',callsign:'TEST',lat:25.18,lon:118.19,liveQth:'Example'});
     }""")
-    p.wait_for_function("document.querySelector('#locationMapSlot .station-map-tile')")
+    wait_ui(p,"document.querySelector('#locationMapSlot .station-map-marker')")
     check(p.evaluate("""()=>{
       const m=$('stationMap');
       return document.querySelectorAll('#stationMap').length===1&&document.querySelectorAll('.station-map-marker').length===2&&
         $('stationMapLink').style.display!=='none'&&$('mapRemoteRegion').textContent==='Example'&&
         !$('stationDistance').textContent.includes('等待')&&Array.from($('stationMapMarkers').children).every(el=>el.offsetTop>0&&el.offsetTop<m.clientHeight&&el.offsetLeft>0&&el.offsetLeft<m.clientWidth);
     }"""),'two live positions, link and distance in location map')
-    p.evaluate("""()=>{window.prevZoom=stationMapState.zoom;$('stationMapZoomIn').click();setMapLayer('transit');navigate('radio')}""")
-    p.wait_for_function("document.querySelector('#radioMapSlot .station-map-tile[src*=\"memomaps\"]')")
-    check(p.evaluate("""$('stationMap')===window.originalMap && stationMapState.layer==='transit' && stationMapState.zoom===window.prevZoom+1"""),'console map keeps layer and zoom')
-    p.evaluate("""()=>{navigate('location');setMapLayer('standard');$('openOwnMap').click()}""")
+    p.evaluate("""()=>{window.prevZoom=stationMapState.zoom;$('stationMapZoomIn').click();navigate('radio')}""")
+    wait_ui(p,"document.querySelector('#radioMapSlot #stationMap')")
+    check(p.evaluate("""$('stationMap')===window.originalMap && stationMapState.zoom===window.prevZoom+1 &&
+      !document.querySelector('[data-map-layer],#mapProviderStatus,.map-service-card,#stationMapTiles')"""),
+      'one shared AMap viewport keeps zoom without any provider or layer controls')
+    p.evaluate("""()=>{navigate('location');$('openOwnMap').click()}""")
     check(p.evaluate("currentPage==='location' && stationMapState.zoom===12 && stationMapState.centerLon===mapOwnPosition.lon"),'locate own station in same page')
     p.evaluate("$('mapFitBoth').click()")
     check(p.evaluate("mapAutoFit && stationMapState.zoom===window.prevZoom"),'fit both from location page')
@@ -187,11 +213,44 @@ def map_and_ip(b):
 stub="""({ready,login,auto,desktop=true})=>{
   const handlers={};window.ops=[];window.events=handlers;
   const node={name:'BM_MOCK',address:'127.0.0.1',port:62031};
-  if(!localStorage.getItem('wavepilot-app-full'))localStorage.setItem('wavepilot-app-full',JSON.stringify({
+  if(!sessionStorage.getItem('test.vault')&&!localStorage.getItem('wavepilot-app-full'))localStorage.setItem('wavepilot-app-full',JSON.stringify({
     callsign:ready?'T3STE':'',dmrid:ready?'1234567':'',essid:'02',tgid:'46001',autoConnect:auto,
     selectedHosts:{DMR:node.name},savedNodes:{DMR:node},identityLookupQuery:ready?'1234567':''
   }));
   window.__TAURI__={event:{listen:async(name,fn)=>{handlers[name]=fn;}},core:{invoke:async(name,p={})=>{
+    // Simulate persistence across reloads. Actual encryption and SQL are tested in the Rust suite.
+    if(name.startsWith('vault_')){
+      const v=JSON.parse(sessionStorage.getItem('test.vault')||'null')||
+        {settings:{},credentials:{brandmeister:false,radioid:false},rows:{},imported:false};
+      const commit=()=>sessionStorage.setItem('test.vault',JSON.stringify(v));
+      const snap=()=>({settings:v.settings,credentials:v.credentials,imported:v.imported});
+      if(name==='vault_open'){
+        if(window.blockVault)throw Error('test key unavailable');
+        return snap();
+      }
+      if(name==='vault_finish_import'){
+        Object.assign(v.settings,p.settings);v.imported=true;commit();return snap();
+      }
+      if(name==='vault_setting'){
+        if(p.value===null)delete v.settings[p.key];else v.settings[p.key]=p.value;
+      }
+      if(name==='vault_credential'){
+        v.credentials[p.service]=p.value!==null;
+        window.ops.push([name,{service:p.service,saved:p.value!==null}]);
+      }
+      if(name==='vault_history_write'){
+        if(window.rejectImport&&p.legacy)throw Error('test disk full');
+        for(const row of p.rows)if(!p.legacy||!v.rows[row.id])v.rows[row.id]=row;
+      }
+      if(name==='vault_history_list')return Object.values(v.rows).filter(x=>x.kind===p.kind)
+        .sort((a,b)=>b.timestampMs-a.timestampMs).slice(p.offset,p.offset+500);
+      if(name==='vault_prune'){
+        let removed=0;
+        for(const [id,r] of Object.entries(v.rows))if(r.timestampMs<p.cutoff){delete v.rows[id];removed++;}
+        commit();return removed;
+      }
+      commit();return;
+    }
     window.ops.push([name,p]);
     if(name==='shell_state')return {desktop,tray:desktop,autostart:localStorage.getItem('test.os.start')==='1',maximized:false,pinned:false,login};
     if(name==='set_window_pinned'){
@@ -211,95 +270,307 @@ stub="""({ready,login,auto,desktop=true})=>{
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[]}),enumerateDevices:async()=>[{kind:'audiooutput'}]}});
 }"""
 def amap_credentials(b):
-    from urllib.parse import urlsplit, parse_qs
-    # Block real network traffic. Exercise the same loader used in the installed client.
-    sdk="""window.codeAtScriptLoad=window._AMapSecurityConfig?.securityJsCode||'';
-    window.AMap={
+    from urllib.parse import urlsplit,parse_qs
+    from json import dumps
+    sdk="""window.AMap={
       Map:class {
-        on(event,fn){if(event==='complete' && !window.noComplete)setTimeout(fn,5)}
-        clearMap(){} add(){} resize(){} setZoomAndCenter(){} setFitView(){} destroy(){}
-      },Marker:class {},Pixel:class {},Polyline:class {}
-    };"""
-    for mode in ['legacy','paired','empty','error','timeout']:
+        constructor(el,options){window.info=options;document.getElementById(el).textContent='Map'}
+        on(event,fn){
+          if(event==='error' && window.rejectKey)setTimeout(()=>fn({info:'INVALID_USER_SCODE test-code test-key'}),5);
+          if(event==='complete' && !window.noComplete && !window.rejectKey)setTimeout(fn,10)
+        }
+        clearMap(){} add(items){window.pins=items.length} resize(){} setZoomAndCenter(){} setFitView(){} destroy(){}
+        getZoom(){return 11} setZoom(z){window.newZoom=z}
+      },Marker:class {},Pixel:class {},Polyline:class {},
+      Geocoder:class {getAddress(xy,cb){window.geocoded=xy;if(window.geoFail){cb('error',{});return;}setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'福建省',city:'泉州市',district:'测试区'}}}),20)}}
+    };window.wavePilotAmapReady();"""
+    frame=(root/'src-tauri/src/amap.html').read_text()
+    for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail']:
         p=new(b)
         secret='test-code' if mode=='paired' else ''
         key='' if mode=='empty' else 'test-key'
-        p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
+        p.add_init_script("if(window===top){("+stub+")({ready:false,login:false,auto:false})}")
         requests=[]
+        unexpected=[]
+        def observe(request):
+            url=urlsplit(request.url)
+            if url.scheme in ['http','https'] and url.hostname not in ['tauri.localhost','wpmap.localhost','webapi.amap.com','api.open-meteo.com']:
+                unexpected.append(url.hostname)
+        p.on('request',observe)
         def intercept(route):
             requests.append(urlsplit(route.request.url))
             if mode=='error' and len(requests)==1:
                 route.abort()
             else:
-                route.fulfill(content_type='application/javascript',body=sdk)
+                route.fulfill(content_type='application/javascript',body='window.geoFail='+dumps(mode=='geo-fail')+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
+        p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
         p.route('https://webapi.amap.com/maps?*',intercept)
-        # Keep the first fallback tile loaded. An aborted image switches to OSM immediately.
-        p.route('https://services.arcgisonline.com/**',lambda r:r.fulfill(
-            content_type='image/svg+xml',body='<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"/>'))
-        p.goto((root/'ui/index.html').as_uri())
+        p.goto(app_url)
         p.evaluate("config=>{window.WAVEPILOT_MAP_CONFIG=Object.freeze(config)}",
                    {'amapKey':key,'amapSecurityCode':secret})
         if mode=='timeout':
             p.evaluate("""()=>{
-              window.noComplete=true;
               const original=window.setTimeout;
-              window.setTimeout=(cb,ms,...args)=>original(cb,ms===12000?50:ms,...args);
+              window.setTimeout=(cb,ms,...args)=>original(cb,ms===12000?650:ms,...args);
             }""")
-        if p.locator('#gpsGate').is_visible():p.click('#allowGps')
-        p.wait_for_function("state.gpsLat===25&&!$('gpsGate').classList.contains('visible')")
+        if mode=='overseas':
+            p.evaluate('()=>{navigator.geolocation.getCurrentPosition=ok=>ok({coords:{latitude:37.5,longitude:-122.1,accuracy:50}})}')
+        p.click('#allowGps')
+        wait_ui(p,"state.gpsLat!=null&&!$('gpsGate').classList.contains('visible')")
         p.evaluate("navigate('location')")
-        if mode in ('empty','error','timeout'):
-            p.wait_for_function("document.querySelector('#stationMapTiles img[src*=arcgisonline]')")
+        if mode in ('empty','error','timeout','bad-code'):
+            wait_ui(p,"amapFailure!==''")
             p.evaluate("renderStationMap()")
-            check(len(requests)==(0 if mode=='empty' else 1) and
-                  p.evaluate("""!mapCredentialStatus().hasAmap && $('stationMapSdk').style.display==='none' &&
-                    $('mapProviderStatus').textContent.includes('备用')"""),'fallback without retry loop: '+mode)
+            check(not unexpected and len(requests)==(0 if mode=='empty' else 1) and
+                  p.evaluate("""!amapFrame&&!document.querySelector('#stationMap img') &&
+                    $('stationMapStatus').classList.contains('map-failure')"""),'AMap error without switching providers or retry loop: '+mode)
+            if mode=='bad-code':
+                status=p.locator('#stationMapStatus').text_content()
+                check('AMAP_SECURITY_CODE' in status and 'test-code' not in status and 'test-key' not in status, 'AMap distinguishes a mismatched security code without logging secrets')
             if mode!='error':
                 p.close()
                 continue
             p.evaluate("$('reloadStationMap').click()")
-        p.wait_for_function("$('stationMapStatus').textContent.includes('高德标准地图已加载')")
+        wait_ui(p,"amapComplete")
+        child=p.frame(url='http://wpmap.localhost/map')
         check(len(requests)==(2 if mode=='error' else 1) and
               all(r.netloc=='webapi.amap.com' and parse_qs(r.query)=={
-                 'key':[key],'v':['2.0'],'plugin':['AMap.Geocoder']} for r in requests)
-              and p.evaluate('window.codeAtScriptLoad')==secret
-              and p.evaluate("!window._AMapSecurityConfig?.serviceHost && $('stationMapSdk').style.display==='block'")
-              and (secret or p.evaluate("!window._AMapSecurityConfig")),
-              'AMap direct SDK request and pre-load config: '+mode)
+                 'key':[key],'v':['2.0'],'plugin':['AMap.Geocoder'],'callback':['wavePilotAmapReady']} for r in requests)
+              and child.evaluate("window._AMapSecurityConfig?.securityJsCode||''")==secret
+              and p.evaluate("!window.AMap && $('stationMapSdk').style.display==='block'"),
+              'AMap direct SDK request in isolated frame: '+mode)
+        if mode=='geo-fail':
+            wait_ui(p,"mapOwnPosition.region==='行政区暂不可用'")
+        else:
+            wait_ui(p,"mapOwnPosition.region.includes('泉州市')")
+        check(not unexpected and child.evaluate("!!window.geocoded") and
+              p.evaluate("!document.querySelector('[data-map-layer],#stationMapTiles,.map-service-card')"),
+              'AMap alone handles geocoding and map rendering: '+mode)
         p.evaluate("navigate('radio');renderStationMap()")
+        wait_ui(p,'amapComplete')
+        p.evaluate("$('stationMapZoomIn').click()")
+        p.frame(url='http://wpmap.localhost/map').wait_for_function("window.newZoom===12")
         check(not p.evaluate("document.body.innerText.includes('test-key')||document.body.innerText.includes('test-code')"),
               'no credential shown: '+mode)
         p.close()
 
 
+def client_fixes(b):
+    p=new(b,1340,810)
+    p.add_init_script("if(window===top){("+stub+")({ready:false,login:false,auto:false});"+"""
+        localStorage.clear();
+        const original=window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke=async(name,args={})=>{
+          if(name==='get_public_ip')return window.noIp?null:args.ipv6?'2400:3200::1':'1.1.1.1';
+          if(name==='get_network_info')return {localIpv4:'192.168.200.102',serverIps:['192.168.0.2']};
+          if(name==='sync_hosts'){
+            if(!window.allowSync)throw Error('Offline');
+            return {hosts:[{name:'SYNCED',address:'radio.example.org',port:62031}]};
+          }
+          return original(name,args);
+        }
+    }""")
+    p.route('https://api.open-meteo.com/**',lambda r:r.fulfill(json={'current':{'temperature_2m':19.6,'weather_code':1}}))
+    p.goto(app_url)
+    p.click('#allowGps')
+    wait_ui(p,'launchAttempted&&!addressQuery&&!!networkInfo.publicIpv4')
+    check(p.evaluate("localIpText()==='IPv4 1.1.1.1 · IPv6 2400:3200::1'"),'public v4/v6 used instead of interface addresses')
+    p.evaluate("events['wavepilot-network-info']({payload:{local_ipv4:'192.168.200.102'}})")
+    check('192.168.' not in p.locator('#ownIpDisplay').text_content(),'local IP events cannot overwrite public addresses')
+    p.evaluate("window.noIp=true;$('refreshPublicIp').click()")
+    wait_ui(p,'!addressQuery')
+    check(p.locator('#ownIpDisplay').text_content()=='暂不可用','no LAN fallback on public query error')
+    wait_ui(p,"$('localWeatherTemp').textContent==='20°C'")
+    check('更新于' in p.locator('#localWeatherSource').text_content() and 'Open-' not in p.locator('#weatherStrip').text_content() and '接口' not in p.locator('#weatherStrip').text_content(),'weather only shows time and conditions')
+    check(p.locator('#connectButton svg path').count()==1 and p.locator('.host-field button svg path').count()==1,'font-independent SVG connection buttons')
+    check(p.evaluate("MODES.filter(m=>m!=='IAX').every(m=>allHosts(m).length>0)&&!allHosts('IAX').length&&!selectedHost()"),'offline hosts for nine protocols and no automatic node choice')
+    p.evaluate("navigate('servers')")
+    p.fill('#serverSearch','4602')
+    check('BM_4602_China' in p.locator('#serverRows').inner_text(),'search built-in BM China')
+    p.fill('#serverSearch','')
+    p.evaluate('window.scrollTo({top:900,behavior:"instant"})')
+    p.wait_for_timeout(300)
+    check(p.evaluate("window.scrollY>100&&$('windowBar').getBoundingClientRect().top===0&&getComputedStyle($('windowBar')).position==='fixed'"),'window bar remains fixed after scrolling')
+    p.evaluate("window.allowSync=true; syncServers('DMR')")
+    check(p.evaluate("allHosts('DMR').some(h=>h.name==='SYNCED')&&allHosts('DMR').some(h=>h.name==='BM_4602_China')"),'remote directory merges with local choices')
+    p.evaluate("window.allowSync=false;syncServers('DMR')")
+    check(p.evaluate("allHosts('DMR').some(h=>h.name==='SYNCED')"),'failed refresh keeps previous directory')
+    p.evaluate("navigate('accounts');$('accountCallsign').value='T3STE';lookupBrandMeisterProfile()")
+    wait_ui(p,'!brandMeisterLookupBusy')
+    check(p.locator('#bmHotspotStatus').text_content()=='仅查询公开资料' and not p.locator('#bmApiKey').is_visible(),'public profile does not require a token')
+    p.locator('.bm-options summary').click()
+    p.fill('#bmApiKey','fixture-bm-secret')
+    p.click('#readBmProfile')
+    wait_ui(p,"ops.some(([name,args])=>name==='lookup_brandmeister_profile'&&args.useSaved===true)")
+    p.evaluate('persist()')
+    check(not p.evaluate("JSON.stringify(localStorage).includes('fixture-bm-secret')"),'hotspot token kept out of WebView preferences')
+    p.close()
+
+
+def storage_upgrade_and_clear(b):
+    p=new(b,1440,900)
+    p.add_init_script('('+stub+')({ready:false,login:false,auto:false});'+"""
+        if(!sessionStorage.getItem('test.vault'))window.blockVault=true;
+    """)
+    p.goto(app_url)
+    p.locator('#vaultRetry').wait_for()
+    check(p.evaluate("!storage.ready && !ops.length && localStorage.getItem('wavepilot-app-full')!==null"),
+          'locked vault blocks app startup and leaves the old settings intact')
+    p.evaluate("""async()=>{
+      const now=Date.now();
+      localStorage.setItem('unrelated','keep');
+      localStorage.setItem('wavepilot-history-fallback-v1',JSON.stringify({server:[
+        {id:'old-fallback',time:'old',kind:'server',message:'fallback-line',timestampMs:now,level:'INFO'}]}));
+      await new Promise((ok,fail)=>{
+        const req=indexedDB.open('wavepilot-history',2);
+        req.onupgradeneeded=()=>req.result.createObjectStore('history',{keyPath:'id'});
+        req.onsuccess=()=>{
+          const db=req.result,tx=db.transaction('history','readwrite');
+          for(let i=0;i<205;i++)tx.objectStore('history').put({
+            id:'old-'+i,time:'old',kind:'system',message:'archive-line-'+i,timestampMs:now-i,level:'INFO'});
+          tx.oncomplete=()=>{db.close();ok();};tx.onabort=fail;
+        };
+      });
+      window.blockVault=false;window.rejectImport=true;
+    }""")
+    p.click('#vaultRetry')
+    wait_ui(p,"$('vaultMessage').textContent.includes('test disk full')")
+    check(p.evaluate("!storage.ready&&!!localStorage.getItem('wavepilot-history-fallback-v1')")
+          and p.evaluate("async()=> (await indexedDB.databases()).some(db=>db.name==='wavepilot-history')"),
+          'failed migration retains IndexedDB and localStorage for retry')
+    p.evaluate('window.rejectImport=false')
+    p.click('#vaultRetry')
+    wait_ui(p,"storage.ready&&logs.system.filter(x=>x.id.startsWith('old-')).length===205&&logs.server.some(x=>x.id==='old-fallback')")
+    check(p.evaluate("""async()=>!(await indexedDB.databases()).some(db=>db.name==='wavepilot-history')&&
+        localStorage.getItem('unrelated')==='keep'&&!localStorage.getItem('wavepilot-history-fallback-v1')&&
+        !localStorage.getItem('wavepilot-app-full')"""),'multi-batch import and cleanup only after both databases commit')
+    p.click('#allowGps')
+    wait_ui(p,"launchAttempted&&pendingWrites.size===0")
+    p.evaluate("""async()=>{
+      navigate('logs');addSystem('line-before-clear');addServerLog('server-not-hidden');
+      await storage.flush();window.beforeClear=JSON.parse(sessionStorage.getItem('test.vault')).rows;
+    }""")
+    p.click('#clearLogView')
+    check(p.evaluate("""!$('logConsole').querySelector('.log-line')&&
+      JSON.stringify(beforeClear)===JSON.stringify(JSON.parse(sessionStorage.getItem('test.vault')).rows)"""),
+      'clear view does not mutate persistent records')
+    p.evaluate("addSystem('line-after-clear')")
+    wait_ui(p,"$('logConsole').querySelectorAll('.log-line').length===1")
+    check('line-after-clear' in p.locator('#logConsole').inner_text(),'new log rows appear after clear')
+    p.click('#logTabs [data-log="server"]')
+    check('server-not-hidden' in p.locator('#logConsole').inner_text(),'clear is scoped to one category')
+    p.click('#logTabs [data-log="system"]')
+    p.set_viewport_size({'width':360,'height':760})
+    check(p.evaluate("document.querySelector('.log-actions').scrollWidth<=document.querySelector('.log-actions').clientWidth+1"),'clear and restore fit narrow window')
+    p.click('#restoreLogView')
+    check('line-before-clear' in p.locator('#logConsole').inner_text(),'restore returns hidden logs')
+    p.click('#clearLogView')
+    p.set_viewport_size({'width':1440,'height':900})
+    p.evaluate("navigate('accounts')")
+    p.fill('#radioIdApiToken','fixture-radio-token')
+    p.click('#radioidSave')
+    p.click('.bm-options summary')
+    p.fill('#bmApiKey','fixture-brand-key')
+    p.click('#brandmeisterSave')
+    wait_ui(p,"storage.credentials.radioid&&storage.credentials.brandmeister&&pendingWrites.size===0")
+    check(p.evaluate("""!$('bmApiKey').value&&!$('radioIdApiToken').value&&
+      !/fixture-radio-token|fixture-brand-key/.test(JSON.stringify([localStorage,sessionStorage,logs,ops]))"""),
+      'both credentials saved without copying values to preferences or logs')
+    p.reload()
+    wait_ui(p,"storage.ready&&logs.system.some(x=>x.message==='line-before-clear')&&!!$('allowGps').onclick")
+    check(p.evaluate("""storage.credentials.radioid&&storage.credentials.brandmeister&&
+      !$('bmApiKey').value&&!$('radioIdApiToken').value&&hiddenLogs.size===0"""),
+      'reload restores credential status and log visibility')
+    p.click('#allowGps')
+    wait_ui(p,'launchAttempted')
+    p.evaluate("navigate('accounts');$('identityLookupQuery').value='T3STE';lookupRadioIdentity(false)")
+    wait_ui(p,"!radioIdentityLookupBusy&&['lookup_radioid_user','lookup_brandmeister_profile'].every(cmd=>ops.some(([n,a])=>n===cmd&&a.useSaved))")
+    p.click('#radioidRemove')
+    p.click('#closeComponent')
+    check(p.evaluate('storage.credentials.radioid'),'cancel preserves previously stored API token')
+    p.click('#radioidRemove')
+    p.click('#confirmCredentialDelete')
+    wait_ui(p,"!storage.credentials.radioid&&pendingWrites.size===0")
+    p.reload()
+    wait_ui(p,'storage.ready')
+    check(p.evaluate('!storage.credentials.radioid&&storage.credentials.brandmeister'),
+          'deleting one credential persists without deleting the other')
+    p.click('#allowGps')
+    wait_ui(p,'launchAttempted')
+    p.evaluate("navigate('servers')")
+    p.fill('#newHostName','QA-Local')
+    p.fill('#newHostAddress','qa.invalid')
+    p.fill('#newHostPort','62031')
+    p.click('#addServer')
+    p.fill('#serverSearch','QA-Local')
+    p.locator('#serverRows .delete-node').click()
+    p.click('#confirmDeleteNode')
+    wait_ui(p,"!allHosts('DMR').some(n=>n.name==='QA-Local')&&pendingWrites.size===0")
+    p.reload()
+    wait_ui(p,'storage.ready&&!restoring')
+    check(p.evaluate("!allHosts('DMR').some(n=>n.name==='QA-Local')&&!storage.getItem('wavepilot-app-full').includes('QA-Local')"),'deleted manual host cannot reappear from saved selection on restart')
+    p.close()
+
+
+def storage_and_about(b):
+    p=client(b,1440,900)
+    p.evaluate("navigate('about')")
+    check(p.evaluate("""!document.querySelector('#localFolders,#openInstallFolder,#openDataFolder,#installFolderPath,#dataFolderPath')&&
+          !/安装目录|数据目录|本机文件/.test($('page-about').textContent)"""),'about omits both folder paths and launch buttons')
+    p.click('#storageLicense')
+    wait_ui(p,"!!$('storageLicenseText')&&$('storageLicenseText').textContent.includes('ZETETIC')")
+    check(p.locator('#storageLicenseText').is_visible(),'bundled SQLCipher notice available offline')
+    p.click('#closeComponent')
+    p.set_viewport_size({'width':360,'height':700})
+    for lang in ('en','zh-TW','zh-CN'):
+        p.evaluate("lang=>{state.language=lang;applyLanguage()}",lang)
+        check(p.evaluate("""!document.querySelector('#localFolders') &&
+          !/Open data folder|Open installation folder|開啟資料目錄|開啟安裝目錄|打开数据目录|打开安装目录/.test($('page-about').textContent)"""),
+          'changing language leaves directory controls absent: '+lang)
+    p.evaluate("""()=>{
+        $('radioIdApiToken').value='test-token';$('bmApiKey').value='test-bm-api';
+        $('bmPassword').value='test-secret';persist();
+    }""")
+    wait_ui(p,'pendingWrites.size===0')
+    check(p.evaluate("""async()=>{
+        const raw=storage.getItem('wavepilot-app-full'),conf=JSON.parse(raw);
+        const db=JSON.parse(sessionStorage.getItem('test.vault'));
+        const list=await loadHistoryRecords('qso'),segments=await loadHistoryRecords('qso-segment');
+        return conf.callsign==='T3STE'&&conf.dmrid==='1234567'&&conf.tgid==='46001'&&
+           !Object.hasOwn(conf,'gpsLat')&&!Object.hasOwn(conf,'gpsLon')&&
+           db.imported&&!localStorage.getItem('wavepilot-app-full')&&list.length&&segments.length&&
+           !/test-secret|test-token|test-bm-api/.test(JSON.stringify([localStorage,db,list,segments]));
+    }"""),'database IPC for preferences, QSOs and segments excludes typed credentials and exact position')
+    p.close()
+
 def pinning(b):
     p=new(b,360,680)
     p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
-    p.goto((root/'ui/index.html').as_uri())
+    p.goto(app_url)
     pin=p.locator('#winPin')
     pin.wait_for()
     check(p.evaluate("!shell.pinned && !ops.some(o=>o[0]==='set_window_pinned') && $('winPin').getBoundingClientRect().left>=$('dragSurface').querySelector('b').getBoundingClientRect().right"),'desktop default and narrow title bar')
     p.evaluate('window.pinError=true')
     pin.click()
-    p.wait_for_function('!pinBusy')
+    wait_ui(p,'!pinBusy')
     check(p.evaluate("!shell.pinned && storage.getItem(pinKey)===null && $('toastRegion').textContent.includes('pin rejected')"),'failed pin keeps previous setting')
     p.evaluate('window.pinError=false;window.pinIgnored=true')
     pin.click()
-    p.wait_for_function('!pinBusy')
+    wait_ui(p,'!pinBusy')
     check(p.evaluate("!shell.pinned && storage.getItem(pinKey)===null"),'unconfirmed pin is not saved')
     p.evaluate('window.pinIgnored=false')
     pin.press('Space')
-    p.wait_for_function("shell.pinned && !pinBusy")
+    wait_ui(p,"shell.pinned && !pinBusy")
     check(p.evaluate("storage.getItem(pinKey)==='1' && $('winPin').title==='取消置顶' && ops.at(-1)[0]==='set_window_pinned' && ops.at(-1)[1].enabled"),'pin from keyboard persists after confirmation')
     p.reload()
-    p.wait_for_function('shell.pinned && !pinBusy')
+    wait_ui(p,'shell.pinned && !pinBusy')
     check(p.evaluate("ops.filter(o=>o[0]==='set_window_pinned'&&o[1].enabled).length===1 && !connected"),'restore pinned on startup without login')
     p.click('#winMax');p.click('#winMin');p.click('#winClose');p.click('#exitNo')
     p.evaluate("events['shell-restored']()")
-    p.wait_for_function('!pinBusy')
+    wait_ui(p,'!pinBusy')
     check(p.evaluate("shell.pinned && ops.filter(o=>o[0]==='set_window_pinned'&&o[1].enabled).length===2 && ops.some(o=>o[1].action==='hide')"),'reapply after restoring hidden window')
     pin.click()
-    p.wait_for_function('!pinBusy')
+    wait_ui(p,'!pinBusy')
     check(p.evaluate("!shell.pinned && storage.getItem(pinKey)==='0' && ops.some(o=>o[0]==='set_window_pinned'&&!o[1].enabled)"),'unpin native request and save')
     p.reload()
     pin.wait_for()
@@ -311,15 +582,15 @@ def native(b):
     for ready,login,auto in [(True,True,True),(True,False,True),(False,False,True),(True,False,False)]:
         page=new(b)
         page.add_init_script('('+stub+')('+json.dumps(dict(ready=ready,login=login,auto=auto))+')')
-        page.goto((root/'ui/index.html').as_uri())
-        page.wait_for_function("window.events['radio-link']!==undefined")
+        page.goto(app_url)
+        wait_ui(page,"window.events['radio-link']!==undefined")
         page.wait_for_timeout(400)
         if not ready or not auto:
             if page.locator('#gpsGate').is_visible():page.click('#allowGps')
             page.wait_for_timeout(350)
             check(page.evaluate("!connected&&!connecting&&!ops.some(o=>o[0]==='start_link')"),'no start on incomplete credentials or disabled setting')
             page.close();continue
-        page.wait_for_function("ops.some(o=>o[0]==='start_link')")
+        wait_ui(page,"ops.some(o=>o[0]==='start_link')")
         check(page.evaluate("connecting&&!connected&&!activeQsoSession&&ops.filter(o=>o[0]==='start_link').length===1&&ops.find(o=>o[0]==='start_link')[1].config.target==='46001'"),f'one login request before server ACK (login={login})')
         page.evaluate("events['radio-link']({payload:{event:'online',token:linkToken}})")
         page.evaluate("events['radio-link']({payload:{event:'rx',token:linkToken,data:{sourceId:'4613253',destinationId:81,gatewayId:456,streamId:'55',info:'Slot2 Group fe'}}})")
@@ -343,7 +614,7 @@ def native(b):
         page.click('#saveAccounts')
         check(page.evaluate("ops.some(o=>o[0]==='store_secret')&&!JSON.stringify(localStorage).includes('local-test-key')"),'credential vault request, no plaintext in settings')
         page.click('#winClose');page.click('#exitYes')
-        page.wait_for_function("ops.some(o=>o[0]==='shell_action'&&o[1].action==='quit')")
+        wait_ui(page,"ops.some(o=>o[0]==='shell_action'&&o[1].action==='quit')")
         check(page.evaluate("!connected && !pendingWrites.size"),'quit flushes writes')
         page.close()
 def updates(b):
@@ -365,15 +636,15 @@ def updates(b):
       return fallback;
     };
     """)
-    p.goto((root/'ui/index.html').as_uri())
-    p.wait_for_function("ops.some(o=>o[0]==='start_link')")
+    p.goto(app_url)
+    wait_ui(p,"ops.some(o=>o[0]==='start_link')")
     p.evaluate("events['radio-link']({payload:{event:'online',token:linkToken}})")
     p.click('.nav-item[data-page=about]')
     p.wait_for_selector('#appUpdateDialog[open]')
     check(p.locator('#autoAppUpdates').is_checked() and 'example/WavePilot' in p.inner_text('#appUpdateSource'),'auto on, repository visible')
     check(not p.locator('#appUpdateNotes img').count() and '<img' in p.inner_text('#appUpdateNotes'),'updater renders release notes as plain text')
     p.click('#postponeUpdate')
-    p.wait_for_function("!$('appUpdateDialog').open")
+    wait_ui(p,"!$('appUpdateDialog').open")
     p.wait_for_timeout(90)
     p.evaluate("dispatchEvent(new Event('online'))")
     p.wait_for_timeout(100)
@@ -388,7 +659,7 @@ def updates(b):
     p.evaluate("window.rejectSignature=false;result.version='27.101.102';result.latest='27.01.01.0102';dispatchEvent(new Event('online'))")
     p.wait_for_selector('#appUpdateDialog[open]')
     p.click('#acceptUpdate')
-    p.wait_for_function("ops.some(o=>o[0]==='install_app_update'&&o[1].version==='27.101.102')")
+    wait_ui(p,"ops.some(o=>o[0]==='install_app_update'&&o[1].version==='27.101.102')")
     check(p.evaluate("ops.findIndex(o=>o[0]==='stop_link') < ops.findIndex(o=>o[0]==='install_app_update') && ops.some(o=>o[0]==='stop_link')"),'next version prompts, saves and stops link before approved install')
     p.wait_for_timeout(100)
     p.evaluate("$('autoAppUpdates').click();offline=true")
@@ -406,9 +677,9 @@ def updates(b):
     check(p.evaluate("$('appUpdateDialog').scrollWidth<=$('appUpdateDialog').clientWidth"),'narrow phone dialog fits')
     p.click('#acceptUpdate')
     check('下载链接' in p.inner_text('#appUpdateStatus') and p.evaluate("ops.filter(o=>o[0]==='install_app_update').length===1"),'system download path does not execute installer')
-    p.wait_for_function("storage.getItem('wavepilot.autoAppUpdates')==='off'")
+    wait_ui(p,"storage.getItem('wavepilot.autoAppUpdates')==='off'")
     p.reload()
-    p.wait_for_function("launchAttempted")
+    wait_ui(p,"launchAttempted")
     p.evaluate("wavePilotUpdates.automatic()")
     check(p.evaluate("!$('autoAppUpdates').checked&&!ops.some(o=>o[0]==='check_app_update')"),'auto check opt-out persists')
     p.close()
@@ -426,9 +697,9 @@ def mobile_native(b):
         };
         navigator.mediaDevices.enumerateDevices=async()=>[{kind:'audioinput'}];
         window.testFlavor='"""+variant+"';")
-        p.goto((root/'ui/index.html').as_uri())
+        p.goto(app_url)
         p.click('#allowGps')
-        p.wait_for_function("launchAttempted")
+        wait_ui(p,"launchAttempted")
         check(p.evaluate("!shell.desktop&&$('windowBar').hidden&&!$('gpsGate').classList.contains('visible')"),variant+' mobile startup with input-only audio enumeration')
         if variant!='android':
             p.wait_for_selector('#appUpdateDialog[open]')
@@ -439,7 +710,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

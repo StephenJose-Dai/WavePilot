@@ -1,4 +1,6 @@
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::Manager;
 
 #[cfg(desktop)]
 use tauri::{
@@ -90,6 +92,7 @@ pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry
         })
 }
 
+// Both paths come from the native app. The frontend cannot supply a filesystem path.
 #[tauri::command]
 pub fn shell_state(app: AppHandle) -> serde_json::Value {
     #[cfg(desktop)]

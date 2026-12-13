@@ -72,6 +72,7 @@ jobs:
           node --test tests/map-config.test.mjs
           python tests/release_test.py
           cargo test --locked --manifest-path tests/feed/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
       - name: Archive the versioned source tree
         env:
           WP_VERSION: ${{ steps.plan.outputs.display }}
@@ -123,6 +124,10 @@ jobs:
             rustup target add aarch64-apple-darwin x86_64-apple-darwin
           else
             rustup target add "$WP_TARGET"
+            # Vendored OpenSSL needs native Windows Perl, not the MSYS Perl in Git Bash.
+            test -f /c/Strawberry/perl/bin/perl.exe || choco install strawberryperl --yes --no-progress
+            echo "C:/Strawberry/perl/bin" >> "$GITHUB_PATH"
+            echo "OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe" >> "$GITHUB_ENV"
           fi
           npm ci --ignore-scripts --no-audit --no-fund
           npm run tauri -- icon WaveTrail-App-Icon.png
@@ -202,9 +207,28 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          # API 37 uses the 37.0 package ID. Tauri's Android libraries also compile against 36.
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          packages=()
+          [[ -s "$ANDROID_HOME/platforms/android-37.0/android.jar" ]] || packages+=("platforms;android-37.0")
+          [[ -s "$ANDROID_HOME/platforms/android-36/android.jar" ]] || packages+=("platforms;android-36")
+          [[ -x "$tools/aapt" && -x "$tools/zipalign" && -x "$tools/apksigner" ]] || packages+=("build-tools;37.0.0")
+          [[ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]] || packages+=("ndk;28.2.13676358")
+          if (( ${#packages[@]} )); then
+            "$sdkmanager" --sdk_root="$ANDROID_HOME" --install "${packages[@]}"
+          fi
+          for path in "$ANDROID_HOME"/platforms/android-{36,37.0}/android.jar "$tools"/{aapt,zipalign,apksigner} "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"; do
+            [[ -s "$path" ]] || { echo "::error::Missing Android SDK file $path"; exit 1; }
+          done
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          echo "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_PATH"
+          for abi in aarch64_linux_android armv7_linux_androideabi i686_linux_android x86_64_linux_android; do
+            echo "RANLIB_$abi=$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ranlib" >> "$GITHUB_ENV"
+          done
       - name: Generate a clean Android project
         run: |
           npm ci --ignore-scripts --no-audit --no-fund

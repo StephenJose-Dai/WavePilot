@@ -1,0 +1,18 @@
+{
+  "build": {
+    "windows": {
+      "staticVCRuntime": false
+    }
+  },
+  "bundle": {
+    "windows": {
+      "bundleVCRuntime": true
+    },
+    "resources": {
+      "../docs/Windows-Data.txt": "Help/WavePilot.txt",
+      "../LICENSE": "Licenses/LICENSE.txt",
+      "../NOTICE.md": "Licenses/NOTICE.md",
+      "../ui/storage-licenses.txt": "Licenses/Storage.txt"
+    }
+  }
+}

@@ -26,8 +26,9 @@ const wavePilotUpdates=(()=>{
       $('appUpdateSource').textContent=info?.repository?
         'GitHub · '+info.repository+' · 正式版'+(info.signed?' · 已启用更新验签':''):'GitHub · 此构建未绑定仓库';
     }).catch(e=>status(error(e),true));
-    auto.onchange=()=>{
-      storage.setItem(option,auto.checked?'on':'off');
+    auto.onchange=async()=>{
+      try{await storage.setItem(option,auto.checked?'on':'off');}
+      catch{auto.checked=storage.getItem(option)!=='off';status('未能保存自动更新设置',true);return;}
       if(auto.checked){next=0;automatic();}
       else status('已关闭自动检查，仍可手动检查。');
     };
@@ -94,7 +95,7 @@ const wavePilotUpdates=(()=>{
         hint.textContent='验证通过，正在保存通联记录并安装…';
         await disconnectLink('软件更新');
         if(micStream)stopMic();
-        await Promise.allSettled([...pendingWrites]);
+        await storage.flush();
         await invoke('install_app_update',{version});
         status('已启动安装程序');
       }else if(result==='opened'){

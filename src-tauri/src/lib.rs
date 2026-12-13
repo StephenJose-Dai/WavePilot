@@ -1,9 +1,10 @@
+mod storage;
 use serde::Serialize;
-use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs, UdpSocket}, path::Path, time::Duration};
+use std::{collections::BTreeMap, net::ToSocketAddrs, path::Path, time::Duration};
 use sysinfo::{Disks, System};
 use tauri::Manager;
-const OFFICIAL: &str = "http://www.dudetronics.com/ar-dns";
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+const OFFICIAL: &str = "https://www.dudetronics.com/ar-dns";
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 struct Host { name: String, address: String, port: u16 }
 fn parse(mode: &str, text: &str) -> Vec<Host> {
     let mut hosts = BTreeMap::new();
@@ -33,17 +34,11 @@ fn filename(mode: &str) -> Option<&'static str> { Some(match mode { "REF"=>"dplu
 #[derive(Serialize)]
 struct Catalog { hosts: Vec<Host>, cached: bool, source: String }
 #[tauri::command]
-async fn sync_hosts(app: tauri::AppHandle, mode: String, custom_url: Option<String>) -> Result<Catalog,String> {
+async fn sync_hosts(mode: String, custom_url: Option<String>) -> Result<Catalog,String> {
     let file=filename(&mode).ok_or("该协议需要手动添加节点")?;
     let source=match custom_url.as_deref() { Some(v) if !v.trim().is_empty()=>v.trim(), _=>OFFICIAL };
     let url=reqwest::Url::parse(&format!("{}/{}",source.trim_end_matches('/'),file)).map_err(|e|e.to_string())?;
     if !matches!(url.scheme(),"http"|"https") || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {return Err("目录地址必须为 HTTP 或 HTTPS，且不能包含账号密码".into());}
-    let dir=app.path().app_cache_dir().map_err(|e|e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
-    // Cache by exact source URL, including scheme and path.
-    use std::hash::{Hash,Hasher};
-    let mut hasher=std::collections::hash_map::DefaultHasher::new(); url.as_str().hash(&mut hasher);
-    let cache=dir.join(format!("{:016x}-{}",hasher.finish(),file));
     let request=async {
         let client=reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e|e.to_string())?;
         let mut response=client.get(url.clone()).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?;
@@ -51,12 +46,11 @@ async fn sync_hosts(app: tauri::AppHandle, mode: String, custom_url: Option<Stri
         while let Some(chunk)=response.chunk().await.map_err(|e|e.to_string())? { if data.len()+chunk.len()>8*1024*1024 {return Err("目录超过大小限制".into());} data.extend_from_slice(&chunk); }
         let text=String::from_utf8_lossy(&data).into_owned();
         let hosts=parse(&mode,&text); if hosts.is_empty(){return Err("目录没有可识别的服务器".into());}
-        Ok::<_,String>((text,hosts))
+        Ok::<_,String>(hosts)
     }.await;
-    match request {
-        Ok((text,hosts))=>{ let _=std::fs::write(&cache,text); Ok(Catalog{hosts,cached:false,source:url.to_string()}) },
-        Err(e)=>{ if let Ok(text)=std::fs::read_to_string(&cache){let hosts=parse(&mode,&text); if !hosts.is_empty(){return Ok(Catalog{hosts,cached:true,source:url.to_string()});}} Err(format!("目录同步失败：{e}")) }
-    }
+    // The UI persists the last verified catalog per source in config.sqlite3.
+    request.map(|hosts|Catalog{hosts,cached:false,source:url.to_string()})
+        .map_err(|e|format!("目录同步失败：{e}"))
 }
 
 
@@ -125,7 +119,7 @@ fn parse_radioid_record(root: &serde_json::Value, query: &str) -> Option<RadioId
 }
 
 #[tauri::command]
-async fn lookup_radioid_user(query: String, api_token: Option<String>) -> Result<RadioIdentity, String> {
+async fn lookup_radioid_user(query: String, use_saved: Option<bool>) -> Result<RadioIdentity, String> {
     let query = query.trim().to_ascii_uppercase();
     if query.len() < 2 || query.len() > 20 || !query.chars().all(|c| c.is_ascii_alphanumeric() || c == '/' || c == '-') {
         return Err("请输入有效的呼号或 DMR ID。".into());
@@ -134,12 +128,13 @@ async fn lookup_radioid_user(query: String, api_token: Option<String>) -> Result
     let mut params = vec![("page", "1".to_string()), ("per_page", "10".to_string())];
     if numeric { params.push(("id", query.clone())); params.push(("id_sel", "=".into())); }
     else { params.push(("callsign", query.clone())); params.push(("callsign_sel", "=".into())); }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().map_err(|e| format!("创建 RadioID 请求失败：{e}"))?;
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)).build().map_err(|e| format!("创建 RadioID 请求失败：{e}"))?;
     let mut request = client.get("https://database.radioid.net/api/dmr/user/")
         .query(&params)
         .header(reqwest::header::ACCEPT, "application/json")
         .header(reqwest::header::USER_AGENT, "WavePilot/26.12 (contact: https://daishenghui.club)");
-    if let Some(token) = api_token.filter(|v| !v.trim().is_empty()) {
+    let api_token = if use_saved.unwrap_or(false) { storage::credential("radioid").await? } else { None };
+    if let Some(token) = api_token {
         request = request.header("X-API-Token", token.trim());
     }
     let response = request.send().await.map_err(|e| format!("RadioID.net 请求失败：{e}"))?;
@@ -204,14 +199,14 @@ fn extract_talkgroups(value: &serde_json::Value, key: &str) -> Vec<String> {
 }
 
 #[tauri::command]
-async fn lookup_brandmeister_profile(callsign: String, dmr_id: Option<String>, essid: Option<String>, api_key: Option<String>) -> Result<BrandMeisterProfile, String> {
+async fn lookup_brandmeister_profile(callsign: String, dmr_id: Option<String>, essid: Option<String>, use_saved: Option<bool>) -> Result<BrandMeisterProfile, String> {
     let callsign = callsign.trim().to_ascii_uppercase();
     if callsign.is_empty() { return Err("RadioID 尚未提供呼号，无法查询 BrandMeister。".into()); }
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).build().map_err(|e| format!("创建 BrandMeister 请求失败：{e}"))?;
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(12)).build().map_err(|e| format!("创建 BrandMeister 请求失败：{e}"))?;
     let mut request = client.get(format!("https://api.brandmeister.network/v2/user/byCall/{}", callsign.to_ascii_lowercase()))
         .header(reqwest::header::ACCEPT, "application/json")
         .header(reqwest::header::USER_AGENT, "WavePilot/26.12 (contact: https://daishenghui.club)");
-    let key = api_key.filter(|v| !v.trim().is_empty());
+    let key = if use_saved.unwrap_or(false) { storage::credential("brandmeister").await? } else { None };
     if let Some(token) = key.as_deref() { request = request.bearer_auth(token.trim()); }
     let response = request.send().await.map_err(|e| format!("BrandMeister 账户查询失败：{e}"))?;
     let status = response.status();
@@ -461,30 +456,20 @@ fn get_device_resources(app: tauri::AppHandle) -> DeviceResources {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NetworkInfo {
-    local_ipv4: Option<String>,
-    local_ipv6: Option<String>,
     server_ips: Vec<String>,
-    remote_peer_ip: Option<String>,
-}
-fn routed_local_ip_v4() -> Option<String> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    // UDP connect selects the outbound interface; it does not send an application payload.
-    socket.connect((Ipv4Addr::new(1, 1, 1, 1), 53)).ok()?;
-    match socket.local_addr().ok()?.ip() { IpAddr::V4(ip) if !ip.is_unspecified() => Some(ip.to_string()), _ => None }
-}
-fn routed_local_ip_v6() -> Option<String> {
-    let socket = UdpSocket::bind((Ipv6Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect(("2606:4700:4700::1111", 53)).ok()?;
-    match socket.local_addr().ok()?.ip() { IpAddr::V6(ip) if !ip.is_unspecified() => Some(ip.to_string()), _ => None }
-}
-#[tauri::command]
-fn get_network_info(host: Option<String>, port: Option<u16>) -> NetworkInfo {
-    let server_ips = host.as_deref().filter(|h| !h.trim().is_empty()).map(|h| {
-        (h, port.unwrap_or(62031)).to_socket_addrs().map(|it| it.map(|a| a.ip().to_string()).collect::<Vec<_>>()).unwrap_or_default()
-    }).unwrap_or_default();
-    NetworkInfo { local_ipv4: routed_local_ip_v4(), local_ipv6: routed_local_ip_v6(), server_ips, remote_peer_ip: None }
 }
 
+#[tauri::command]
+async fn get_network_info(host: Option<String>, port: Option<u16>) -> NetworkInfo {
+    let server_ips = tauri::async_runtime::spawn_blocking(move || {
+        host.as_deref().filter(|h| !h.trim().is_empty()).and_then(|h|
+            (h, port.unwrap_or(62031)).to_socket_addrs().ok()
+        ).map(|it| it.map(|a| a.ip().to_string()).collect()).unwrap_or_default()
+    }).await.unwrap_or_default();
+    NetworkInfo { server_ips }
+}
+
+mod public_ip;
 mod release_feed;
 mod updates;
 mod shell;
@@ -493,7 +478,16 @@ mod protocol;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    // Serve only the isolated map document on this scheme. Never serve app assets or credentials.
+    let builder = tauri::Builder::default().register_uri_scheme_protocol("wpmap", |_ctx, request| {
+        let valid = request.uri().path() == "/map" && request.method() == tauri::http::Method::GET;
+        tauri::http::Response::builder()
+            .status(if valid { 200 } else { 404 })
+            .header("Content-Type", "text/html; charset=utf-8")
+            .header("X-Content-Type-Options", "nosniff")
+            .body(if valid { include_bytes!("amap.html").as_slice() } else { &[][..] })
+            .unwrap()
+    });
     #[cfg(desktop)]
     let builder = shell::install(builder);
     #[cfg(any(windows,target_os="macos"))]
@@ -502,8 +496,10 @@ pub fn run() {
         .manage(updates::Updates::default())
         .manage(link::Session::default())
         .invoke_handler(tauri::generate_handler![
+            storage::vault_open, storage::vault_finish_import, storage::vault_setting,
+            storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
             updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
-            sync_hosts, get_network_info, get_device_resources,
+            sync_hosts, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             link::start_link, link::stop_link, link::store_secret

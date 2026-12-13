@@ -12,8 +12,7 @@ struct Worker {
 #[derive(Default)]
 pub struct Session(Mutex<Option<Worker>>);
 
-#[cfg(desktop)]
-fn entry(c: &Config) -> Result<keyring::Entry, String> {
+fn scope(c: &Config) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     c.validate()?;
     if !matches!(c.mode.as_str(), "DMR" | "IAX") || c.auth == "none" {
@@ -33,32 +32,45 @@ fn entry(c: &Config) -> Result<keyring::Entry, String> {
     } else {
         scope
     };
-    let key = format!("node-{:x}", Sha256::digest(scope.as_bytes()));
-    keyring::Entry::new("club.daishenghui.wavepilot", &key).map_err(|_| "系统凭据库不可用".into())
+    Ok(format!("node-{:x}", Sha256::digest(scope.as_bytes())))
+}
+
+#[cfg(desktop)]
+fn legacy(key: &str) -> wavepilot_vault::Result<keyring::Entry> {
+    keyring::Entry::new("club.daishenghui.wavepilot", key).map_err(|_| "系统凭据库不可用")
+}
+#[cfg(desktop)]
+fn remove_legacy(key: &str) -> wavepilot_vault::Result<()> {
+    match legacy(key)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(_) => Err("无法清除旧版系统凭据，请解锁凭据库后重试"),
+    }
 }
 
 #[tauri::command]
 pub async fn store_secret(config: Config, password: Option<String>) -> Result<(), String> {
-    #[cfg(desktop)]
-    return tauri::async_runtime::spawn_blocking(move || {
-        let item = entry(&config)?;
-        let res = match password {
-            Some(s) if !s.is_empty() => item.set_password(&s),
-            Some(_) => return Err("请输入当前节点的密码".into()),
-            None => match item.delete_credential() {
-                Err(keyring::Error::NoEntry) => Ok(()),
-                v => v,
-            },
-        };
-        res.map_err(|_| "系统凭据库写入失败，请检查是否已解锁".into())
+    let key = scope(&config)?;
+    if password.as_deref() == Some("") {
+        return Err("请输入当前节点的密码".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        super::storage::with_db(|db| {
+            // A stale legacy entry must not reappear after a successful deletion.
+            #[cfg(desktop)]
+            if password.is_none() {
+                remove_legacy(&key)?;
+            }
+            db.set_secret(&key, password.as_deref())?;
+            #[cfg(desktop)]
+            if password.is_some() {
+                remove_legacy(&key)?;
+            }
+            Ok(())
+        })
+        .map_err(str::to_owned)
     })
     .await
-    .map_err(|e| e.to_string())?;
-    #[cfg(mobile)]
-    {
-        let _ = (config, password);
-        Err("此平台未启用桌面凭据库".into())
-    }
+    .map_err(|_| "保存节点密码失败".to_string())?
 }
 
 fn secret(c: &Config, input: Option<String>) -> Result<String, String> {
@@ -68,12 +80,26 @@ fn secret(c: &Config, input: Option<String>) -> Result<String, String> {
     if let Some(s) = input.filter(|s| !s.is_empty()) {
         return Ok(s);
     }
-    #[cfg(desktop)]
-    return entry(c)?
-        .get_password()
-        .map_err(|_| "未找到此节点的专用密码，请在账户与身份中保存或解锁系统凭据库".into());
-    #[cfg(mobile)]
-    Err("请输入本次连接密码".into())
+    let key = scope(c)?;
+    super::storage::with_db(|db| {
+        if let Some(value) = db.secret(&key)? {
+            return Ok(value);
+        }
+        #[cfg(desktop)]
+        match legacy(&key)?.get_password() {
+            Ok(value) => {
+                db.set_secret(&key, Some(&value))?;
+                if db.secret(&key)?.as_ref() == Some(&value) {
+                    remove_legacy(&key)?;
+                }
+                return Ok(value);
+            }
+            Err(keyring::Error::NoEntry) => (),
+            Err(_) => return Err("旧版节点密码读取失败，请检查系统凭据库"),
+        }
+        Err("未找到此节点的专用密码，请在账户与身份中保存")
+    })
+    .map_err(str::to_owned)
 }
 
 #[tauri::command]

@@ -75,10 +75,10 @@
 
 ### 节点、地图与桌面操作
 
-- **服务器与身份**　可同步目录或手动添加节点，保存目标和身份。DMR 登录后能否收到目标通话组的数据，取决于服务器路由和订阅情况。
-- **地图与位置**　控制台和位置页共享地图。实时坐标与登记地址分开展示。没有对方 GPS 时，界面显示等待状态。
+- **服务器与身份**　首次安装可浏览 9 种协议的 334 个内置节点。联网可同步目录，也可手动添加节点。IAX 需填写运营方提供的地址。DMR 登录后能否收到目标通话组的数据，取决于服务器路由和订阅情况。
+- **地图与位置**　控制台和位置页共用高德地图。加载失败时可点「重新加载」，不会改用其他地图服务。实时坐标与登记地址分开展示。没有对方 GPS 时，界面显示等待状态。
 - **窗口与启动**　桌面自绘窗口支持置顶、最小化、最大化。点击 X 选「是」退出，选「否」隐藏到可用的托盘。开机自启与启动时自动连接分别设置，IPv6 优先默认开启。
-- **账户与隐私**　桌面端可用系统凭据库保存节点密码。移动端需要密码的节点按会话输入。呼号、位置、地图及天气查询可能请求第三方服务。请勿在 Issue 中公开密码、精确位置或令牌。
+- **账户与隐私**　在「账户与身份」保存 API 凭据，可选记住对应节点密码。配置与通联日志分别加密存放。公网出口 IP 查询使用 ipify，失败时尝试 icanhazip。呼号、位置、地图及天气查询也可能请求第三方服务。请勿在 Issue 中公开密码、精确位置或令牌。
 
 | 协议 | 当前原生实现范围 |
 |---|---|
@@ -104,9 +104,9 @@
 
 首次试编译不必配置密钥。下载本次运行底部的 **Artifacts**，解压后按平台安装或重签。正式发布前要先生成并保存 Android 长期签名。参见 [发布配置和常见错误](docs/WavePilot-GitHub-Setup.md)。
 
-### 高德地图（可选）
+### 配置高德地图
 
-各平台的安装包均可直连高德。在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 新增 `AMAP_KEY`，填入 **Web 端（JS API）** 的 Key。原本支持单 Key 的应用只需这一项。对[要求配套安全密钥的 Key](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)，再添加 `AMAP_SECURITY_CODE`。留空时使用公共底图。
+各平台的安装包均可直连高德。在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 新增 `AMAP_KEY`，填入 **Web 端（JS API）** 的 Key。原本支持单 Key 的应用只需这一项。对[要求配套安全密钥的 Key](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)，再添加 `AMAP_SECURITY_CODE`。未配置时仍可构建，标准地图会提示缺少 Key。加载失败后可在地图上点击「重新加载」。
 
 工作流将配置写入安装包。仓库、源码附件、下载页与使用手册不含这些凭据值，但客户端中的凭据仍可被提取。建议为 WavePilot 单独创建 Key 并限制用量。详见 [地图配置与验证](docs/MAP-LAYERS.md)。
 
@@ -129,7 +129,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory docs
 
 ### Windows
 
-安装 Visual Studio C++ 桌面开发工具、Windows SDK、WebView2。ARM64 还需要对应的 MSVC ARM64 工具。按需执行其中一条构建命令。
+安装 Visual Studio C++ 桌面开发工具、Windows SDK、WebView2 和 Strawberry Perl。SQLCipher 随应用编译，Windows 和 Android 构建使用随依赖编译的 OpenSSL，Apple 平台使用 CommonCrypto。ARM64 还需要对应的 MSVC ARM64 工具。按需执行其中一条构建命令。
 
 ```powershell
 rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc aarch64-pc-windows-msvc
@@ -141,6 +141,24 @@ npm run tauri -- build --target aarch64-pc-windows-msvc --bundles nsis
 ```
 
 输出位置为 `src-tauri/target/<目标>/release/bundle/nsis/`。
+
+Windows 安装包使用 Visual Studio 中对应架构的 Visual C++ 运行库。请在 Visual Studio Installer 中保留最新的 **C++ v14 Redistributable** 组件。Tauri 根据 [Windows 打包配置](src-tauri/tauri.windows.conf.json) 将 DLL 部署到主程序旁，WebView2 沿用系统运行时。GitHub Actions 自动用 7-Zip 检查每个安装包内主程序和运行库的架构，并核对帮助及许可文件。更新本地运行库时请使用最新工具链重新打包。
+
+#### Windows 数据存放位置
+
+按 Win + R 输入 `%LOCALAPPDATA%\club.daishenghui.wavepilot`。打开 `Data` 子目录可见两个加密的 SQLite 文件。详见 [Windows 数据说明](docs/Windows-Data.txt)，安装后也可打开 `Help\WavePilot.txt`。
+
+### 加密存储与旧版升级
+
+| 数据文件 | 内容 |
+| --- | --- |
+| `Data/config.sqlite3` | 账户资料、偏好、节点、目录缓存、日志保留策略、已记住的密码和 API 凭据 |
+| `Data/logs.sqlite3` | 通联会话、逐段发言、系统运行、服务器连接、插件下载、错误与警告 |
+
+- 每个客户端首次运行时使用系统安全存储保护密钥材料，两个库使用不同密钥。Windows 使用凭据管理器，macOS、iPhone 和 iPad 使用钥匙串，Android 手机和平板使用 Android Keystore。无需配置数据库用的 GitHub Secret。开机启动项由操作系统管理。
+- 同一安装身份覆盖升级时自动迁移旧版配置和历史。首次使用旧的已记住节点密码时按节点迁入。旧版只保留在内存中的 API 凭据需重新填写一次。详见 [存储与升级说明](docs/STORAGE.md)。
+- 在「系统日志」点击「清屏」只隐藏当前分类已有的记录。新日志继续显示。点「恢复显示」或重新启动可恢复视图，导出仍含被隐藏的记录。日志保留策略独立执行。
+- **卸载、换机或重置系统前请先导出所需的通联和日志。** 导出件为明文。仅有数据库文件无法在另一设备上恢复数据，丢失系统密钥也无法解密。
 
 ### macOS
 
@@ -157,7 +175,7 @@ APPLE_SIGNING_IDENTITY="-" npm run tauri -- build --target universal-apple-darwi
 
 ### Android 手机与平板
 
-以下使用 Linux 或 macOS 的 Bash。准备 JDK 21、Android SDK 37、Build Tools 37.0.0、NDK 28.2.13676358，正确设置 `ANDROID_HOME`。脚本会写入版本、包名和生成工程，建议每个目标用独立的干净源码副本。先运行 `npm ci --ignore-scripts`。
+以下使用 Linux 或 macOS 的 Bash。准备 JDK 21、Android SDK 平台包 `platforms;android-37.0` 和 `platforms;android-36`、Build Tools 37.0.0 和 36.0.0、NDK 28.2.13676358，正确设置 `ANDROID_HOME`。脚本会写入版本、包名和生成工程，建议每个目标用独立的干净源码副本。先运行 `npm ci --ignore-scripts`。
 
 ```bash
 export GITHUB_REPOSITORY=StephenJose-Dai/WavePilot
@@ -166,6 +184,8 @@ export FLAVOR=android
 export PUBLISH=false
 export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
 export ANDROID_NDK_HOME="$NDK_HOME"
+export ANDROID_NDK_ROOT="$NDK_HOME"
+export PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 python3 scripts/ci/release.py configure "$FLAVOR"
 npm run tauri -- android init --ci --skip-targets-install

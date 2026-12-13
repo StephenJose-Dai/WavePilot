@@ -29,7 +29,7 @@ if (process.argv.includes('--from-actions')) {
   const config = JSON.stringify({amapKey, amapSecurityCode});
   await writeFile(local, 'window.WAVEPILOT_MAP_CONFIG = Object.freeze(' + config + ');\n',
                   {mode: 0o600, flag: 'wx'});
-  console.log(!amapKey ? 'Map mode: public tiles' :
+  console.log(!amapKey ? '::warning::Map mode: AMap not configured (AMAP_KEY missing)' :
     amapSecurityCode ? 'Map mode: AMap JS API with security code' : 'Map mode: AMap JS API key only');
 } else {
   // Local builds keep the developer's private file. Never read arbitrary shell secrets.

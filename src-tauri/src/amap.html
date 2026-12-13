@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- The SDK compiles parts of its renderer at runtime. This separate origin has no app IPC. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://webapi.amap.com https://restapi.amap.com https://jsapi.amap.com https://vdata.amap.com; style-src 'unsafe-inline' https://*.amap.com; worker-src blob:; child-src blob:; frame-src 'self' about:; connect-src https://*.amap.com https://*.autonavi.com; img-src data: blob: https://*.amap.com https://*.autonavi.com; font-src data: https://*.amap.com">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body,#map{height:100%;width:100%;margin:0;overflow:hidden}
+body{background:#142535;font:12px system-ui,sans-serif}
+.tag{position:relative;display:flex;align-items:center;flex-direction:column;white-space:nowrap;max-width:185px;padding:7px 11px;color:#fff;background:#112637;border:1px solid var(--color);border-radius:10px;box-shadow:0 3px 12px #091a2955}
+.tag b{color:var(--color)}.tag small{max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+.tag:after{content:"";position:absolute;bottom:-12px;width:9px;height:9px;border-radius:50%;background:var(--color);box-shadow:0 0 0 4px #1b394c66}
+</style>
+</head>
+<body><div id="map"></div>
+<script>
+'use strict';
+let port, map, latest, initialized=false, geocoded='', drawn=false;
+const send=(type,data={})=>port.postMessage({type,...data});
+const fail=reason=>send('failed',{reason});
+// Only relay predefined categories. Never forward URLs or SDK diagnostics containing a Key.
+function reasonFor(error){
+  const text=String(error?.info||error?.message||error||'').toUpperCase();
+  if(/INVALID_USER_SCODE|INVALID_USER_SIGNATURE|INVALID_USER_SECURITY_CODE|INVALID_USER_SCODE_KEY/.test(text))return 'code';
+  if(/INVALID_USER_DOMAIN|INVALID_USER_IP|USER_IP_RECYCLED/.test(text))return 'origin';
+  if(/INVALID_USER_KEY|USERKEY_PLAT_NOMATCH|INVALID_KEY|INVALID_USER_JSKEY|USER_KEY_RECYCLED/.test(text))return 'auth';
+  if(/OVER_LIMIT|OVER_QUOTA|EXCEEDED|CUQPS|QPS_HAS_EXCEEDED/.test(text))return 'quota';
+  return '';
+}
+function geocode(own){
+  if(!own?.resolve||geocoded===own.id)return;
+  geocoded=own.id;
+  let settled=false;
+  const timer=setTimeout(()=>finish('timeout'),6500);
+  function finish(status,result){
+    if(settled)return;
+    settled=true;
+    clearTimeout(timer);
+    if(geocoded!==own.id)return;
+    if(status==='complete'&&result?.regeocode){
+      const a=result.regeocode.addressComponent||{};
+      send('region',{id:own.id,parts:[a.province,Array.isArray(a.city)?a.city.join(''):a.city,a.district]});
+    }else{
+      send('geocode-failed',{id:own.id});
+      const reason=reasonFor(result);
+      if(reason)send('diagnostic',{reason});
+    }
+  }
+  try{
+    new AMap.Geocoder({radius:1000,extensions:'base'}).getAddress(own.xy,finish);
+  }catch{finish('error');}
+}
+function update(){
+  if(!map||!latest)return;
+  const {own,remote,fit,zoom,center}=latest;
+  const objects=[];
+  for(const p of [own,remote].filter(Boolean)){
+    const content=document.createElement('div');
+    content.className='tag';
+    content.style.setProperty('--color',p===own?'#73ead0':'#8ecbff');
+    const title=document.createElement('b'),area=document.createElement('small');
+    title.textContent=p.name;area.textContent=p.area;content.append(title,area);
+    objects.push(new AMap.Marker({position:p.xy,content,anchor:'bottom-center',offset:new AMap.Pixel(0,-8),title:p.name}));
+  }
+  if(own&&remote)objects.push(new AMap.Polyline({path:[own.xy,remote.xy],strokeColor:'#20ab91',strokeWeight:3,strokeStyle:'dashed'}));
+  map.clearMap();
+  if(objects.length)map.add(objects);
+  map.resize?.();
+  if(fit&&own&&remote)map.setFitView(objects,true,[70,54,52,54]);
+  else if(fit||!drawn)map.setZoomAndCenter(zoom,center,true);
+  drawn=true;
+  geocode(own);
+}
+function draw(){
+  try{update();}catch{fail('draw');}
+}
+function create(){
+  if(initialized||!window.AMap?.Map||!latest)return;
+  initialized=true;
+  send('sdk');
+  try{
+    map=new AMap.Map('map',{viewMode:'2D',zoom:latest.zoom,center:latest.center,
+      resizeEnable:true,dragEnable:true,zoomEnable:true,animateEnable:false,
+      mapStyle:latest.dark?'amap://styles/darkblue':'amap://styles/normal'});
+    const view=()=>{
+      const center=map.getCenter();
+      send('view',{center:[center.getLng(),center.getLat()],zoom:map.getZoom()});
+    };
+    map.on('dragstart',()=>send('moved'));
+    map.on('dragend',view);map.on('zoomend',view);
+    map.on('complete',()=>{if(!drawn)draw();send('complete');});
+    map.on('error',e=>fail(reasonFor(e)||'init'));
+    geocode(latest.own);
+    window.addEventListener('resize',()=>map.resize?.());
+  }catch{fail('init');}
+}
+function load({key,code}){
+  if(code)window._AMapSecurityConfig={securityJsCode:code};
+  window.wavePilotAmapReady=()=>setTimeout(create,0);
+  const s=document.createElement('script');
+  s.async=true;
+  s.src='https://webapi.amap.com/maps?'+new URLSearchParams({
+    v:'2.0',key,callback:'wavePilotAmapReady',plugin:'AMap.Geocoder'
+  });
+  s.onerror=()=>fail('script');
+  window.addEventListener('error',e=>{
+    const reason=reasonFor(e.message);
+    if(reason&&!drawn)fail(reason);
+  });
+  s.onload=()=>{if(window.AMap?.Map)setTimeout(create,0);};
+  document.head.append(s);
+}
+function start(e){
+  if(port||e.source!==parent||e.data?.type!=='wp-map'||!e.ports[0])return;
+  window.removeEventListener('message',start);
+  port=e.ports[0];latest=e.data.view;
+  port.onmessage=({data})=>{
+    if(data.type==='update'){
+      const changed=latest.dark!==data.view.dark;
+      latest=data.view;
+      if(changed&&map)map.setMapStyle?.(latest.dark?'amap://styles/darkblue':'amap://styles/normal');
+      if(drawn)draw();
+      else if(map)geocode(latest.own);
+    }
+    if(data.type==='zoom'&&map)map.setZoom(Math.max(2,Math.min(18,map.getZoom()+data.delta)),true);
+    if(data.type==='locate'&&map)map.setZoomAndCenter(12,data.xy,true);
+    if(data.type==='resize'&&map)map.resize?.();
+  };
+  load(e.data);
+}
+window.addEventListener('message',start);
+</script></body></html>

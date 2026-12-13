@@ -24,6 +24,9 @@ def android_init():
            if 'android.permission.'+p+'"' not in xml]
     require('<application' in xml, 'Missing Android application')
     xml=xml.replace('<application','\n'.join(lines)+'\n    <application',1)
+    # Restored data cannot be opened without this installation's Android Keystore key.
+    xml=re.sub(r'\s+android:allowBackup="[^"]+"','',xml)
+    xml=xml.replace('<application','<application android:allowBackup="false"',1)
     manifest.write_text(xml)
     gradle=ANDROID/'app/build.gradle.kts'
     build=gradle.read_text()

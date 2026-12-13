@@ -13,7 +13,7 @@
 
 ## 持久化
 
-IndexedDB 数据库 `wavepilot-history` 升级到版本 2，`history` 对象仓库增加 `sessionId` 索引。
+通联记录与逐段发言均存放于 SQLCipher 加密的 `Data/logs.sqlite3`。`history` 表按种类和记录 ID 更新，按时间及会话 ID 建索引。清屏只改变当前视图。[迁移与清理说明](STORAGE.md)
 
 | kind | 用途 |
 |---|---|

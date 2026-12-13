@@ -17,3 +17,9 @@ out/
 *.key
 *.key.pub
 keystore.properties
+
+# Private databases and journal files
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*

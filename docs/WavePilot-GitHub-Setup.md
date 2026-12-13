@@ -51,9 +51,9 @@ git push -u origin main
 2. 打开 [WavePilot 仓库的 Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions)，或进入 **Settings → Secrets and variables → Actions → Secrets → New repository secret**。在 Name 填 `AMAP_KEY`，在 Secret 只粘贴 Key 值，点击 **Add secret**。不要添加引号、`key=` 或完整 URL。
 3. 对原本可单独使用的旧 Web 端 Key，到此即可。[高德 JS API 2.0 说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)要求 2021 年 12 月 2 日之后申请的 Key 配合对应的安全密钥。这种情况下再新增一项 `AMAP_SECURITY_CODE`，只粘贴同一个 Key 对应的安全密钥 `securityJsCode`。
 4. 运行 **WavePilot Packages**。Windows、macOS、Android 手机与平板、iPhone 和 iPad 共用这份配置。仅编译和正式发布均生效。更新或删除 Secret 后要重新构建并安装新版本，已发出的安装包不会跟着改变。
-5. 在运行记录中展开 **Configure AMap for the app only**。`AMap JS API key only` 表示仅写入 Key，`AMap JS API with security code` 表示两项均已写入，`public tiles` 表示使用公共底图。这个步骤只验证配置格式。使用安装包在中国区域定位后打开「位置与地图 → 标准地图」，等到「高德标准地图已加载」并看到底图才算验证成功。
+5. 在运行记录中展开 **Configure AMap for the app only**。`AMap JS API key only` 表示仅写入 Key，`AMap JS API with security code` 表示两项均已写入，`AMap not configured` 表示缺少高德 Key。这个步骤只验证配置格式。使用安装包定位后打开「位置与地图」，等到「高德地图已加载」并看到底图才算验证成功。
 
-不填 `AMAP_KEY` 也能构建。只填安全密钥时会给出提醒并忽略它。如果地图脚本失败或初始化超时，客户端会切换到备用地图。可点「重新加载」重试。持续失败时，检查 Key 类型、配对关系、配额和应用内 WebView 的来源限制，切勿公开带有 Key 的请求截图。
+不填 `AMAP_KEY` 也能构建。只填安全密钥时会给出提醒并忽略它。未配置 Key 时，标准地图会显示配置提醒。脚本加载失败或底图初始化超过 12 秒时会提示原因，可点「重新加载」重试。持续失败时，检查 Key 类型、配对关系、配额和应用内 WebView 的来源限制，切勿公开带有 Key 的请求截图。
 
 **直连与保密范围**　设备直连高德，无需自备服务器或反向代理。工作流只在客户端构建的单独步骤读取这两项 Secret，在临时工作目录生成 `ui/map-config.local.js`，打包后清理。Git 忽略该文件，Release 源码 ZIP 再次排除它。下载页和操作手册不会嵌入凭据值。公开仓库里只需要保留空白示例。请勿将已有凭据提交到 Git 或手工上传到仓库，包括提交记录、Issue、Release 说明以及工作流参数。
 

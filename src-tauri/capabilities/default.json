@@ -32,13 +32,16 @@
           "url": "http://xhslink.com/**"
         },
         {
+          "url": "https://brandmeister.network/"
+        },
+        {
+          "url": "https://help.brandmeister.network/hotspots/api-manager/"
+        },
+        {
+          "url": "https://open-meteo.com/"
+        },
+        {
           "url": "https://uri.amap.com/**"
-        },
-        {
-          "url": "https://www.google.com/**"
-        },
-        {
-          "url": "https://www.openstreetmap.org/**"
         },
         {
           "url": "https://stephenjose-dai.github.io/WavePilot/"

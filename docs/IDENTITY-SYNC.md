@@ -20,7 +20,7 @@ The lookup is exact. If RadioID returns no exact match, WavePilot leaves the cur
 - Optional personal API token: `X-API-Token` request header.
 - User-Agent identifies WavePilot and its project contact URL.
 - No bulk database download, mirroring, public feed or local copy is implemented.
-- API token is memory-only and is not written to application settings or logs.
+- The token is stored in the credentials table of the encrypted configuration database. Public caller lookups do not use it.
 
 RadioID's current API policy permits normal lookup use, but commercial products, public-facing integrations, bulk use and redistribution may require approval. Do not ship a public or commercial integration until the applicable RadioID approval / arrangement is obtained. See <https://database.radioid.net/api/>.
 
@@ -31,7 +31,7 @@ RadioID's current API policy permits normal lookup use, but commercial products,
 - Optional hotspot profile lookup: `GET https://api.brandmeister.network/v2/device/{dmr-id-plus-essid}/profile`.
 - Only HTTP GET requests are made by this integration. No hotspot, talkgroup, repeater or account settings are changed.
 - A dedicated BrandMeister API key may be supplied for the optional hotspot profile query. The SelfCare account password is never requested.
-- API key is memory-only and is cleared on page unload; it is not written to application settings or logs.
+- Saving the key or using it for a manual lookup stores it in the encrypted configuration database. The UI displays only its saved status. Local deletion does not revoke the upstream key.
 
 BrandMeister warns that API keys can grant access to account functions and should be handled carefully. Operators should create a dedicated key for WavePilot and revoke it if exposed. See <https://news.brandmeister.network/category/new-features/>.
 

@@ -32,7 +32,7 @@ async function setPinned(enabled,remember=false){
     shell.pinned=result;
     if(result!==enabled)throw Error('当前桌面未应用该设置');
     if(remember){
-      try{storage.setItem(pinKey,enabled?'1':'0');}
+      try{await storage.setItem(pinKey,enabled?'1':'0');}
       catch{toast('窗口状态已更改，但无法保存下次启动的设置','warn');return;}
     }
   }catch(e){
@@ -83,7 +83,7 @@ async function quitApp(){
   try{
     await disconnectLink('退出软件');if(micStream)stopMic();
     clearGpsRuntime();
-    await Promise.race([Promise.allSettled([...pendingWrites]),new Promise(r=>setTimeout(r,1500))]);
+    await storage.flush();
   }finally{
     if(nativeApp){
       try{await invoke('shell_action',{action:'quit'});}
@@ -155,7 +155,7 @@ async function bindShell(){
 }
 function nodeConfig(){
   const host=selectedHost(),mode=$('modeSelect').value,auth=networkAuth();
-  if(!host||!host.address||!(+host.port))throw Error('请同步服务器列表并选择真实节点，或手动添加节点');
+  if(!host||!host.address||!(+host.port))throw Error('请从服务器列表选择节点，或手动添加节点');
   const callsign=$('accountCallsign').value.trim().toUpperCase(),dmrId=$('accountDmrId').value.trim();
   if(!callsign||['DEMO1','N0CALL'].includes(callsign))throw Error('请先在账户与身份中同步呼号');
   const target=$(mode==='NXDN'?'nxdnTarget':mode==='P25'?'p25Target':mode==='IAX'?'iaxNode':'tgidInput').value.trim();
@@ -172,7 +172,7 @@ async function saveNetworkSecret(forget=false){
     if(!forget&&!field?.value)throw Error('请先填写此节点的专用密码');
     await invoke('store_secret',{config,password:forget?null:field.value});
     field.value='';$('rememberSecret').checked=false;
-    $('keyringStatus').textContent=forget?'已删除当前节点的密码':'已将当前节点的密码保存到系统凭据库';
+    $('keyringStatus').textContent=forget?'已删除当前节点的密码':'已将当前节点的密码保存到本机加密配置库';
     return true;
   }catch(e){
     $('keyringStatus').textContent=errorText(e);toast(errorText(e),'error');return false;
@@ -187,16 +187,13 @@ async function launchAfterAccess(){
   if(launchAttempted||quitting||$('gpsGate').classList.contains('visible'))return;
   launchAttempted=true;
   setTimeout(wavePilotUpdates.automatic,1500);
+  refreshNetworkInfo();
+  const mode=$('modeSelect').value;
+  const refresh=checkDirectory(mode);
   if(!$('autoConnect').checked)return;
-  if(!selectedHost()&&initialSelection&&state.selectedHosts?.[state.mode]&&!state.savedNodes[state.mode]){
-    // Restore legacy directory selections by exact name. Never choose a different server.
-    try{
-      const mode=state.mode;
-      const result=await invoke('sync_hosts',{mode,customUrl:state.serverSource==='custom'?state.customServer:null});
-      if(connected||connecting||mode!==$('modeSelect').value||selectedHost())return;
-      catalog[mode]=result.hosts.map(h=>({...h,network:'已同步目录'}));
-      fillRadioHosts();renderServers();
-    }catch(e){addServerLog('恢复服务器失败 · '+errorText(e),'WARN');}
+  if(!selectedHost()&&initialSelection&&refresh){
+    await refresh;
+    if(mode!==$('modeSelect').value||selectedHost()?.name!==initialSelection)return;
   }
   if(!connected&&!connecting&&$('autoConnect').checked)connectLink(true);
 }
@@ -259,7 +256,7 @@ function handleLink({token,event,data={}}){
     const seg=activeQsoSegment;
     if(seg?.direction!=='RX'||seg.streamId!==String(data.streamId)||seg.sourceId!==String(data.sourceId)
       ||seg.destinationId!==String(data.destinationId)||seg.gatewayId!==String(data.gatewayId)||!data.info)return;
-    // Update the live counter without an IndexedDB write or a new log entry per packet.
+    // Update the live counter without a database write or a new log entry per packet.
     seg.info=String(data.info);
     if($('liveFields').dataset.segment===seg.id)$('remoteInfo').textContent=seg.info;
     if(currentPage==='qso'&&Date.now()-(handleLink.lastPaint||0)>500){
@@ -274,7 +271,7 @@ async function resolveCaller(id,token){
   if(!/^\d{6,8}$/.test(key)||!nativeApp)return;
   if(!callerCache.has(key)){
     if(callerCache.size>=250)callerCache.delete(callerCache.keys().next().value);
-    callerCache.set(key,invoke('lookup_radioid_user',{query:key,apiToken:null}).catch(()=>null));
+    callerCache.set(key,invoke('lookup_radioid_user',{query:key,useSaved:false}).catch(()=>null));
   }
   const station=await callerCache.get(key);
   if(token===linkToken&&station&&String(station.dmrId)===key){
@@ -309,9 +306,33 @@ function init(){
   restoreForm();fillRadioHosts();
   restoring=false;syncCredentialVisibility();renderServers();renderQso();renderTgActivity();renderLogs();
   syncUi();initClock();bindEvents();refreshWeatherSummary();loadDeviceResources();renderLocationPageDefaults();
-  renderNetworkInfo();refreshNetworkInfo().then(()=>addSystem('本机网络地址已读取：'+localIpText()));
+  renderNetworkInfo();
+  $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
+  window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
   drawWave();initStationMap();
   bootReady=Promise.all([bindShell(),bindNetworkEvents(),loadHistoryData(),autoSyncRadioIdentity()]);
   wavePilotUpdates.init();startAccessCheck();autoCheckPluginsOnStartup();
 }
-init();
+async function bootStorage(){
+  const gate=$('vaultGate');
+  if(!gate.open)gate.showModal();
+  gate.oncancel=e=>e.preventDefault();
+  $('vaultRetryRow').hidden=true;
+  $('vaultHeading').textContent='正在打开加密数据库';
+  $('vaultMessage').textContent='首次升级将导入本机配置、通联记录和日志，请稍候。';
+  try{
+    if(!nativeApp)throw Error('请从安装的 WavePilot 客户端启动');
+    await storage.open();
+    restoreSettings();
+  }catch(e){
+    $('vaultHeading').textContent='未能打开或迁移本机数据';
+    $('vaultMessage').textContent=errorText(e)+'。已停止启动，不会切换到明文存储。请确认系统凭据可用，并关闭其他旧版窗口。';
+    $('vaultRetryRow').hidden=false;
+    $('vaultRetry').onclick=bootStorage;
+    $('vaultExit').onclick=()=>nativeApp?invoke('shell_action',{action:'quit'}):window.close();
+    return;
+  }
+  gate.close();
+  init();
+}
+bootStorage();

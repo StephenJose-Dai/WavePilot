@@ -5,3 +5,14 @@
 如未来引入任何第三方源代码、库、声码器、固件、地图数据、字体或其他素材，必须在发布前登记来源、版本、版权、许可证、再分发条件和所需声明。第三方许可证及服务条款优先适用于其覆盖的部分。
 
 若未来引入 GPL-3.0 或其他具有强制性再分发条件的第三方代码，必须保留该代码适用的许可证及相应权利，不能对该等代码追加与原许可证冲突的非商业限制。若项目整体必须采用本项目自定义非商业许可，应采用独立实现，或先取得相关版权所有者明确的额外授权。
+
+## 在线服务和目录数据
+
+- 地图与本机坐标的行政区解析使用[高德地图 JS API 2.0](https://lbs.amap.com/api/javascript-api-v2/summary)。
+- 天气来自 [Open-Meteo](https://open-meteo.com/)，依据 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 标注来源。应用对温度取整并翻译天气代码。
+- 随附节点选自 2026 年 12 月 13 日读取的[公开目录](https://www.dudetronics.com/ar-dns/)，含 [Pi-Star](https://www.pistar.uk/) 和 [DVRef](https://dvref.com/aup/) 等来源的数据。仅保留名称、地址和端口。目录可能变化，收录不代表节点在线或提供访问授权。
+- 公网出口地址通过 [ipify](https://www.ipify.org/) 查询，失败时尝试 [icanhazip](https://icanhazip.com/)。查询不附带呼号、账户凭据或位置坐标。
+
+## 本机数据组件
+
+加密存储使用 rusqlite、libsqlite3-sys 和 SQLCipher。Windows 和 Android 包使用随依赖构建的 OpenSSL，Apple 平台使用 CommonCrypto。密钥派生与保管还使用 ring、zeroize、keyring 和平台安全接口。详见[存储组件声明](ui/storage-licenses.txt)，安装后可在「关于软件」查看。

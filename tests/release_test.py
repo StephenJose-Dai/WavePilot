@@ -27,7 +27,8 @@ class ReleaseTests(unittest.TestCase):
               'docs/index.html','docs/manual.html','docs/web/download.js','ui/map-config.example.js']
         stale=['docs/demo.html','WavePilot-Demo.html','WavePilot-MultiPlatform-Demo.html',
                'scripts/build-demo.py','scripts/capture-previews.py','docs/screenshots/demo-mode-entry.png',
-               'docs/PLATFORM-PREVIEWS.md','ui/map-config.local.js']
+               'docs/PLATFORM-PREVIEWS.md','ui/map-config.local.js',
+               'ui/config.sqlite3','src-tauri/logs.sqlite3-wal','docs/logs.sqlite3-journal']
         for name in keep+stale:
             target=self.tmp/name
             target.parent.mkdir(parents=True,exist_ok=True)
@@ -40,6 +41,35 @@ class ReleaseTests(unittest.TestCase):
             run.assert_not_called()
         with ZipFile(next(self.out.glob('*.zip'))) as archive:
             self.assertEqual(set(archive.namelist()),{'WavePilot/'+name for name in keep})
+
+    def test_windows_installer_payload(self):
+        import struct
+        for name in ('Help/WavePilot.txt','Licenses/LICENSE.txt','Licenses/NOTICE.md'):
+            path=self.tmp/name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text('fixture')
+        def pe(arch):
+            return b'MZ'+bytes(58)+struct.pack('<I',64)+b'PE\0\0'+struct.pack('<H',arch)
+        for label,arch in [('Windows-x86',0x14c),('Windows-x64',0x8664),('Windows-arm64',0xaa64)]:
+            for name in ('wavepilot.exe','vcruntime140.dll','msvcp140.dll'):
+                (self.tmp/name).write_bytes(pe(arch))
+            r.check_windows_files(self.tmp,label)
+            dll=self.tmp/'vcruntime140.dll'
+            dll.write_bytes(pe(0x14c if arch!=0x14c else 0x8664))
+            with self.assertRaisesRegex(ValueError,'wrong architecture'):r.check_windows_files(self.tmp,label)
+            dll.unlink()
+            with self.assertRaisesRegex(ValueError,'missing vcruntime140'):r.check_windows_files(self.tmp,label)
+        dll.write_bytes(pe(0xa64e))
+        r.check_windows_files(self.tmp,'Windows-arm64')
+        (self.tmp/'Help/WavePilot.txt').unlink()
+        with self.assertRaisesRegex(ValueError,'missing Help'):r.check_windows_files(self.tmp,'Windows-arm64')
+
+    def test_windows_runtime_config(self):
+        config=json.loads((r.NATIVE/'tauri.windows.conf.json').read_text(encoding='utf-8'))
+        self.assertFalse(config['build']['windows']['staticVCRuntime'])
+        self.assertTrue(config['bundle']['windows']['bundleVCRuntime'])
+        for source in config['bundle']['resources']:
+            self.assertTrue((r.NATIVE/source).is_file())
 
     def test_versions(self):
         self.assertEqual(r.version_info("V26.12.13.0105")['version'],'26.1213.105')
