@@ -1,4 +1,5 @@
-// Independent link-layer implementation. Only control messages are sent.
+#[path = "dmr_audio.rs"]
+pub mod dmr_audio;
 // No voice encoder, location, or password is included in the station profile.
 #[path = "iax.rs"]
 mod iax;
@@ -485,10 +486,20 @@ impl HeaderState {
     }
 }
 
+#[cfg(test)]
 pub fn run(
     c: &Config,
     password: &str,
     cancel: &AtomicBool,
+    emit: impl FnMut(&str, Value),
+) -> Result<(), String> {
+    run_audio(c, password, cancel, None, emit)
+}
+pub fn run_audio(
+    c: &Config,
+    password: &str,
+    cancel: &AtomicBool,
+    input: Option<&std::sync::Mutex<dmr_audio::Input>>,
     mut emit: impl FnMut(&str, Value),
 ) -> Result<(), String> {
     c.validate()?;
@@ -523,7 +534,13 @@ pub fn run(
     }
     let p = Packets::new(c)?;
     login(&s, c, &p, password, cancel)?;
-    emit("online", json!({}));
+    let live = c.mode == "DMR" && input.is_some();
+    if live {
+        s.set_read_timeout(Some(Duration::from_millis(10)))
+            .map_err(|e| e.to_string())?;
+    }
+    let mut audio = dmr_audio::Audio::new();
+    emit("online", json!({"dmrAudio":live}));
     let mut buf = [0; 2048];
     let mut last = Instant::now();
     let mut ping = last;
@@ -538,6 +555,9 @@ pub fn run(
             if c.mode != "M17" && ping.elapsed() >= Duration::from_secs(5) {
                 send(&s, &p.ping)?;
                 ping = Instant::now();
+            }
+            if live {
+                audio.pump(&s, c, input.unwrap(), &mut emit)?;
             }
             let n = receive(&s, &mut buf)?;
             let b = &buf[..n];
@@ -556,6 +576,11 @@ pub fn run(
             }
             if let Some((meta, end)) = headers.read(&c.mode, b, active.as_ref()) {
                 last = Instant::now();
+                if live && meta["destinationId"].as_u64() == c.target.parse::<u64>().ok() {
+                    if let Some(pcm) = audio.listen(b) {
+                        emit("pcm", json!({"samples":pcm}));
+                    }
+                }
                 // A DMR sequence counter changes on every packet, even within one talkspurt.
                 let same = active.as_ref().is_some_and(|a| {
                     if c.mode == "DMR" {
@@ -611,6 +636,7 @@ pub fn run(
     if let Some(old) = active {
         emit("end", old);
     }
+    let _ = audio.stop(&s);
     let _ = send(&s, &p.bye);
     result
 }
@@ -618,7 +644,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn setup(mode: &str) -> (UdpSocket, Config) {
+    pub(super) fn setup(mode: &str) -> (UdpSocket, Config) {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         server
             .set_read_timeout(Some(Duration::from_secs(8)))

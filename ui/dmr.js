@@ -1,0 +1,113 @@
+'use strict';
+// Only the native DMR worker can acknowledge a transmission.
+let dmrReady=false, capture=null, speaker=null, cursor=0;
+function paintDmr(){
+  const b=$('pttButton'),ready=connected&&dmrReady&&!quitting;
+  const active=!!capture||transmitting;
+  const enabled=ready&&$('swtxToggle').checked;
+  b.disabled=!active&&(!enabled||activeQsoSegment?.direction==='RX');
+  b.querySelector('b').textContent=active?'结束发射':enabled?'开始发射':'暂未启用发射';
+  b.querySelector('small').textContent=active?'STOP TX':enabled?'CLICK TO TRANSMIT':'PTT';
+  $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':'可以发射';
+  $('pttInstructionStart').textContent=active?'再次点击结束发射':!connected?'请先连接 DMR 节点':!dmrReady?'此协议仅支持监听':!enabled?'请打开高级参数中的 SWTX':b.disabled?'请等待对方结束发言':'点击开始发射';
+  $('pttInstructionStop').textContent=active?'收起窗口将停止发射':ready?'使用系统麦克风和内置声码器':'';
+  if(ready){
+    $('sessionStateLabel').textContent=transmitting?'正在发射':'已连接 · DMR';
+    $('voiceStateText').textContent=transmitting?'本机发射':$('swrxToggle').checked?'DMR 语音接收':'SWRX 已关闭';
+    $('vocoderStatus').textContent='内置 DMR';
+  }
+}
+function resumeSpeaker(){
+  if(!connected||!dmrReady||!$('swrxToggle').checked)return;
+  speaker??=new AudioContext();
+  if(speaker.state==='suspended')speaker.resume().catch(()=>{});
+}
+function playDmr(data){
+  if(capture||!$('swrxToggle').checked||data.samples?.length!==480)return;
+  resumeSpeaker();
+  if(!speaker||speaker.state!=='running'){$('voiceStateText').textContent='点击界面启用声音';return;}
+  const buffer=speaker.createBuffer(1,480,8000);
+  const dest=buffer.getChannelData(0),volume=Number($('outputVolume').value)/100;
+  for(let i=0;i<480;i++)dest[i]=data.samples[i]*volume/32768;
+  const src=speaker.createBufferSource();src.buffer=buffer;src.connect(speaker.destination);
+  const t=speaker.currentTime;
+  if(cursor<t)cursor=t+0.09;
+  if(cursor>t+0.45)return;
+  src.start(cursor);cursor+=0.06;
+}
+function endCapture(){
+  const c=capture;capture=null;
+  if(!c)return;
+  if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
+  c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
+  c.context.close().catch(()=>{});
+  invoke('dmr_pcm',{...c.args,pcm:[]}).catch(()=>{});
+  paintDmr();
+}
+function closeDmr(){
+  dmrReady=false;endCapture();speaker?.close().catch(()=>{});speaker=null;cursor=0;
+}
+async function toggleDmr(){
+  if(capture||transmitting){stopTransmit();return;}
+  if(!connected||!dmrReady||!$('swtxToggle').checked||activeQsoSegment?.direction==='RX')return;
+  let c;
+  try{
+    c={context:new AudioContext(),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
+    capture=c;paintDmr();
+    await c.context.resume();
+    if(c!==capture)return;
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,autoGainControl:$('agcToggle').checked,
+      noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
+    if(c!==capture||linkToken!==c.args.token){stream.getTracks().forEach(t=>t.stop());return;}
+    c.stream=stream;
+    stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
+    c.source=c.context.createMediaStreamSource(stream);
+    const proc=c.proc=c.context.createScriptProcessor(1024,1,1);
+    let phase=0,sum=0,count=0,pcm=[],pending=0;
+    proc.onaudioprocess=e=>{
+      if(c!==capture)return;
+      const gain=Number($('micGain').value)/50;
+      for(const sample of e.inputBuffer.getChannelData(0)){
+        sum+=sample;count++;phase+=8000;
+        if(phase<c.context.sampleRate)continue;
+        phase-=c.context.sampleRate;
+        pcm.push(Math.max(-32768,Math.min(32767,Math.round(sum/count*32767*gain))));
+        count=0;sum=0;
+        if(pcm.length===480){
+          if(pending>4){stopTransmit();toast('音频队列拥堵，发射已停止','error');return;}
+          pending++;
+          invoke('dmr_pcm',{...c.args,pcm}).catch(e=>{
+            if(c===capture){stopTransmit();toast(errorText(e),'error');}
+          }).finally(()=>pending--);
+          pcm=[];
+        }
+      }
+    };
+    c.source.connect(proc);proc.connect(c.context.destination);
+  }catch(e){if(c===capture)endCapture();toast('无法启动麦克风 · '+errorText(e),'error');}
+}
+$('pttButton').onclick=toggleDmr;
+$('swtxToggle').addEventListener('change',()=>{if(!$('swtxToggle').checked)stopTransmit();paintDmr();});
+$('swrxToggle').addEventListener('change',paintDmr);
+document.addEventListener('pointerdown',()=>{if(dmrReady)resumeSpeaker();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture)stopTransmit();});
+window.addEventListener('pagehide',endCapture);
+const seenDmr=new Map();
+function hearDmr(event,data){
+  if(!connected||$('modeSelect').value!=='DMR'||String(data.destinationId)!==$('tgidInput').value||
+     data.callType==='Private'||!data.sourceId)return;
+  const id=String(data.sourceId),prev=seenDmr.get(id);
+  seenDmr.set(id,{sourceId:id,callsign:data.callsign||prev?.callsign||'ID '+id,destinationId:data.destinationId,
+    timestampMs:Date.now(),time:now(),state:event==='end'?'ended':'active'});
+  if(event!=='frame'||!prev)renderTgActivity();
+}
+function refreshHeard(){
+  const t=Date.now();
+  for(const [id,row] of seenDmr){
+    if(transmitting&&id===String(state.dmrid)){row.timestampMs=t;row.time=now();}
+    else if(t-row.timestampMs>300000)seenDmr.delete(id);
+    else if(t-row.timestampMs>1800)row.state='ended';
+  }
+  applyTgActivitySnapshot([...seenDmr.values()],'当前节点收发记录');
+}
+setInterval(()=>{if(connected&&$('modeSelect').value==='DMR')renderTgActivity();},1000);

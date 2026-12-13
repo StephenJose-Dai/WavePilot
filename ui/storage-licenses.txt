@@ -631,3 +631,330 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
+
+
+blip25-vocoder 1.3.0
+
+MIT License
+
+Copyright (c) 2026 Chance Lindsey
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OF OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+# Patent Notice
+
+This source code is provided for **research and educational purposes only**.
+It is a written description of how certain voice encoding and decoding
+algorithms could be implemented.
+
+Executable objects compiled or derived from this package, and the act of
+running them, may be covered by one or more patents. Readers are strongly
+advised to check for any patent restrictions or licensing requirements
+before compiling, using, or distributing this source code.
+
+The above patent notice is adapted from the verbatim form used by the
+[mbelib](https://github.com/szechyjs/mbelib) and
+[JMBE](https://github.com/DSheirer/jmbe) projects.
+
+## Patent-relevant codec components
+
+The project's default codec path is **not derived from the TIA-102
+specifications**. The shared analysis and synthesis core in `src/engine/`
+was **recovered by reverse engineering a compiled reference vocoder image** —
+x86 disassembly transliterated to fixed-point Rust, constants recovered from
+the binary's data section, correctness pinned bit-exact
+against the vocoder's own output. It is not a copy of the reference vendor's
+source code, which the project never obtained or read; it **is** a derivation of
+the reference vocoder's behavior, and it reads on the same active patents listed
+above.
+
+**This applies to both codecs' audio output, including full-rate IMBE.** The
+division is by layer, not by codec, and the two codecs are close to symmetric:
+
+| Layer | Provenance |
+|---|---|
+| Wire framing, FEC, bit interpretation (both codecs) | **Spec** — TIA-102.BABA / BABA-A |
+| Quantizer data | **AMBE+2: firmware** (all VQ codebooks). **IMBE: spec**, except the gain ladder |
+| Analysis / encode chain (shared) | **Reverse-engineered** |
+| Synthesis / decode audio (shared) | **Reverse-engineered** |
+
+Both wire layers are spec-derived. The one asymmetry in quantizer data is that
+AMBE+2's vector-quantizer codebooks are entirely firmware-recovered, whereas
+IMBE's quantizer tables are published spec data apart from the gain ladder,
+where the reference vendor's real table diverges from Annex-E at its bottom
+eight levels.
+
+Do not read "the IMBE bitstream is a published standard" as "the IMBE
+implementation here is unencumbered." The bitstream is published; the analysis
+and synthesis engineering that turns it into audio is the reference vendor's,
+and that is what this crate reproduces — for IMBE exactly as much as for AMBE+2.
+
+State this accurately in both directions: substantial original engineering
+surrounds the engine, and the engine itself is derived. See
+[`ATTRIBUTION.md`](./ATTRIBUTION.md) — **the authoritative statement of what is
+original versus derived**.
+
+| Module | What it is | Provenance |
+|---|---|---|
+| `src/engine/` | The IMBE (P25 Phase 1) + AMBE+2 (Phase 2) encode/decode path, and its own VQ tables (PRBA24 / PRBA58 / HOC b5–b8 / Annex-O + MONO65 gain) | Reverse-engineered to emulate the reference vocoder, synthesized from many reference resources rather than any single one. Bit-exact against the **reference** IMBE/AMBE+2 software vocoder: the standard tables verified against TIA-102.BABA-A, the reference-specific deviations against the codec's own output. |
+
+This crate is **patent-encumbered**. As an AMBE+2 / MBE implementation it
+unavoidably reads on the same active patents catalogued below — notably
+**US8359197**, active until **2028-05-20** — and it additionally embodies the
+reference vendor's proprietary analysis and synthesis engineering, which the
+expired-patent documentation does **not** place in the public domain.
+
+The codec core is a private module of this crate. It is not published
+separately and is not obtainable except as part of `blip25-vocoder`, so
+depending on this crate means taking on the encumbered core in full.
+
+It is provided strictly for **research and interoperability study**; no
+commercial product is shipped from it (see **Project policy** below).
+Publishing it distributes a patent-encumbered implementation, which is a
+deliberate, documented decision and not an accident of packaging. Anyone
+depending on this crate takes on that consideration themselves.
+
+## Specific patents the maintainers are aware of
+
+This list is not exhaustive and is not legal advice. It reflects this
+project's own claim-by-claim patent audit of the AMBE-3000 family.
+
+### Active patents that the half-rate (AMBE+2) implementation reads on
+
+| Patent | Subject | Anticipated expiration |
+|---|---|---|
+| **US8359197** | Half-rate vocoder — mixed pitch+voicing+gain first parameter codeword + Golay FEC + scrambling. The parent grant of US8595002 with ~5 years patent term adjustment. | **2028-05-20** |
+
+Per that claim-by-claim analysis, **any BABA-A-compatible
+half-rate (AMBE+2) decoder or encoder unavoidably reads on US8359197
+claims 1, 8, 9, 13, 14, 15 (encode side) and 42, 47–51, 60, 72 (decode
+side).** The wire format mandates the mixed first-codeword construction
+that the patent claims; bitstream interoperability with the AMBE-3000
+chip cannot be achieved with a different construction.
+
+### Active patents that overlap potential future frontend improvements
+
+These patents do **not** read on the current implementation, but they
+constrain the design space for future analysis-frontend improvements
+(e.g. closing the measured PESQ gaps on noisy / tonal / SCBA-mask
+content).
+
+| Patent | Subject | Anticipated expiration |
+|---|---|---|
+| US8265937 | Breathing-apparatus speech enhancement (fireground / SCBA noise) | ~2032 |
+| US12254895 | Detecting and compensating for speaker mask | ~2045 |
+| US11990144 | Reducing perceived effects of non-voice data | ~2041 |
+| US12451151 | Tone frame detector (PTAB-confirmed) | ~2042 |
+
+### Expired patents that the implementation derives from
+
+The following are now public domain and serve as detailed algorithmic
+documentation. Implementing them is unrestricted.
+
+| Patent | Subject | Expired |
+|---|---|---|
+| US5701390 | MBE synthesis with regenerated phase | 2015-02-22 |
+| US6199037 | Joint quantization of voicing and pitch | 2017-12-04 |
+| US8315860 | Interoperable vocoder | 2022-11-13 |
+| US8595002 | Half-rate vocoder (AMBE+2) — sibling of active US8359197 | 2023-04-01 |
+| US7634399 | Voice transcoder | 2025-11-07 |
+
+## Project policy
+
+**This project is research / educational software.** The maintainers do
+not distribute commercial product, do not sell licenses, and do not
+charge for downloads, hosting, or integration.
+
+**No commercial product is shipped from this codebase before
+2028-05-20** (US8359197 anticipated expiration). Downstream consumers
+who wish to use this code in a commercial product are responsible for
+their own patent due diligence and licensing.
+
+## Why this notice exists
+
+The maintainers researched comparable open-source projects (JMBE,
+mbelib, OP25, SDRTrunk, DSDcc, dsd-fme) and found a consistent pattern:
+all carry a patent disclaimer of this form, all distribute under
+permissive or copyleft open-source licenses without payment, and none
+have been the subject of patent enforcement action by the reference vendor in
+10+ years. The reference vendor's documented enforcement (Codec2 / David Rowe,
+2017–2019) targeted commercial use, not the existence of open-source
+implementations.
+
+This notice aligns blip25-vocoder with that prevailing posture and signals
+the maintainers' awareness of the patent landscape.
+
+# Attribution & provenance
+
+This document states plainly what in this repository is original work, what is
+reverse-engineered for interoperability, and how the two were built. It exists
+so the project's provenance is represented **accurately** — neither overstating
+originality nor understating the substantial original engineering here.
+
+It complements, and does not replace, [`PATENT_NOTICE.md`](./PATENT_NOTICE.md).
+
+## The short version
+
+The P25 MBE vocoder family (IMBE, AMBE+2) is proprietary and patent-encumbered.
+This project did **not** obtain, read, or copy the reference vocoder's source
+code. What it did was **reverse-engineer the vocoder's observable behavior**
+from a compiled binary image and reproduce it bit-for-bit, then build an
+extensive original codebase — protocol, DSP, tooling, and test infrastructure —
+around that matched engine.
+
+That distinction matters and cuts both ways:
+
+- It is **not** a copy of the reference vocoder's source. The numeric engine was
+  recovered by disassembly, observation, and measurement — not lifted from source.
+- It **is** derived from the reference vocoder. Reproducing a patented algorithm's
+  behavior by reverse engineering is still a derivation of that behavior, and
+  the result reads on the same active patents. This is stated, not hidden.
+
+## The line that matters: recovered from a binary vs. verified against the standard
+
+Every constant table in this crate falls on one side of a single line, and
+which side it falls on is the most important fact in this document:
+
+- **Recovered from a compiled binary.** Read out of the reference vocoder's data
+  section, or reconstructed by observing its arithmetic. Nothing published
+  authorises these values. They live in `src/engine/`.
+- **Verified against the published standard.** Transcribed from the normative
+  Annex data of TIA-102.BABA / BABA-A and checked against the standard's own
+  text. These live in `src/generated/`, and are indexed by the wire layers in
+  `src/fullrate/` and `src/halfrate/`.
+
+The two sets are kept in separate files and never merged, because the answer to
+"where did this number come from?" has to stay answerable per table.
+
+## What is reverse-engineered (derived from the reference vocoder)
+
+| Component | What it is | How it was obtained |
+|---|---|---|
+| `src/engine/` | The complete AMBE+2 / IMBE codec engine: analysis, synthesis, quantization, and the constant tables all of it indexes. Both codecs are one fixed-point engine selected by a mode flag. | **Recovered from a binary.** Reverse-engineered from a compiled image of the DVSI reference software vocoder — x86 disassembly transliterated function by function to fixed-point Rust, constants recovered from the binary's data section. |
+
+## What is spec-derived
+
+| Component | What it is | How it was obtained |
+|---|---|---|
+| `src/halfrate/` (AMBE+2 wire layer) | Deframing, Golay/PN FEC, Annex-S deinterleave, bit interpretation | **Verified against the standard.** Written from TIA-102.BABA-A §2.4–§2.6, §2.11–§2.13; the Annex L/M/N/O/S and bit-prioritization tables are extracted from the standard and frozen into source. |
+| `src/fullrate/` (IMBE wire layer) | Deframing, FEC, bit prioritization and dequantization for full-rate IMBE — **not** its synthesis | **Verified against the standard.** TIA-102.BABA publishes the IMBE bitstream and its bit-exact fixed-point reference, so this was built from that standard plus ITU-T G.191 basic operators. Other implementations of the same standard (OP25's `imbe_vocoder`) were consulted as a cross-check only. |
+| `src/generated/` (Annex E/O/P/Q/R) | The **published** IMBE / AMBE+2 quantizer tables (gain levels, PRBA, HOC) that the `halfrate` / `fullrate` wire-layer dequantizers index | **Verified against the standard.** Normative TIA-102.BABA-A Annex data. These are separate data from the tables inside `src/engine/`, which were recovered from the binary. |
+
+`src/engine/` is a private module with no public API surface: nothing in it is
+exported, and consumers reach it only through the `Vocoder` facade. That is a
+packaging fact and changes nothing about what it is — patent-encumbered,
+derived from the reference vocoder, and provided for research and
+interoperability study. See `PATENT_NOTICE.md` for the specific patents it
+reads on (notably **US8359197**, active to **2028-05-20**).
+
+## What is original work
+
+A large majority of the repository is first-party engineering that is **not**
+the reference vocoder's and was not reverse-engineered from it:
+
+- **P25 protocol layer** — the wire formats, NID/framing, FEC (Golay, Hamming,
+  interleavers), bit orderings, and rate conversion, derived from the
+  public TIA-102 standards, not from any vendor binary.
+- **The library and its API** — the `Vocoder` surface, the single-pass streaming
+  encoders/decoders (`EncodeStream`/`DecodeStream`/`LiveEncoder`), soft-decision
+  decode, the enhancement/AGC layer, and the parametric rate-conversion path.
+- **The specification effort** — the derived TIA-102 implementation specs
+  written for this work, an independent reimplementation track in its own right.
+- **The wire-layer tone path** — Annex-T tone frame construction and parsing.
+- **The methodology and tooling** — the differential-testing harness that makes
+  the engine verifiable at function granularity, the golden-vector capture
+  and replay that lets the result prove itself with no emulator present, and
+  the conformance fixtures. Establishing bit-exactness against a black-box
+  target, and being able to demonstrate it, is itself substantial original
+  work — it is the labor of interoperability engineering, not of copying.
+
+## How correctness is established
+
+By differential testing against the reference binary, not by access to its
+source. Each ported function is driven with hundreds of inputs alongside the
+original executing under emulation, demanding **exact integer equality** rather
+than an audio-similarity tolerance. Both directions are verified end to
+end — every output sample, every payload bit, and every word of codec state, on
+every call, from the first sample after initialization.
+
+Those answers are frozen into two golden fixtures — `tests/engine_golden.bin`
+for the engine and `tests/dvsi_gold.bin` for the wire layer above it — which
+replay the verification on any host with no emulator, no reference binary and
+no x86.
+
+**Neither fixture is tracked.** Each is a capture of the reference vocoder's
+own behaviour, and the corpus behind them is not ours to redistribute; keeping
+a repacking of it in a public repository would contradict that. They are
+regenerated locally from the capture
+(`conformance/roundtrip/examples/build_dvsi_gold.rs` for the wire-layer
+fixture) and the tests that read them skip, with a printed note, when they are
+absent. Run them before releasing any change to the engine — they
+are the only thing that answers whether the codec is still *correct* rather
+than merely unchanged.
+
+What ships instead is `tests/golden_corpus.bin`, built from freely-licensed
+speech and synthetic sources. It is produced by this crate, so it detects drift
+and cross-platform divergence and makes no claim about correctness. The
+distinction is deliberate and worth preserving: a regression fixture
+regenerated after a mistake will faithfully enshrine the mistake.
+
+## Summary
+
+Represent it as what it is: **original interoperability engineering built around
+a reverse-engineered, patent-encumbered vocoder core.** That framing credits the
+real and considerable work done here without misstating the codec's origin — and
+it is the framing that holds up if the project is ever examined.
+
+## Speech material
+
+`tests/golden_corpus.bin` embeds short excerpts of recorded speech from the
+**Open Speech Repository**
+(<https://www.voiptroubleshooter.com/open_speech/american.html>) — Harvard
+sentences, American English. The publisher makes the material freely available
+"for use in VoIP testing, research, development, marketing and any other
+reasonable application" and asks one thing in return:
+
+> Identify the source of the speech materials as "Open Speech Repository".
+
+That credit is carried here, in the fixture's own header, and in
+`tests/golden_corpus.rs`. Keep it on anything derived from those bytes.
+
+The `syn-*` sources in the same fixture are synthesised from the constants in
+`conformance/roundtrip/examples/build_golden_corpus.rs` — tones, silence, noise
+and level ramps — and carry no third-party rights.
+
+## Trademarks
+
+**IMBE**, **AMBE**, **AMBE+**, and **AMBE+2** are trademarks of Digital Voice
+Systems, Inc. (DVSI). **MOTOTRBO** is a trademark of Motorola Solutions, Inc.
+**NXDN** is a trademark of Icom Incorporated and JVC KENWOOD Corporation.
+**IDAS** is a trademark of Icom Incorporated. This project is not affiliated
+with, endorsed by, or sponsored by any of them.
+
+Those marks appear here only to identify the systems this code interoperates
+with — the referential use that lets anyone say what their product is
+compatible with. They are not used as names for anything this project ships.
+The public API names its rates by what they are (`FullRate7200x4400`,
+`HalfRate3600x2450`), which follows TIA-102.BABA-A's own vocabulary: the
+standard is titled *IMBE Vocoder and Half-Rate Vocoder*, using DVSI's mark for
+the full-rate codec but deliberately calling the half-rate one the
+"Half-Rate Vocoder" rather than AMBE+2.
+
+`MBE` is the generic technique — Multi-Band Excitation, from the Griffin–Lim
+analysis/synthesis literature — not a DVSI mark.

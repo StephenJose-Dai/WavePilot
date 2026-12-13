@@ -97,7 +97,7 @@
             <label class="check-field" title="软件接收路径开关；只有通信核心实现对应控制后才会改变实际 RX 音频路径。"><input id="swrxToggle" type="checkbox" checked><span>SWRX</span></label>
             <label class="check-field" title="自动增益控制，用于自动调节音频电平。"><input id="agcToggle" type="checkbox" checked><span>AGC</span></label>
           </div>
-          <div class="protocol-option-help">SWTX：软件发射路径控制；SWRX：软件接收路径控制；AGC：自动增益控制。实际音频路径效果取决于已接入的通信核心。</div>
+          <div class="protocol-option-help">SWTX：软件发射路径控制；SWRX：软件接收路径控制；AGC：自动增益控制。DMR 使用内置声码器。</div>
           <div class="protocol-fields hidden" id="m17Fields">
             <label class="field compact-field"><span>CAN</span><select id="canSelect"></select></label>
             <label class="field compact-field"><span>模式</span><select id="m17Rate"><option>Voice Full</option><option>Voice / Data</option></select></label>
@@ -138,7 +138,7 @@
           <div><small>当前正在通联</small><strong id="tgLiveCount">—</strong></div>
           <div class="tg-last-heard"><small>最近听到</small><strong id="tgLastHeard">尚无数据</strong></div>
         </div>
-        <div class="tg-activity-foot" id="tgActivitySource">实际统计需要服务器提供 Last-Heard 实时数据；不同网络支持情况不同。</div>
+        <div class="tg-activity-foot" id="tgActivitySource">连接后统计本节点收到的通话组活动。</div>
       </section>
 
       <div class="radio-grid">
@@ -174,7 +174,7 @@
               <div class="ptt-card card live-ptt-card">
                 <div class="ptt-head"><div><span class="eyebrow">TRANSMIT</span><h3 id="pttTitle">发射控制</h3></div><span class="tx-ready" id="txReady">待命</span></div>
                 <div class="ptt-ring" id="pttRing"><button id="pttButton" disabled aria-pressed="false"><span class="ptt-symbol" aria-hidden="true"></span><b>暂未启用发射</b><small>RX METADATA</small></button></div>
-                <div class="ptt-instructions"><span id="pttInstructionStart">当前支持节点监听</span><span id="pttInstructionStop">语音发射尚未开放</span></div>
+                <div class="ptt-instructions"><span id="pttInstructionStart">请先连接 DMR 节点</span><span id="pttInstructionStop"></span></div>
                 <div class="ptt-status-row"><span>录音状态</span><b id="recordState">已关闭</b></div>
               </div>
             </div>
@@ -244,7 +244,13 @@
       <article class="card access-card" id="accessCard">
         <div class="section-title"><div><span class="eyebrow">DEVICE ACCESS</span><h3>权限查看</h3></div><button class="secondary-button" id="accessRefresh">刷新状态</button></div>
         <div id="accessResults" aria-live="polite"></div>
-        <p class="credential-note">仅查看，不会申请新权限。系统未提供查询接口时显示本次检测结果。修改权限请前往系统设置中的隐私或应用权限。</p>
+        <div class="access-tools">
+<label class="check-field" id="accessIpRow"><input type="checkbox" id="accessIp"><span>电脑定位失败时允许 IP 区域估算</span></label>
+<button class="secondary-button" id="accessMic">申请麦克风</button>
+<button class="secondary-button" id="accessGeo">申请定位</button>
+<button class="secondary-button" id="accessStartup">开启开机自启</button>
+<button class="secondary-button" id="accessLan">局域网设置说明</button>
+</div><p class="credential-note" id="accessHelp" role="status">IP 区域估算是可选功能。启用后仅在电脑定位源不可用时向 ipwho.is 查询公网 IP 所在地区。系统明确拒绝定位时不会使用此功能。</p>
       </article>
     </section>
     <section class="page" id="page-status">
@@ -438,15 +444,15 @@
 
     <!-- PLUGINS -->
     <section class="page" id="page-plugins">
-      <div class="page-intro"><div><span class="eyebrow">VOCODER & EXTENSIONS</span><h2>声码器与插件</h2><p>插件在每次启动时自动检查更新；缺失或版本过旧时自动下载、校验并安装。</p></div><button class="secondary-button" id="checkPlugins">↻ 手动检查更新</button></div>
-      <div class="plugin-status-banner"><div class="plugin-symbol">⬡</div><div><b>插件运行环境</b><span>每次启动先检查 Pizzanbeer；主源不可用或缺少匹配文件时自动切换备用镜像。安装前验证签名、哈希、版本和系统 ABI。</span></div><span class="status-badge warning">未加载真实插件</span></div>
+      <div class="page-intro"><div><span class="eyebrow">VOCODER & EXTENSIONS</span><h2>声码器与插件</h2><p>DMR 使用随应用更新的内置声码器，启动时自动自检。</p></div><button class="secondary-button" id="checkPlugins">↻ 重新自检</button></div>
+      <div class="plugin-status-banner"><div class="plugin-symbol">⬡</div><div><b>DMR 内置语音</b><span>blip25-vocoder 1.3.0 · 8 kHz 单声道</span></div><span id="codecHealth" class="status-badge">正在自检</span></div>
       <div class="plugin-grid">
-        <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon mbe">MBE</div><span class="status-badge success">内置选项</span></div><h3>MBE / AMBE 软件声码器</h3><p>用于 DMR、D-STAR、P25、NXDN 等 AMBE 语音模式。</p><div class="plugin-meta"><span>来源</span><b>内置组件</b><span>状态</span><b>等待核心接入</b><span>架构</span><b id="platformArch">Windows x64</b></div><button class="secondary-button full-button" data-plugin="MBE">查看组件信息</button></div>
+        <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon mbe">MBE</div><span class="status-badge success">内置选项</span></div><h3>MBE / AMBE 软件声码器</h3><p>DMR 语音编解码已集成，无需下载第三方 DLL。</p></div>
         <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon codec">C2</div><span class="status-badge success">内置选项</span></div><h3>Codec2</h3><p>用于 M17 语音编码，支持 Voice Full 与 Voice / Data 模式。</p><div class="plugin-meta"><span>来源</span><b>内置组件</b><span>状态</span><b>等待核心接入</b><span>架构</span><b id="platformArch2">Windows x64</b></div><button class="secondary-button full-button" data-plugin="Codec2">查看组件信息</button></div>
         <div class="card plugin-card"><div class="plugin-card-head"><div class="plugin-icon ambe">USB</div><span class="status-badge neutral">硬件选项</span></div><h3>AMBE USB 硬件声码器</h3><p>兼容 DVSI、ThumbDV、DVstick 等 USB 声码器设备。</p><div class="plugin-meta"><span>来源</span><b>USB 设备</b><span>状态</span><b>未检测到设备</b><span>接口</span><b>USB / Serial</b></div><button class="secondary-button full-button" id="scanVocoder">扫描硬件设备</button></div>
       </div>
       <div class="card plugin-manager">
-        <div class="section-title"><div><span class="eyebrow">PLUGIN MANAGER</span><h3>插件下载与管理</h3></div><span class="subtle-tag">启动时自动检查</span></div>
+        <div class="section-title"><div><span class="eyebrow">PLUGIN MANAGER</span><h3>外部插件备份</h3></div><span class="subtle-tag">手动下载</span></div>
         <div class="settings-grid three-col"><label class="field"><span>首选下载源</span><select id="pluginSource">
           <option value="pizzanbeer" selected>Pizzanbeer（默认首选）</option>
           <option value="gw8szl">GW8SZL / DudeStar</option>
@@ -464,8 +470,8 @@
           <div class="mirror-chip-row"><span class="mirror-chip primary">1 · Pizzanbeer</span><span class="mirror-chip">2 · GW8SZL</span><span class="mirror-chip">3 · DVBR</span><span class="mirror-chip">4 · VA2DG</span><span class="mirror-chip">5 · Somfueal</span></div>
           <small>KE0ZVD 提供部分 Android 直链；KAPIHAN 提供资源索引，不作为自动二进制目录源。</small>
         </div>
-        <div class="plugin-install-row"><div><b>声码器 / 解码器组件</b><small id="pluginSourceSummary">每次启动自动检查；有更新时自动下载。也可手动检查或修复。</small></div><button class="primary-button" id="downloadPlugin">手动修复 / 重新下载</button></div>
-        <div class="plugin-auto-note"><span class="auto-update-dot"></span><span><b>自动更新已启用</b><small>每次启动先检查 Pizzanbeer；不可用时自动切换备用镜像。相同文件校验通过后不重复下载。</small></span><span class="auto-update-tag">AUTO</span></div>
+        <div class="plugin-install-row"><div><b>声码器 / 解码器组件</b><small id="pluginSourceSummary">按当前设备架构下载备份。</small></div><button class="primary-button" id="downloadPlugin">下载插件备份</button></div>
+        <div class="credential-note">外部插件仅供手动下载备份。仅使用 HTTPS，校验文件格式并计算 SHA-256，不执行未签名的第三方代码。</div>
         <div class="progress-wrap hidden" id="pluginProgressWrap"><div class="progress-label"><span id="pluginProgressText">正在检查…</span><b id="pluginProgressPct">0%</b></div><div class="progress-track"><i id="pluginProgress"></i></div></div>
         <div class="plugin-log" id="pluginLog">[系统] 默认首选 Pizzanbeer；备用镜像仅在主源不可用或用户手动选择时启用。</div>
       </div>
@@ -590,7 +596,6 @@
       <div class="card legal-card">
         <div class="section-title"><div><span class="eyebrow">LICENSE & LEGAL</span><h3>许可协议与免责声明</h3></div><span class="subtle-tag">自定义非商业源码许可</span></div>
         <div class="legal-copy">
-          <p>天气数据来自 <a href="https://open-meteo.com/" data-external-url="https://open-meteo.com/">Open-Meteo</a>（CC BY 4.0），温度已取整，天气代码已翻译。节点目录由 Pi-Star、DVRef、xreflector.net 等提供。</p>
           <h4>非商业源码共享许可协议</h4>
           <p>本协议适用于本项目由许可方原创并有权授权的代码、界面、文档、图形及其他作品。个人非商业使用须保留版权、作者信息和本协议；未经许可方事先书面授权，不得将本项目或其衍生版本用于商业、营利、收费、广告变现、商业服务、商业集成或其他直接/间接营利活动。</p>
           <h4>修改、衍生与源代码公开</h4>
@@ -603,7 +608,7 @@
           <p>软件及相关资料按“现状”和“可用状态”提供，不作任何明示或默示保证，包括适销性、特定用途适用性、准确性、连续可用性、安全性、兼容性和不侵权保证。许可方不保证通信、定位、地图、录音、声码器、插件、更新、网络节点或第三方服务持续可用或结果准确。在适用法律允许的最大范围内，许可方不对因下载、安装、使用、修改、传播或无法使用本软件而产生的直接、间接、附带、特殊、惩罚性或后果性损失承担责任，包括数据丢失、设备损坏、通信中断、定位偏差、监管处罚、业务损失及第三方索赔。法律明确不得排除或限制的责任除外。</p>
           <p>用户须自行确认呼号、执照、数字 ID、频率、发射功率、设备、通信内容、定位上报和软件使用符合其所在国家或地区的有关规定，并自行承担相应责任。</p>
           <p class="translation-note">本协议为项目自定义许可，不是 GPL，也不属于 OSI 认可的开源许可证。第三方组件的原许可证优先适用。</p>
-          <div class="legal-actions"><button class="secondary-button" id="showLicenseDetails">查看完整许可与免责说明</button><button class="secondary-button" id="storageLicense">存储组件许可</button></div>
+          <div class="legal-actions"><button class="secondary-button" id="showLicenseDetails">查看完整许可与免责说明</button></div>
         </div>
       </div>
     </section>
@@ -685,6 +690,7 @@
 <script src="storage.js"></script>
 <script src="app.js"></script>
 <script src="updates.js"></script>
+<script src="dmr.js"></script>
 <script src="lifecycle.js"></script>
 </body>
 </html>

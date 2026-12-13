@@ -10,21 +10,39 @@ case "$cpu" in
   *) exit 2;;
 esac
 export DEBIAN_FRONTEND=noninteractive
-cross=()
-if [[ "$deb" != "$(dpkg --print-architecture)" ]]; then
-  dpkg --add-architecture "$deb"
-  cross=("gcc-$trip" "g++-$trip")
+# Resolve target packages independently. The host Python and gobject-introspection
+# cannot be co-installed with their foreign-architecture counterparts.
+native=$(dpkg --print-architecture)
+libs=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev)
+host=(ca-certificates curl build-essential pkg-config rpm perl python3 file)
+apt-get -o Acquire::Retries=4 update -qq
+if [[ "$native" == "$deb" ]]; then
+  apt-get -o Acquire::Retries=4 install --no-install-recommends -y "${host[@]}" "${libs[@]}"
+else
+  apt-get -o Acquire::Retries=4 install --no-install-recommends -y "${host[@]}" "gcc-$trip" "g++-$trip"
+  root=/opt/target-root
+  mkdir -p "$root" /tmp/target-debs/partial /tmp/target-lists/partial
+  touch /tmp/target-status
+  aptargs=(-o "APT::Architecture=$deb" -o "APT::Architectures::=$deb" -o Acquire::Retries=4
+    -o Dir::State::lists=/tmp/target-lists -o Dir::State::status=/tmp/target-status
+    -o Dir::Cache::archives=/tmp/target-debs)
+  apt-get "${aptargs[@]}" update -qq
+  apt-get "${aptargs[@]}" install --download-only --no-install-recommends -y "${libs[@]}" libc6-dev
+  for file in /tmp/target-debs/*.deb; do dpkg-deb -x "$file" "$root"; done
+  rm -rf /tmp/target-debs
 fi
-apt-get update -qq
-apt-get install --no-install-recommends -y ca-certificates curl build-essential pkg-config rpm perl python3 file \
-  "${cross[@]}" "libwebkit2gtk-4.1-dev:$deb" "libayatana-appindicator3-dev:$deb" \
-  "librsvg2-dev:$deb" "libssl-dev:$deb" "libdbus-1-dev:$deb" "libxdo-dev:$deb"
 curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --target "$target"
 source "$HOME/.cargo/env"
 multi=$("$trip-gcc" -print-multiarch)
 key=${target//-/_}
 export "CARGO_TARGET_${key^^}_LINKER=$trip-gcc" "CC_$key=$trip-gcc" "CXX_$key=$trip-g++" "AR_$key=$trip-ar"
-export "PKG_CONFIG_LIBDIR_$key=/usr/lib/$multi/pkgconfig:/usr/share/pkgconfig" PKG_CONFIG_ALLOW_CROSS=1
+root=${root:-}
+export "PKG_CONFIG_LIBDIR_$key=$root/usr/lib/$multi/pkgconfig:$root/usr/share/pkgconfig" PKG_CONFIG_ALLOW_CROSS=1
+if [[ -n "$root" ]]; then
+  export "PKG_CONFIG_SYSROOT_DIR_$key=$root"
+  export "CARGO_TARGET_${key^^}_RUSTFLAGS=-L native=$root/usr/lib/$multi -L native=$root/lib/$multi -C link-arg=-Wl,-rpath-link,$root/usr/lib/$multi:$root/lib/$multi"
+fi
+PKG_CONFIG_LIBDIR="$root/usr/lib/$multi/pkgconfig:$root/usr/share/pkgconfig" pkg-config --modversion webkit2gtk-4.1 gtk+-3.0
 export CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_INCREMENTAL=0
 cargo build --manifest-path src-tauri/Cargo.toml --locked --release -j 2 --target "$target" --features tauri/custom-protocol --bin wavepilot
 bin=src-tauri/target/$target/release/wavepilot

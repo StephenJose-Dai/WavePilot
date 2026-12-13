@@ -1,0 +1,386 @@
+// ETSI TS 102 361: group/private voice, 3 x 20 ms frames per DMRD packet.
+use super::*;
+use blip25_vocoder::{
+    halfrate::frame::{decode_code_vectors, encode_code_vectors},
+    vocoder::{FrameStatus, Rate, Vocoder},
+};
+use std::{collections::VecDeque, sync::Mutex};
+#[derive(Default)]
+pub struct Input {
+    queue: VecDeque<Vec<i16>>,
+    pub slot: u8,
+    pub private: bool,
+    last: Option<Instant>,
+}
+impl Input {
+    pub fn push(&mut self, pcm: Vec<i16>, slot: u8, private: bool) -> Result<(), String> {
+        if pcm.is_empty() {
+            self.queue.clear();
+            self.last = None;
+            return Ok(());
+        }
+        if pcm.len() != 480 || !(1..=2).contains(&slot) {
+            return Err("语音帧格式无效".into());
+        }
+        if self.queue.len() >= 4 {
+            self.queue.pop_front();
+        }
+        self.queue.push_back(pcm);
+        self.slot = slot;
+        self.private = private;
+        self.last = Some(Instant::now());
+        Ok(())
+    }
+}
+fn bits(num: u64, n: usize) -> Vec<u8> {
+    (0..n).rev().map(|i| ((num >> i) & 1) as u8).collect()
+}
+fn bytes(b: &[u8]) -> Vec<u8> {
+    b.chunks_exact(8)
+        .map(|chunk| chunk.iter().fold(0, |x, y| (x << 1) | y))
+        .collect()
+}
+fn unpack(b: &[u8]) -> Vec<u8> {
+    b.iter().flat_map(|&x| bits(x as u64, 8)).collect()
+}
+fn codec() -> Vocoder {
+    Vocoder::new(Rate::HalfRate3600x2450)
+}
+fn encode(v: &mut Vocoder, pcm: &[i16]) -> Result<Vec<u8>, String> {
+    let info: [u16; 4] = v
+        .encode_info(pcm)
+        .map_err(|_| "语音编码失败")?
+        .try_into()
+        .map_err(|_| "参数长度错误")?;
+    let mut linear = Vec::new();
+    for (n, w) in encode_code_vectors(&info).into_iter().zip([24, 23, 11, 14]) {
+        linear.extend(bits(n as u64, w));
+    }
+    Ok((0..72).map(|i| linear[i / 4 + 18 * (i % 4)]).collect())
+}
+fn decode(v: &mut Vocoder, air: &[u8]) -> Option<Vec<i16>> {
+    let mut linear = [0u8; 72];
+    for i in 0..72 {
+        linear[i / 4 + 18 * (i % 4)] = air[i];
+    }
+    let mut i = 0;
+    let words = [24, 23, 11, 14].map(|w| {
+        let mut n = 0;
+        for _ in 0..w {
+            n = (n << 1) | linear[i] as u32;
+            i += 1;
+        }
+        n
+    });
+    let f = decode_code_vectors(words);
+    Some(
+        v.decode_info(&f.info, FrameStatus::new(f.error_total() as u32, false))
+            .ok()?
+            .to_vec(),
+    )
+}
+pub fn selftest() -> bool {
+    let mut v = codec();
+    let Ok(b) = encode(&mut v, &[0; 160]) else {
+        return false;
+    };
+    decode(&mut codec(), &b).is_some_and(|x| x.len() == 160)
+}
+fn gf(mut a: u8, mut b: u8) -> u8 {
+    let mut c = 0;
+    while b > 0 {
+        if b & 1 != 0 {
+            c ^= a;
+        }
+        b >>= 1;
+        a = (a << 1) ^ if a & 128 != 0 { 0x1d } else { 0 };
+    }
+    c
+}
+fn parity(data: &[u8], masks: &[u16]) -> Vec<u8> {
+    let word = data.iter().fold(0u16, |x, y| (x << 1) | *y as u16);
+    masks
+        .iter()
+        .map(|m| ((word & m).count_ones() % 2) as u8)
+        .collect()
+}
+const H15: [u16; 4] = [0b11110101100, 0b01111010110, 0b00111101011, 0b11101011001];
+fn linear(n: u8, rows: &[u32]) -> u64 {
+    rows.iter()
+        .enumerate()
+        .filter(|(i, _)| n & (1 << i) != 0)
+        .fold(0, |a, (_, b)| a ^ *b as u64)
+}
+fn control(lc: &[u8], cc: u8, end: bool) -> Vec<u8> {
+    let mut rs = [0; 3];
+    for &b in lc {
+        let f = b ^ rs[0];
+        rs = [rs[1] ^ gf(f, 14), rs[2] ^ gf(f, 56), gf(f, 64)];
+    }
+    let mut raw = vec![0; 3];
+    raw.extend(unpack(lc));
+    raw.extend(unpack(&rs.map(|x| x ^ if end { 0x99 } else { 0x96 })));
+    let mut matrix = vec![0];
+    for row in raw.chunks_exact(11) {
+        matrix.extend_from_slice(row);
+        matrix.extend(parity(row, &H15));
+    }
+    matrix.resize(196, 0);
+    for col in 1..=15 {
+        let column: Vec<_> = (0..9).map(|r| matrix[col + r * 15]).collect();
+        for (j, p) in parity(
+            &column,
+            &[0b110101100, 0b111010110, 0b111101011, 0b101011001],
+        )
+        .into_iter()
+        .enumerate()
+        {
+            matrix[col + 15 * (9 + j)] = p;
+        }
+    }
+    let mut coded = vec![0; 196];
+    for (i, b) in matrix.into_iter().enumerate() {
+        coded[(i * 181) % 196] = b;
+    }
+    let slot = bits(
+        linear(
+            cc * 16 + if end { 2 } else { 1 },
+            &[
+                0x18eb, 0x293e, 0x4a97, 0x8dc6, 0x10367, 0x206cd, 0x40d99, 0x803da,
+            ],
+        ),
+        20,
+    );
+    coded.splice(
+        98..98,
+        [&slot[..10], &bits(0xdff57d75df5d, 48), &slot[10..]].concat(),
+    );
+    bytes(&coded)
+}
+fn embedded(lc: &[u8]) -> Vec<u8> {
+    let mut raw = unpack(lc);
+    for (i, b) in bits(lc.iter().map(|&x| x as u64).sum::<u64>() % 31, 5)
+        .into_iter()
+        .enumerate()
+    {
+        raw.insert(32 + i * 11, b);
+    }
+    let mut table = vec![];
+    for row in raw.chunks_exact(11) {
+        table.extend_from_slice(row);
+        table.extend(parity(row, &H15));
+        table.push(table[table.len() - 15..].iter().fold(0, |x, y| x ^ y));
+    }
+    for i in 0..16 {
+        table.push((0..7).fold(0, |x, j| x ^ table[i + 16 * j]));
+    }
+    (0..128).map(|i| table[i % 8 * 16 + i / 8]).collect()
+}
+struct Stream {
+    header: [u8; 20],
+    lc: [u8; 9],
+    cc: u8,
+    seq: u8,
+    phase: usize,
+    encoder: Vocoder,
+}
+impl Stream {
+    fn new(c: &Config, slot: u8, private: bool) -> Self {
+        let mut header = [0; 20];
+        header[..4].copy_from_slice(b"DMRD");
+        header[5..8].copy_from_slice(&c.dmr_id.parse::<u32>().unwrap().to_be_bytes()[1..]);
+        header[8..11].copy_from_slice(&c.target.parse::<u32>().unwrap().to_be_bytes()[1..]);
+        header[11..15].copy_from_slice(&c.peer());
+        header[15] = ((slot - 1) << 7) | ((private as u8) << 6);
+        let id = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u32;
+        header[16..].copy_from_slice(&id.max(1).to_be_bytes());
+        let mut lc = [0; 9];
+        lc[0] = if private { 3 } else { 0 };
+        lc[3..6].copy_from_slice(&header[8..11]);
+        lc[6..].copy_from_slice(&header[5..8]);
+        Self {
+            header,
+            lc,
+            cc: c.cc,
+            seq: 0,
+            phase: 0,
+            encoder: codec(),
+        }
+    }
+    fn packet(&mut self, flags: u8, data: Vec<u8>) -> Vec<u8> {
+        let mut h = self.header;
+        h[4] = self.seq;
+        self.seq = self.seq.wrapping_add(1);
+        h[15] |= flags;
+        [&h[..], &data, &[0, 0]].concat()
+    }
+    fn boundary(&mut self, end: bool) -> Vec<u8> {
+        self.packet(
+            if end { 0x22 } else { 0x21 },
+            control(&self.lc, self.cc, end),
+        )
+    }
+    fn speech(&mut self, pcm: &[i16]) -> Result<Vec<u8>, String> {
+        let mut data = vec![];
+        for frame in pcm.chunks_exact(160) {
+            data.extend(encode(&mut self.encoder, frame)?);
+        }
+        let n = self.phase;
+        self.phase = (n + 1) % 6;
+        let middle = if n == 0 {
+            bits(0x755fd7df75f7, 48)
+        } else {
+            let qr = bits(
+                linear(
+                    self.cc * 8 + [0, 1, 3, 3, 2, 0][n],
+                    &[0x273, 0x4e5, 0x9c9, 0x11e2, 0x21b7, 0x411e, 0x804f],
+                ),
+                16,
+            );
+            let mut frag = embedded(&self.lc);
+            frag.resize(160, 0);
+            [&qr[..8], &frag[32 * (n - 1)..32 * n], &qr[8..]].concat()
+        };
+        data.splice(108..108, middle);
+        Ok(self.packet(if n == 0 { 16 } else { n as u8 }, bytes(&data)))
+    }
+}
+pub struct Audio {
+    tx: Option<Stream>,
+    next: Instant,
+    rx: Option<(u32, Vocoder)>,
+}
+impl Audio {
+    pub fn new() -> Self {
+        Self {
+            tx: None,
+            next: Instant::now(),
+            rx: None,
+        }
+    }
+    pub fn stop(&mut self, s: &UdpSocket) -> Result<(), String> {
+        if let Some(mut tx) = self.tx.take() {
+            send(s, &tx.boundary(true))?;
+        }
+        Ok(())
+    }
+    pub fn pump(
+        &mut self,
+        s: &UdpSocket,
+        c: &Config,
+        input: &Mutex<Input>,
+        emit: &mut impl FnMut(&str, Value),
+    ) -> Result<(), String> {
+        let mut guard = input.lock().map_err(|_| "音频队列异常")?;
+        if !guard
+            .last
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(650))
+        {
+            guard.queue.clear();
+            guard.last = None;
+            if self.tx.is_some() {
+                self.stop(s)?;
+                emit("tx-end", json!({}));
+            }
+            return Ok(());
+        }
+        if self.tx.is_none() {
+            let mut tx = Stream::new(c, guard.slot, guard.private);
+            let h = tx.boundary(false);
+            send(s, &h)?;
+            self.tx = Some(tx);
+            self.next = Instant::now() + Duration::from_millis(60);
+            emit("tx", voice("DMR", &h).unwrap().0);
+        } else if Instant::now() >= self.next {
+            if let Some(pcm) = guard.queue.pop_front() {
+                let pkt = self.tx.as_mut().unwrap().speech(&pcm)?;
+                send(s, &pkt)?;
+                self.next = (self.next + Duration::from_millis(60))
+                    .max(Instant::now() + Duration::from_millis(45));
+            }
+        }
+        Ok(())
+    }
+    pub fn listen(&mut self, b: &[u8]) -> Option<Vec<i16>> {
+        if b.len() < 53 || !b.starts_with(b"DMRD") || b[15] & 32 != 0 || self.tx.is_some() {
+            return None;
+        }
+        let stream = u32::from_be_bytes(b[16..20].try_into().ok()?);
+        if self.rx.as_ref().map(|r| r.0) != Some(stream) {
+            self.rx = Some((stream, codec()));
+        }
+        let v = &mut self.rx.as_mut()?.1;
+        let mut linear = unpack(&b[20..53]);
+        linear.drain(108..156);
+        let mut audio = vec![];
+        for frame in linear.chunks_exact(72) {
+            audio.extend(decode(v, frame)?);
+        }
+        Some(audio)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn voice_loopback() {
+        let (server, c) = super::super::tests::setup("DMR");
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(server.local_addr().unwrap()).unwrap();
+        let mic = Mutex::new(Input::default());
+        let mut tx = Audio::new();
+        let mut rx = Audio::new();
+        let mut emit = |_: &str, _: Value| {};
+        let mut b = [0; 64];
+        let mut peak = 0;
+        for n in 0..6 {
+            mic.lock()
+                .unwrap()
+                .push(
+                    (0..480)
+                        .map(|i| (((i + 480 * n) as f32 * 0.345575).sin() * 8000.) as i16)
+                        .collect(),
+                    2,
+                    false,
+                )
+                .unwrap();
+            if n == 0 {
+                tx.pump(&socket, &c, &mic, &mut emit).unwrap();
+                assert_eq!(server.recv(&mut b).unwrap(), 55);
+                assert_eq!(b[15], 0xa1);
+            }
+            tx.next = Instant::now();
+            tx.pump(&socket, &c, &mic, &mut emit).unwrap();
+            assert_eq!(server.recv(&mut b).unwrap(), 55);
+            let pcm = rx.listen(&b[..55]).unwrap();
+            assert_eq!(pcm.len(), 480);
+            peak = peak.max(pcm.iter().map(|s| s.unsigned_abs()).max().unwrap());
+        }
+        assert!(peak > 0);
+        mic.lock().unwrap().push(vec![], 2, false).unwrap();
+        tx.pump(&socket, &c, &mic, &mut emit).unwrap();
+        assert_eq!(server.recv(&mut b).unwrap(), 55);
+        assert_eq!(b[15], 0xa2);
+    }
+    #[test]
+    fn framing() {
+        let lc = [0, 0, 0, 0, 0xb3, 0xb1, 0, 0, 123];
+        let hex = |v: Vec<u8>| v.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(control(&lc, 3, false)),
+            "00f71086322c3248a790d9e10c7dff57d75df5d50798020048509c6122837d8051"
+        );
+        assert_eq!(
+            hex(control(&lc, 3, true)),
+            "00981052329c3230a7e0d9410cbdff57d75df5d2528c01384f3090212a83648062"
+        );
+        assert_eq!(
+            hex(bytes(&embedded(&lc))),
+            "18091112030a121112031d1b0a051d1d"
+        );
+        assert!(selftest());
+    }
+}

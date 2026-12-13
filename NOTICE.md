@@ -15,4 +15,8 @@
 
 ## 本机数据组件
 
-加密存储使用 rusqlite、libsqlite3-sys 和 SQLCipher。Windows 和 Android 包使用随依赖构建的 OpenSSL，Apple 平台使用 CommonCrypto。密钥派生与保管还使用 ring、zeroize、keyring 和平台安全接口。详见[存储组件声明](ui/storage-licenses.txt)，安装后可在「关于软件」查看。
+加密存储使用 rusqlite、libsqlite3-sys 和 SQLCipher。Windows 和 Android 包使用随依赖构建的 OpenSSL，Apple 平台使用 CommonCrypto。密钥派生与保管还使用 ring、zeroize、keyring 和平台安全接口。详见[存储组件声明](ui/storage-licenses.txt)。
+
+## DMR 语音
+
+实验性语音使用 [blip25-vocoder 1.3.0](https://crates.io/crates/blip25-vocoder/1.3.0)，MIT，© 2026 Chance Lindsey。上游专利声明注明仅供研究和教育，编译、运行和分发可能涉及专利许可。请先评估适用的许可要求。完整许可、归属及专利声明见 [随包声明](ui/storage-licenses.txt)。

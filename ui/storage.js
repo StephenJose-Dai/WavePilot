@@ -179,15 +179,6 @@ async function changeCredential(service,remove=false,explicit=false){
   finally{save.disabled=del.disabled=false;}
 }
 function bindStorageActions(){
-  $('storageLicense').onclick=async()=>{
-    try{
-      const r=await fetch('storage-licenses.txt');
-      if(!r.ok)throw Error();
-      const body=await r.text();
-      showModal('<h2>存储组件许可</h2><pre class="storage-license-copy" id="storageLicenseText"></pre><div class="modal-actions"><button class="secondary-button" id="closeComponent">关闭</button></div>');
-      $('storageLicenseText').textContent=body;
-    }catch{toast('请查看源码中的 ui/storage-licenses.txt','warn');}
-  };
   paintStorageActions();
   for(const service of ['radioid','brandmeister']){
     $(service+'Save').onclick=()=>changeCredential(service,false,true);

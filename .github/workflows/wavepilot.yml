@@ -90,6 +90,7 @@ jobs:
         run: |
           node --test tests/map-config.test.mjs
           python tests/release_test.py
+          cargo test --locked --manifest-path tests/radio/Cargo.toml
           cargo test --locked --manifest-path tests/feed/Cargo.toml
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
 
@@ -254,8 +255,18 @@ jobs:
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build four ABI packages and universal APK
         run: |
-          npm run tauri -- android build --ci --apk --split-per-abi
-          npm run tauri -- android build --ci --apk
+          retry_android_build() {
+            local log="$RUNNER_TEMP/gradle-attempt.log"
+            for delay in 0 30 90 180; do
+              sleep "$delay"
+              if npm run tauri -- android build --ci --apk "$@" 2>&1 | tee "$log"; then return 0; fi
+              grep -Eqi '429|Too Many Requests|timed out|Connection reset|status code 50[0234]' "$log" || return 1
+            done
+            return 1
+          }
+          set -o pipefail
+          retry_android_build --split-per-abi
+          retry_android_build
       - name: Remove temporary map configuration
         if: always()
         shell: bash
@@ -349,7 +360,7 @@ jobs:
   linux:
     needs: prepare
     if: inputs.linux
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.cpu == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -375,6 +386,8 @@ jobs:
         run: mkdir -p out && docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh ${{ matrix.cpu }}
       - name: Build type 2 AppImage and verify SquashFS
         if: inputs.appimage
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y squashfs-tools desktop-file-utils

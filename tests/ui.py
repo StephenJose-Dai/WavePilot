@@ -513,8 +513,7 @@ def storage_upgrade_and_clear(b):
     wait_ui(p,'storage.ready')
     check(p.evaluate('!storage.credentials.radioid&&storage.credentials.brandmeister'),
           'deleting one credential persists without deleting the other')
-    p.click('#allowGps')
-    wait_ui(p,'launchAttempted')
+    wait_ui(p,"launchAttempted&&state.callsign==='T3STE'&&!$('gpsGate').classList.contains('visible')")
     p.evaluate("navigate('servers')")
     p.fill('#newHostName','QA-Local')
     p.fill('#newHostAddress','qa.invalid')
@@ -546,10 +545,7 @@ def storage_and_about(b):
     check(p.evaluate("['fontReset','fontScale','fontValue'].every(id=>$(id).getBoundingClientRect().right<=360)"),'font controls fit narrow screen after restart at 150%')
     p.click('#fontReset')
     check(p.evaluate("state.fontScale===100&&getComputedStyle(document.documentElement).fontSize==='16px'"),'restore font size')
-    p.click('#storageLicense')
-    wait_ui(p,"!!$('storageLicenseText')&&$('storageLicenseText').textContent.includes('ZETETIC')")
-    check(p.locator('#storageLicenseText').is_visible(),'bundled SQLCipher notice available offline')
-    p.click('#closeComponent')
+    check(p.locator('#storageLicense').count()==0 and '天气数据来自' not in p.locator('#page-about').inner_text(),'clean about page')
     p.set_viewport_size({'width':360,'height':700})
     for lang in ('en','zh-TW','zh-CN'):
         p.evaluate("lang=>{state.language=lang;applyLanguage()}",lang)
@@ -621,6 +617,28 @@ def tray_panel(b):
     p.evaluate("events['tray-command']({payload:'permissions'})")
     wait_ui(p,"currentPage==='permissions'&&$('accessResults').childElementCount>=8")
     check(p.evaluate("$('accessResults').textContent.includes('麦克风')"),'permissions via tray')
+    p.evaluate("dmrReady=true;paintDmr();hearDmr('rx',{sourceId:4613253,destinationId:$('tgidInput').value,callsign:'T3STB'})")
+    check(p.evaluate("$('pttButton').disabled&&$('tgRecentCount').textContent==='1'&&$('tgLiveCount').textContent==='1'"),'DMR deduplication and half duplex')
+    p.evaluate("closeQsoSegment('end');paintDmr();hearDmr('end',{sourceId:4613253,destinationId:$('tgidInput').value})")
+    check(p.evaluate("!$('pttButton').disabled&&$('tgLiveCount').textContent==='0'"),'DMR ready after RX ends')
+    p.click('#accessLan')
+    check(p.evaluate("$('accessHelp').textContent.includes('防火墙')"),'manual LAN help')
+    p.check('#accessIp')
+    wait_ui(p,"storage.getItem('wavepilot-ip-fallback-consent')==='1'")
+    p.evaluate("""()=>{
+      navigate('radio');
+      navigator.mediaDevices.getUserMedia=async()=>{
+        const ctx=window.fakeMic=new AudioContext(),osc=ctx.createOscillator(),out=ctx.createMediaStreamDestination();
+        osc.connect(out);osc.start();await ctx.resume();return out.stream;
+      };
+    }""")
+    p.click('#pttButton')
+    wait_ui(p,"ops.some(([n,a])=>n==='dmr_pcm'&&a.pcm.length===480&&a.pcm.some(Boolean))")
+    p.evaluate("handleLink({event:'tx',token:linkToken,data:{sourceId:1234567,destinationId:46001}})")
+    check(p.evaluate("transmitting&&activeQsoSegment.direction==='TX'"),'Web Audio capture and acknowledged TX')
+    p.click('#pttButton')
+    wait_ui(p,"!capture&&!transmitting&&ops.some(([n,a])=>n==='dmr_pcm'&&!a.pcm.length)")
+    p.evaluate("fakeMic.close()")
     panel=p.context.new_page()
     panel.route('http://tauri.localhost/**',app_asset)
     panel.add_init_script("window.__TAURI__={core:{invoke:async(n,p)=>window.last=p.action}}")

@@ -1,3 +1,4 @@
+mod plugins;
 mod storage;
 use serde::Serialize;
 use std::{collections::BTreeMap, net::ToSocketAddrs, time::Duration};
@@ -485,7 +486,7 @@ pub fn run() {
             sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
-            link::start_link, link::stop_link, link::store_secret
+            plugins::plugin_backup,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret
         ])
         .run(tauri::generate_context!()).expect("启动失败");
 }

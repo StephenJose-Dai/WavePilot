@@ -767,12 +767,23 @@ function syncCredentialVisibility(){
   $all('[data-credential]').forEach(row=>row.classList.toggle('hidden',row.dataset.credential!==required));
   $('credentialHint').textContent=`当前服务器 · ${selectedHost()?.name||'未选择'} · ${{bm:'BrandMeister 热点密码',tgif:'TGIF',adn:'ADN / DMR+',dmr:'DMR 专用密码',asl:'ASL Web Transceiver',iax:'IAX2 节点注册',none:'无需额外密码'}[required]}`;
   $('keyringRow').hidden=!nativeApp||!['DMR','IAX'].includes($('modeSelect').value)||required==='none';
-  const scope=JSON.stringify([selectedHost()?.address,selectedHost()?.port,required,$('iaxUser').value,$('accountDmrId').value,$('accountEssid').value]);
+  const scope=JSON.stringify([selectedHost()?.address,selectedHost()?.port,required,$('accountCallsign').value,$('iaxUser').value,$('accountDmrId').value,$('accountEssid').value]);
   if(credentialScope&&credentialScope!==scope){
     $all('.credential-row input').forEach(el=>el.value='');
     $('rememberSecret').checked=false;$('keyringStatus').textContent='';
   }
+  const changed=credentialScope!==scope;
   credentialScope=scope;
+  if(changed&&!$('keyringRow').hidden){
+    let config;try{config=nodeConfig();}catch{credentialScope='';return;}
+    const field=$(required+'Password');
+    if(field)field.placeholder='请输入节点密码';
+    invoke('has_secret',{config}).then(saved=>{
+      if(credentialScope!==scope||saved!==true||!field||field.value)return;
+      field.placeholder='已加密保存，留空沿用';$('rememberSecret').checked=true;
+      $('keyringStatus').textContent='已识别当前身份、ESSID 和节点的已存密码';
+    }).catch(()=>{});
+  }
 }
 function deleteManualNode(mode,node){
   if(connected||connecting)return toast('请先断开当前连接','warn');
@@ -806,21 +817,6 @@ function deleteManualNode(mode,node){
 function addManualServer(){if(connected||connecting){toast('请先断开当前连接','warn');return;}const mode=$('serverProtocolTabs').querySelector('.selected')?.dataset.mode||$('modeSelect').value;const name=$('newHostName').value.trim(),address=$('newHostAddress').value.trim(),port=Number($('newHostPort').value),user=$('newHostUser').value.trim();if(!name||!address||/\s|\/|@/.test(address)||!Number.isInteger(port)||port<1||port>65535){toast('请填写有效的名称、主机地址和 1–65535 端口','warn');return;}manualHosts[mode]=[...(manualHosts[mode]||[]).filter(h=>h.name!==name),{name,address,port,network:'自定义节点',user}];state.selectedHosts[mode]=name;$('modeSelect').value=mode;state.mode=mode;syncModeUI();persist();$('newHostName').value='';$('newHostAddress').value='';$('newHostPort').value='';$('newHostUser').value='';renderServers();fillRadioHosts();addServerLog(`手动添加 ${mode} 节点：${name} ${address}:${port}`);toast(`已添加 ${name}`);}
 function syncGainLabels(){const mg=Number($('micGain').value),vol=Number($('outputVolume').value);$('micValue').textContent=`${mg}%`;$('volumeValue').textContent=`${vol}%`;$('audioMicValue').textContent=`${mg}%`;$('audioVolumeValue').textContent=`${vol}%`;if(micGainNode)micGainNode.gain.value=mg/50;}
 function syncRecordingUI(){const on=$('recordToggle').checked;$('recordingEnabled').checked=on;$('recordUplink').disabled=!on;$('recordDownlink').disabled=!on;$('recordFormat').disabled=!on;$('recordPath').disabled=!on;$('recordState').textContent=on?'已启用（分轨）':'已关闭';$('recordingTracks').style.opacity=on?'1':'.48';}
-const VOCODER_MIRRORS={
-  pizzanbeer:{name:'Pizzanbeer',urls:['http://pizzanbeer.net/droidstar/plugins/','http://pizzanbeer.net/plugins/'],secure:false},
-  gw8szl:{name:'GW8SZL / DudeStar',urls:['http://dudestar.gw8szl.co.uk/Droidstar/Vocoder%20Plugins/','http://dudestar.gw8szl.co.uk/Droidstar/'],secure:false},
-  dvbr:{name:'DVBR',urls:['https://cloud.dvbr.net/droidstar/vocoders/'],secure:true},
-  va2dg:{name:'VA2DG',urls:['https://va2dg.ca/dl/droidstar/'],secure:true},
-  somfueal:{name:'Somfueal',urls:['http://somfueal.es/DroidStar/'],secure:false},
-  ke0zvd:{name:'KE0ZVD',urls:['https://ke0zvd.com/droidStar/'],secure:true}
-};
-const VOCODER_FALLBACK_ORDER=['gw8szl','dvbr','va2dg','somfueal','ke0zvd'];
-function pluginSourceOrder(){
-  const selected=$('pluginSource')?.value||'pizzanbeer';
-  if(selected==='custom')return ['custom'];
-  if(selected==='pizzanbeer')return ['pizzanbeer',...VOCODER_FALLBACK_ORDER];
-  return [selected];
-}
 function syncPluginSource(){
   const source=$('pluginSource')?.value||'pizzanbeer';
   $('pluginUrlWrap')?.classList.toggle('hidden',source!=='custom');
@@ -909,10 +905,15 @@ async function refreshAccess(){
     ['录音能力',!window.MediaRecorder?'不支持':mic==='已拒绝'?'麦克风已拒绝':mic==='待授权'?'待授权':'系统支持'],
     ['应用数据存储',storage.ready?'配置库已打开':'不可用'],
     ['网络连接',navigator.onLine?'在线':'离线'],
-    ['局域网访问','系统未提供状态'],
+    ['局域网访问',/Windows/i.test(navigator.userAgent)?'由系统防火墙管理':'由系统管理'],
     ['扬声器',document.querySelector('[data-permission=speaker] em')?.textContent==='可用'?'检测到设备':'系统管理'],
     ['IP 区域估算',storage.getItem('wavepilot-ip-fallback-consent')==='1'?'已同意':'未启用']
   ];
+  $('accessIpRow').hidden=!shell.desktop;
+  $('accessIp').checked=$('ipFallbackConsent').checked;
+  $('accessStartup').hidden=!shell.desktop;
+  $('accessStartup').textContent=shell.autostart?'关闭开机自启':'开启开机自启';
+  if(!shell.desktop)list[list.length-1]=['IP 区域估算','仅桌面端'];
   if(shell.desktop)list.push(['开机自启',typeof shell.autostart==='boolean'?(shell.autostart?'已开启':'未开启'):'系统未提供状态']);
   $('accessResults').replaceChildren(...list.map(([name,value])=>{
     const row=document.createElement('div'),pill=document.createElement('span');
@@ -922,6 +923,33 @@ async function refreshAccess(){
   }));
 }
 $('accessRefresh').onclick=refreshAccess;
+$('accessIp').onchange=async e=>{
+  const enabled=e.target.checked;
+  try{
+    await storage.setItem('wavepilot-ip-fallback-consent',enabled?'1':'0');
+    $('ipFallbackConsent').checked=enabled;
+    if($('ipFallbackToggle'))$('ipFallbackToggle').checked=enabled;
+    if(!enabled&&state.gpsMode==='ip'){clearGpsRuntime();state.gpsMode='';state.gpsLat=null;state.gpsLon=null;mapOwnPosition=null;$('gpsGate').classList.add('visible');}
+  }finally{refreshAccess();}
+};
+$('accessStartup').onclick=async()=>{
+  const box=$('autoStart');
+  if(box.disabled){$('accessHelp').textContent='请在系统启动应用中管理 WavePilot。';return;}
+  box.checked=!box.checked;await box.onchange();refreshAccess();
+};
+$('accessLan').onclick=()=>{
+  $('accessHelp').textContent='公网节点通常无需局域网入站权限。Windows 在“Windows 安全中心 → 防火墙和网络保护 → 允许应用通过防火墙”检查 WavePilot 的专用网络权限。macOS、iPhone 和 iPad 在“设置 → 隐私与安全性 → 本地网络”中管理。Android 在应用信息 → 权限中查看系统提供的选项。没有单独开关时请检查网络隔离和防火墙。';
+};
+$('accessMic').onclick=async()=>{
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop());$('accessHelp').textContent='麦克风测试通过，测试采集已停止。';}
+  catch{$('accessHelp').textContent='请在系统隐私设置中允许 WavePilot 使用麦克风。Windows 还需允许桌面应用访问麦克风。';}
+  refreshAccess();
+};
+$('accessGeo').onclick=()=>{
+  const help=$('accessHelp');
+  if(!navigator.geolocation){help.textContent='当前系统未提供定位接口';return;}
+  navigator.geolocation.getCurrentPosition(()=>{help.textContent='定位权限测试通过';refreshAccess();},()=>{help.textContent='请在系统隐私设置中开启定位服务并允许 WavePilot 使用。';refreshAccess();},{timeout:10000});
+};
 window.addEventListener('focus',()=>{if(currentPage==='permissions')refreshAccess();});
 function setPermissionRow(name,status,detail=''){const row=document.querySelector(`[data-permission="${name}"]`);if(!row)return;const em=row.querySelector('em');if(em){em.textContent=status;em.title=detail;em.className=status==='已授权'||status==='可用'?'permission-ok':status==='不可用'||status==='已拒绝'?'permission-bad':'permission-pending';}}
 function renderPermissionDefaults(){if($('ipFallbackConsent'))$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';setPermissionRow('location','待检查');setPermissionRow('microphone','待检查');setPermissionRow('recording','待检查','录音由麦克风授权、录音能力与文件写入能力共同决定，并非独立系统权限');setPermissionRow('network',navigator.onLine?'可用':'不可用');setPermissionRow('wifi','系统检查','仅在 Wi-Fi 扫描/局域网能力需要时检查；有线网络不要求打开 Wi-Fi');setPermissionRow('storage','待检查','检查应用私有目录写入能力；访问用户选定目录时再由系统文件选择器授权');setPermissionRow('speaker','待检测','扬声器输出通常没有独立运行时权限，检查系统音频输出设备');}
@@ -1363,16 +1391,18 @@ function updateConnectionUI(){
   for(const id of ['modeSelect','radioHost','slotSelect','ccSelect','moduleSelect','accountEssid','accountTgid','tgidInput','privateCall','credentialNetworkSelect','nxdnTarget','p25Target','iaxNode','iaxUser'])$(id).disabled=connected||connecting;
   $('identityLookupQuery').disabled=connecting||connected;
   $('lookupRadioIdentity').disabled=connecting||connected||radioIdentityLookupBusy;
-  $('pttButton').disabled=true;
   $('txReady').textContent=connected?'监听中':'待机';
   $('latencyText').textContent='PING —';$('signalStrength').textContent='— dBm';$('vocoderStatus').textContent='未启动';
   $('voiceStateText').textContent=connected?'协议监听 · 无音频解码':'等待连接';
   $('sessionStateLabel').textContent=connecting?'登录中':connected?'已连接 · 监听数据':'待机';
+  paintDmr();
 }
 
 function formatDuration(sec){const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60;return [h,m,s].map(n=>String(n).padStart(2,'0')).join(':');}function parseDuration(str){const a=str.split(':').map(Number);return a[0]*3600+a[1]*60+a[2];}
 
 function stopTransmit(reason='toggle'){
+  endCapture();
+  const mine=seenDmr.get(String(state.dmrid));if(mine)mine.state='ended';
   if(!transmitting)return;
   closeQsoSegment(reason==='disconnect'?'disconnect':'tx-end');
   transmitting=false;
@@ -1392,7 +1422,7 @@ function renderTgActivityUnavailable(){
   $('tgLiveCount').textContent='—';
   $('tgLastHeard').textContent='尚无数据';
   $('tgActivityState').textContent='等待网络数据';
-  $('tgActivitySource').textContent='当前通信核心尚未提供该网络的 Last-Heard 实时数据流；不会估算或编造在线人数。';
+  $('tgActivitySource').textContent='连接后统计当前节点的通话组活动。';
 }
 function applyTgActivitySnapshot(records,source='网络 Last-Heard'){
   if(!Array.isArray(records)){renderTgActivityUnavailable();return;}
@@ -1407,9 +1437,9 @@ function applyTgActivitySnapshot(records,source='网络 Last-Heard'){
     const ts=typeof raw==='number'?(raw<1e12?raw*1000:raw):Date.parse(raw||'');
     return Number.isFinite(ts)&&nowMs-ts<=5*60*1000&&nowMs-ts>=0;
   });
-  const active=matched.filter(row=>/in.?progress|active|ongoing|进行中|通话中/i.test(String(row.state??row.status??'')));
-  const activeCalls=new Set(active.map(row=>String(row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
-  const calls=new Set(recent.map(row=>String(row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
+  const active=recent.filter(row=>/in.?progress|active|ongoing|进行中|通话中/i.test(String(row.state??row.status??'')));
+  const activeCalls=new Set(active.map(row=>String(row.sourceId??row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
+  const calls=new Set(recent.map(row=>String(row.sourceId??row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
   const last=recent.slice().sort((a,b)=>{
     const getTs=r=>{const x=r.timestampMs??r.timestamp??r.time??r.receivedAt;return typeof x==='number'?(x<1e12?x*1000:x):Date.parse(x||'')||0;};
     return getTs(b)-getTs(a);
@@ -1419,7 +1449,7 @@ function applyTgActivitySnapshot(records,source='网络 Last-Heard'){
   $('tgLiveCount').textContent=String(activeCalls.size||active.length);
   $('tgLastHeard').textContent=last?`${last.callsign??last.sourceCall??last.srcCall??'未知呼号'} · ${last.time??last.timestamp??'刚刚'}`:'近 5 分钟无记录';
   $('tgActivityState').textContent='实时数据已接收';
-  $('tgActivitySource').textContent=`数据来源：${source}；活跃台站按近 5 分钟内去重呼号统计，不等同于网络注册在线人数。更新时间：${dateTime()}`;
+  $('tgActivitySource').textContent=`数据来源：${source}；近 5 分钟按台站 ID 去重。更新时间：${dateTime()}`;
   lastHeardSnapshot=records;
 }
 function renderTgActivity(){
@@ -1427,7 +1457,7 @@ function renderTgActivity(){
   if($('modeSelect')?.value!=='DMR'){$('tgActivityCard').hidden=true;return;}
   $('tgActivityCard').hidden=false;
 
-  if(lastHeardSnapshot.length){applyTgActivitySnapshot(lastHeardSnapshot);return;}
+  if(connected){refreshHeard();return;}
   renderTgActivityUnavailable();
 }
 
@@ -1561,7 +1591,7 @@ function applyRadioIdentity(data){
   $('identityUpdatedDisplay').textContent=dateTime();
   $('radioIdSourceState').textContent='已精确匹配';
   $('stationProfileStatus').textContent='RadioID 登记资料已同步';
-  state.callsign=callsign;state.dmrid=dmrId;state.mycall=callsign;state.identityName=data.name||'';state.identityUpdatedAt=dateTime();state.identitySource='RadioID.net';
+  state.registeredQth=qth;state.callsign=callsign;state.dmrid=dmrId;state.mycall=callsign;state.identityName=data.name||'';state.identityUpdatedAt=dateTime();state.identitySource='RadioID.net';
   syncCredentialVisibility();persist();updateOperatorCards();
 }
 async function lookupRadioIdentity(auto=false){
@@ -1639,61 +1669,23 @@ async function saveAccounts(){
 }
 function syncAccountInputs(){for(const id of ['accountCallsign','accountDmrId','accountEssid','accountTgid','mycall','urcall','rptr1','rptr2','userText','profileLat','profileLon','profileLocation','profileDescription','profileUrl','softwareId','packageId','dmrOptions'])$(id).addEventListener('input',()=>{updateOperatorCards();if(id==='accountCallsign'||id==='accountDmrId'||id==='accountEssid')updateOperatorCards();});}
 let pluginUpdateBusy=false;
-function detectRuntimeTarget(){
-  const ua=navigator.userAgent||'',plat=navigator.platform||'';
-  let os=/Android/i.test(ua)?'Android':/iPhone|iPad|iPod/i.test(ua)?'iOS':/Mac/i.test(plat)?'macOS':/Win/i.test(plat)?'Windows':/Linux/i.test(plat)?'Linux':'Unknown';
-  let arch=/arm64|aarch64/i.test(ua)?'ARM64':/armv7|armeabi/i.test(ua)?'ARMv7':/x86_64|Win64|x64|amd64/i.test(ua+' '+plat)?'x64':/i686|i386|x86/i.test(ua+' '+plat)?'x86':'系统自动识别';
-  return `${os} ${arch}`;
-}
-function pluginAssetName(target){
-  const t=target.toLowerCase();
-  if(t.includes('android')&&t.includes('armv7'))return 'vocoder_plugin.android.arm';
-  if(t.includes('android')&&t.includes('arm64'))return 'vocoder_plugin.android.arm64';
-  if(t.includes('ios')&&t.includes('arm64'))return 'vocoder_plugin.ios.arm64';
-  if(t.includes('ios'))return 'vocoder_plugin.ios.arm';
-  if(t.includes('windows')&&t.includes('x64'))return 'vocoder_plugin.winnt.x86_64';
-  if(t.includes('windows')&&t.includes('x86'))return 'vocoder_plugin.winnt.i386';
-  if(t.includes('macos')&&t.includes('x64'))return 'vocoder_plugin.darwin.x86_64';
-  if(t.includes('linux')&&t.includes('arm64'))return 'vocoder_plugin.linux.arm64';
-  if(t.includes('linux')&&t.includes('arm'))return 'vocoder_plugin.linux.arm';
-  if(t.includes('linux')&&t.includes('x64'))return 'vocoder_plugin.linux.x86_64';
-  if(t.includes('linux')&&t.includes('x86'))return 'vocoder_plugin.linux.i386';
-  return null;
-}
-function mirrorUrlFor(key,asset){
-  const m=VOCODER_MIRRORS[key];if(!m)return null;
-  if(key==='ke0zvd'){
-    if(asset==='vocoder_plugin.android.arm'||asset==='vocoder_plugin.android.arm64')return m.urls[0]+asset;
-    return null;
-  }
-  return m.urls.map(base=>base.replace(/\/?$/,'/')+asset);
-}
-function runPluginUpdate(reason='manual'){
+async function runPluginUpdate(reason='manual'){
   if(pluginUpdateBusy)return;
-  const custom=$('pluginSource')?.value==='custom',customUrl=$('pluginUrl')?.value.trim()||'';
-  if(custom){
-    try{const u=new URL(customUrl);if(!['https:','http:'].includes(u.protocol))throw Error();}
-    catch{toast('请输入有效的插件目录或文件 URL','warn');return;}
-  }
   pluginUpdateBusy=true;
-  const btn=$('downloadPlugin'),check=$('checkPlugins');
-  if(btn)btn.disabled=true;if(check)check.disabled=true;
-  const target=detectRuntimeTarget(),asset=pluginAssetName(target);
-  if($('pluginArch'))$('pluginArch').value=target;
-  $('pluginProgressWrap')?.classList.remove('hidden');
-  const order=pluginSourceOrder();
-  addPluginLog(`${reason==='startup'?'启动自动检查':reason==='repair'?'手动修复':'手动检查'}：设备 ${target}；匹配文件 ${asset||'未找到已知 ABI 文件名'}`,'INFO');
-  addPluginLog(`来源顺序：${order.map(k=>k==='custom'?'用户自定义':VOCODER_MIRRORS[k]?.name||k).join(' → ')}`,'INFO');
-  if(!asset){
-    addPluginLog('该系统 / 架构暂无已确认的兼容插件文件；不会下载其他架构的二进制。','WARN');
-    toast('当前架构暂无已确认的声码器插件','warn');
-    pluginUpdateBusy=false;if(btn)btn.disabled=false;if(check)check.disabled=false;return;
-  }
-  $('pluginProgressWrap')?.classList.add('hidden');
-  pluginUpdateBusy=false;
-  if(btn)btn.disabled=false;if(check)check.disabled=false;
-  addPluginLog('原生多源下载器尚未接入，保留当前已安装组件。','WARN');
-  if(reason!=='startup')toast('多源下载器尚未接入','warn');
+  const btn=$('downloadPlugin'),check=$('checkPlugins');btn.disabled=check.disabled=true;
+  try{
+    if(reason!=='repair'){
+      if(await invoke('codec_check')!==true)throw Error('内置语音自检未通过，请检查安装版本');
+      $('codecHealth').textContent='自检通过';addPluginLog('内置 DMR 编解码自检通过','INFO');
+    }else{
+      const result=await invoke('plugin_backup',{source:$('pluginSource').value,custom:$('pluginUrl').value.trim()});
+      addPluginLog('已下载至 '+result.path+' · SHA-256 '+result.sha256,'INFO');
+      toast('备份已保存，当前仍使用内置声码器');
+    }
+  }catch(e){
+    if(reason!=='repair')$('codecHealth').textContent='自检失败';
+    addPluginLog(errorText(e),'WARN');if(reason!=='startup')toast(errorText(e),'warn');
+  }finally{pluginUpdateBusy=false;btn.disabled=check.disabled=false;}
 }
 function pluginDownload(){runPluginUpdate('repair');}
 function autoCheckPluginsOnStartup(){runPluginUpdate('startup');}

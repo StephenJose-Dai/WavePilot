@@ -1259,3 +1259,5 @@ html.large-text .settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(
 #exitBox .exit-actions{display:grid;grid-template-columns:.72fr 1.2fr 1.2fr;align-items:stretch;gap:.6rem;margin-top:1.35rem}
 #exitBox .exit-actions button{display:flex;align-items:center;justify-content:center;text-align:center;font-size:.875rem;font-weight:600;letter-spacing:0;line-height:1.4;height:auto;min-height:2.75rem;padding:.6rem .25rem;white-space:normal}
 @media(max-width:480px){#exitBox .exit-actions{grid-template-columns:1fr}}
+
+.access-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:15px 0}.access-tools [hidden]{display:none!important}

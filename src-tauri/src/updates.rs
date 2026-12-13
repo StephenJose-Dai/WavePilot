@@ -28,37 +28,21 @@ pub fn app_update_info(app: AppHandle) -> Value {
     json!({"repository":metadata()["repository"],"signed":signed(&app)})
 }
 
-#[tauri::command]
-pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Result<Value, String> {
-    let info = metadata();
-    let repo = info["repository"].as_str().unwrap_or("");
-    if !feed::validate_repo(repo) {
-        return Err("此构建尚未绑定 GitHub 仓库，请使用 Actions 构建的版本。".into());
-    }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .user_agent(format!("WavePilot/{}", app.package_info().version))
-        .build()
-        .map_err(|e| e.to_string())?;
+async fn get_json(client: &reqwest::Client, url: String) -> Result<Value, String> {
     let mut response = client
-        .get(format!(
-            "https://github.com/{repo}/releases/latest/download/latest.json"
-        ))
+        .get(url)
         .header("Cache-Control", "no-cache")
         .send()
         .await
-        .map_err(|_| "无法连接 GitHub，请检查网络后重试")?;
-    let fallback = response.status().as_u16() == 404;
-    if fallback {
-        response = client
-            .get(format!(
-                "https://api.github.com/repos/{repo}/releases/latest"
-            ))
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .map_err(|_| "无法连接 GitHub API")?;
-    }
+        .map_err(|e| {
+            if e.is_timeout() {
+                "请求超时"
+            } else if e.is_connect() {
+                "连接失败，请检查 DNS、代理和 TLS 证书"
+            } else {
+                "请求失败，请检查重定向和网络"
+            }
+        })?;
     match response.status().as_u16() {
         200 => (),
         404 => return Err("未找到公开的正式版，请确认仓库可公开访问并已发布 Release".into()),
@@ -73,6 +57,39 @@ pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Resu
         bytes.extend_from_slice(&chunk);
     }
     let raw: Value = serde_json::from_slice(&bytes).map_err(|_| "无法解析更新清单")?;
+    Ok(raw)
+}
+#[tauri::command]
+pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Result<Value, String> {
+    let info = metadata();
+    let repo = info["repository"].as_str().unwrap_or("");
+    if !feed::validate_repo(repo) {
+        return Err("此构建尚未绑定 GitHub 仓库，请使用 Actions 构建的版本。".into());
+    }
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(12))
+        .user_agent(format!("WavePilot/{}", app.package_info().version))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let (raw, fallback) = match get_json(
+        &client,
+        format!("https://github.com/{repo}/releases/latest/download/latest.json"),
+    )
+    .await
+    {
+        Ok(raw) => (raw, false),
+        Err(first) => {
+            let raw = get_json(
+                &client,
+                format!("https://api.github.com/repos/{repo}/releases/latest"),
+            )
+            .await
+            .map_err(|second| format!("GitHub 更新清单：{first} · Releases API：{second}"))?;
+            (raw, true)
+        }
+    };
     if fallback != raw.get("tag_name").is_some() {
         return Err("更新源格式错误".into());
     }

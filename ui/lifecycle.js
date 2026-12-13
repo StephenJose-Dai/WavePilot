@@ -193,9 +193,10 @@ async function saveNetworkSecret(forget=false){
   if($('keyringRow').hidden||(!forget&&!$('rememberSecret').checked))return true;
   try{
     const config=nodeConfig(),field=$(config.auth+'Password');
-    if(!forget&&!field?.value)throw Error('请先填写此节点的专用密码');
+    if(!forget&&!field?.value){if(await invoke('has_secret',{config})===true)return true;throw Error('请先填写此节点的专用密码');}
     await invoke('store_secret',{config,password:forget?null:field.value});
-    field.value='';$('rememberSecret').checked=false;
+    field.value='';$('rememberSecret').checked=!forget;
+    field.placeholder=forget?'请输入节点密码':'已加密保存，留空沿用';
     $('keyringStatus').textContent=forget?'已删除当前节点的密码':'已将当前节点的密码保存到本机加密配置库';
     return true;
   }catch(e){
@@ -263,6 +264,7 @@ function handleLink({token,event,data={}}){
   if(event==='offline'){failLink(data.message||'服务器已断开',token);return;}
   if(event==='online'&&connecting){
     clearTimeout(loginTimer);connecting=false;connected=true;sessionStart=Date.now();retries=0;
+    seenDmr.clear();lastHeardSnapshot=[];dmrReady=data.dmrAudio===true;
     updateConnectionUI();showRadioFields(null);
     $('remoteCallsignDisplay').textContent='等待远端发言';$('remoteSpeakerState').textContent='监听中';
     $('lastUpdate').textContent='最后更新：'+now();
@@ -272,8 +274,16 @@ function handleLink({token,event,data={}}){
     return;
   }
   if(!connected)return;
+  if(event==='pcm'){playDmr(data);return;}
+  if(event==='tx'){
+    if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
+    return;
+  }
+  if(event==='tx-end'){if(transmitting)stopTransmit();return;}
+  if(['rx','frame','end'].includes(event))hearDmr(event,data);
+  if(capture&&['rx','frame','end'].includes(event))return;
   if(event==='rx'){
-    beginRxTalkspurt(data);
+    beginRxTalkspurt(data);paintDmr();
     if(data.sourceId&&$('modeSelect').value==='DMR')resolveCaller(data.sourceId,token);
   }
   if(event==='frame'){
@@ -287,7 +297,7 @@ function handleLink({token,event,data={}}){
       handleLink.lastPaint=Date.now();refreshQsoViews();
     }
   }
-  if(event==='end')endRxTalkspurt(data);
+  if(event==='end'){endRxTalkspurt(data);paintDmr();}
 }
 const callerCache=new Map();
 async function resolveCaller(id,token){
@@ -299,13 +309,15 @@ async function resolveCaller(id,token){
   }
   const station=await callerCache.get(key);
   if(token===linkToken&&station&&String(station.dmrId)===key){
+    if(seenDmr.has(key))seenDmr.get(key).callsign=station.callsign;
     updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
   }
 }
 async function disconnectLink(reason='已断开连接'){
   clearTimeout(loginTimer);clearTimeout(retryTimer);
   if(!connected&&!connecting&&!linkToken)return;
-  linkToken='';automatic=false;stopping=true;stopTransmit('disconnect');
+  stopTransmit('disconnect');closeDmr();seenDmr.clear();lastHeardSnapshot=[];
+  linkToken='';automatic=false;stopping=true;
   connected=false;connecting=false;sessionStart=null;
   finishQsoSession(reason);showRadioFields(null);
   $('remoteCallsignDisplay').textContent='等待对方呼号';$('remoteSpeakerState').textContent='已结束';
@@ -319,7 +331,7 @@ async function disconnectLink(reason='已断开连接'){
 }
 async function startAccessCheck(){
   const allowed=await initGpsGate();
-  if(!nativeApp||!allowed||!$('autoConnect').checked||(!state.callsign&&!state.identityLookupQuery))return;
+  if(!nativeApp||!allowed||(!$('autoConnect').checked&&storage.getItem('wp-access-completed')!=='1')||(!state.callsign&&!state.identityLookupQuery))return;
   const ready=()=>{
     if(!$('allowGps').disabled&&$('gpsGate').classList.contains('visible')&&!quitting)requestGps();
   };
@@ -334,7 +346,17 @@ function init(){
   $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
   window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
   drawWave();initStationMap();
-  bootReady=Promise.all([bindShell(),bindNetworkEvents(),loadHistoryData(),autoSyncRadioIdentity()]);
+  const cached=!!(state.callsign&&state.dmrid);
+  if(cached){
+    $('identityNameDisplay').textContent=state.identityName||state.callsign;
+    $('identityQthDisplay').textContent=$('profileLocation').value=state.registeredQth||'待联网核对';
+    $('identityUpdatedDisplay').textContent=state.identityUpdatedAt||'本机记录';
+    $('radioIdSourceState').textContent='已从配置库恢复';
+    $('identityLookupQuery').value=state.callsign;
+    updateOperatorCards();
+  }
+  bootReady=Promise.all([bindShell(),bindNetworkEvents(),loadHistoryData(),cached?null:autoSyncRadioIdentity()]);
+  if(cached)bootReady.then(()=>refreshSavedIdentity());
   wavePilotUpdates.init();startAccessCheck();autoCheckPluginsOnStartup();
 }
 async function bootStorage(){
@@ -360,3 +382,19 @@ async function bootStorage(){
   init();
 }
 bootStorage();
+
+async function refreshSavedIdentity(){
+  const id=state.dmrid,call=state.callsign;
+  try{
+    const data=await invoke('lookup_radioid_user',{query:String(id),useSaved:storage.credentials.radioid});
+    if(!data||state.callsign!==call||state.dmrid!==id||data.callsign!==call||String(data.dmrId)!==String(id))return;
+    state.identityName=data.name||state.identityName;state.registeredQth=data.qth||state.registeredQth;
+    state.identityUpdatedAt=dateTime();
+    $('identityNameDisplay').textContent=state.identityName||call;
+    $('identityQthDisplay').textContent=$('profileLocation').value=state.registeredQth||'未提供';
+    $('identityUpdatedDisplay').textContent=state.identityUpdatedAt;
+    $('radioIdSourceState').textContent='已联网核对';
+    await persist();
+  }catch{$('radioIdSourceState').textContent='使用本机缓存';}
+  if(state.callsign===call)await lookupBrandMeisterProfile(true);
+}

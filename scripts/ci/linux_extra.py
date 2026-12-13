@@ -1,6 +1,7 @@
 """Repackage the verified Debian payload, keeping exactly the same WavePilot executable."""
 from pathlib import Path
 import hashlib
+import os
 import json
 import shutil
 import subprocess as sp
@@ -30,17 +31,28 @@ def fetch_runtime(cpu, folder):
     def fetch(url,path):
         sp.run(['curl','--retry','4','--max-time','120','-fsSL','--proto','=https',
                 '--proto-redir','=https',url,'-o',path],check=True)
-    meta=folder/'release.json'
-    fetch('https://api.github.com/repos/AppImage/type2-runtime/releases/tags/continuous',meta)
     name='runtime-'+CPUS[cpu][0]
-    asset=next(a for a in json.loads(meta.read_text())['assets'] if a['name']==name)
     url='https://github.com/AppImage/type2-runtime/releases/download/continuous/'+name
-    if asset['browser_download_url']!=url:
-        raise ValueError('Unexpected runtime URL')
     rt=folder/name
     fetch(url,rt)
-    if 'sha256:'+hashlib.sha256(rt.read_bytes()).hexdigest()!=asset['digest']:
-        raise ValueError('Runtime SHA-256 mismatch')
+    digest='sha256:'+hashlib.sha256(rt.read_bytes()).hexdigest()
+    # No API call needed for the known runtime release.
+    pinned={
+        "runtime-aarch64": "sha256:9a72a744d221576c9347ec074243acc5c3c7568896b12714e0e82e9f0bf47900",
+        "runtime-armhf": "sha256:acc940e0b091453490861ca7341135c7cbe6182d4aa7336c67fa5f51b0e77fcc",
+        "runtime-i686": "sha256:a41afa671f6fcac781bc25f87e55104315ff0f2472d2cb610a1915db0d786b36",
+        "runtime-x86_64": "sha256:617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
+}
+    if digest!=pinned[name]:
+        token=os.getenv('GH_TOKEN')
+        from urllib.request import Request, urlopen
+        request=Request('https://api.github.com/repos/AppImage/type2-runtime/releases/tags/continuous',
+                        headers={'Authorization':'Bearer '+token} if token else {})
+        with urlopen(request,timeout=45) as response:
+            raw=response.read(2**20)
+        asset=next(a for a in json.loads(raw)['assets'] if a['name']==name)
+        if asset['browser_download_url']!=url or digest!=asset['digest']:
+            raise ValueError('Runtime SHA-256 mismatch')
     check_elf(rt,cpu,True)
     return rt
 

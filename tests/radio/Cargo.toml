@@ -8,6 +8,7 @@ publish = false
 path = "../../src-tauri/src/protocol.rs"
 
 [dependencies]
+blip25-vocoder = "=1.3.0"
 sha2 = "0.10"
 md-5 = "0.10"
 serde = { version = "1", features = ["derive"] }

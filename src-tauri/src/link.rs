@@ -6,6 +6,8 @@ use std::sync::{
 use tauri::{AppHandle, Emitter, State};
 
 struct Worker {
+    token: String,
+    input: Arc<Mutex<protocol::dmr_audio::Input>>,
     cancel: Arc<AtomicBool>,
     done: std::sync::mpsc::Receiver<()>,
 }
@@ -121,6 +123,9 @@ pub fn start_link(
         }
     }
     let cancel = Arc::new(AtomicBool::new(false));
+    let input = Arc::new(Mutex::new(protocol::dmr_audio::Input::default()));
+    let mic = input.clone();
+    let request_id = token.clone();
     let stop = cancel.clone();
     let (tx, done) = std::sync::mpsc::channel();
     std::thread::Builder::new()
@@ -135,15 +140,20 @@ pub fn start_link(
                     );
                 }
             };
-            let result =
-                secret(&config, password).and_then(|pw| protocol::run(&config, &pw, &stop, emit));
+            let result = secret(&config, password)
+                .and_then(|pw| protocol::run_audio(&config, &pw, &stop, Some(&mic), emit));
             if let Err(message) = result {
                 emit("offline", serde_json::json!({"message":message}));
             }
             let _ = tx.send(());
         })
         .map_err(|e| e.to_string())?;
-    *guard = Some(Worker { cancel, done });
+    *guard = Some(Worker {
+        cancel,
+        done,
+        input,
+        token: request_id,
+    });
     Ok(())
 }
 
@@ -160,4 +170,40 @@ pub async fn stop_link(state: State<'_, Session>) -> Result<(), String> {
         .await;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn dmr_pcm(
+    state: State<'_, Session>,
+    token: String,
+    pcm: Vec<i16>,
+    slot: u8,
+    private: bool,
+) -> Result<(), String> {
+    let input = state
+        .0
+        .lock()
+        .map_err(|_| "无会话")?
+        .as_ref()
+        .filter(|w| w.token == token)
+        .ok_or("连接已改变")?
+        .input
+        .clone();
+    let mut writer = input.lock().map_err(|_| "音频队列不可用")?;
+    writer.push(pcm, slot, private)
+}
+#[tauri::command]
+pub async fn has_secret(config: Config) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = scope(&config)?;
+        super::storage::with_db(|db| Ok(db.secret(&key)?.is_some())).map_err(str::to_owned)
+    })
+    .await
+    .map_err(|_| "读取凭据失败".to_owned())?
+}
+#[tauri::command]
+pub async fn codec_check() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(protocol::dmr_audio::selftest)
+        .await
+        .map_err(|_| "声码器自检异常".to_owned())
 }
