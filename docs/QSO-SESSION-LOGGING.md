@@ -34,7 +34,7 @@ UI 暴露 `window.WavePilotRadioEvents`，同时监听下列 Tauri 事件。通�
   "callsign": "BD7XYZ",
   "source_id": "4607001",
   "destination_id": "46001",
-  "gateway_id": "461591002",
+  "gateway_id": "123456702",
   "info": "Slot2 Group 33",
   "dmr_id": "4607001",
   "registered_qth": "广东省 · 深圳市",
@@ -89,7 +89,7 @@ UI 暴露 `window.WavePilotRadioEvents`，同时监听下列 Tauri 事件。通�
 应用层事件也支持截图中的字段拼写。以下输入会显示 BD4VZZ Jiajun，并保留四项值。
 
 ```json
-{"callsign":"BD4VZZ","displayName":"Jiajun","SrcID":"4613253","DestID":"46001","GWID":"461591002","Info":"Slot2 Group 33"}
+{"callsign":"BD4VZZ","displayName":"Jiajun","SrcID":"4613253","DestID":"46001","GWID":"123456702","Info":"Slot2 Group 33"}
 ```
 
 外部事件已携带 Info 时直接使用。原生 DMRD 将字节 4 的帧序号显示为两位十六进制，字节 5–7、8–10、11–14 分别解析为源、目标和网关，字节偏移从 0 开始。帧号变化不拆分发言，结束时保留最后的语音帧信息。字段缺失显示“—”。同一身份的呼号允许回填，DestID、GWID、Info 则按发言单独保存。

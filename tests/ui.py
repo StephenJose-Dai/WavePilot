@@ -50,7 +50,7 @@ def receive_first(p):
     p.evaluate("""()=>{
       events['radio-link']({payload:{event:'online',token:linkToken}});
       events['radio-link']({payload:{event:'rx',token:linkToken,data:{
-        callsign:'T3STB',sourceId:'4613253',destinationId:46001,gatewayId:461591002,
+        callsign:'T3STB',sourceId:'4613253',destinationId:46001,gatewayId:123456702,
         info:'Slot2 Group 33',streamId:'stream-1'
       }}});
     }""")
@@ -93,7 +93,7 @@ def fields_and_history(b):
     p.click('#winPin')
     wait_ui(p,'shell.pinned && !pinBusy')
     fields=lambda:p.locator('#liveFields b').all_text_contents()
-    check(fields()==['4613253','46001','461591002','Slot2 Group 33'],'screenshot fields')
+    check(fields()==['4613253','46001','123456702','Slot2 Group 33'],'screenshot fields')
     p.click('#winMin')
     p.click('#winMax');check(p.locator('#winMax').get_attribute('aria-pressed')=='true','maximize / restore')
     p.click('#winMax')
@@ -182,9 +182,10 @@ def map_and_ip(b):
     p.evaluate("""()=>{
       state.theme='light';applyTheme();window.originalMap=$('stationMap');
       navigate('location');
-      WavePilotRadioEvents.onRxStart({srcId:'12345',callsign:'TEST',lat:25.18,lon:118.19,liveQth:'Example'});
+      WavePilotRadioEvents.onRxStart({srcId:'12345',callsign:'TEST',lat:25.18,lon:118.19,liveQth:'Example',registeredQth:'Other City'});
     }""")
     wait_ui(p,"document.querySelector('#locationMapSlot .station-map-marker')")
+    check(p.evaluate("$('remoteAddressDisplay').textContent==='Example' && mapRemotePosition.region==='Example'"),'GPS overrides registered address')
     check(p.evaluate("""()=>{
       const m=$('stationMap');
       return document.querySelectorAll('#stationMap').length===1&&document.querySelectorAll('.station-map-marker').length===2&&
@@ -258,6 +259,7 @@ stub="""({ready,login,auto,desktop=true})=>{
       if(window.pinIgnored)return !p.enabled;
       return p.enabled;
     }
+    if(name==='amap_region')return ['福建省','泉州市','测试区'];
     if(name==='get_network_info')return {serverIps:[]};
     if(name==='lookup_radioid_user')return {callsign:'T3STE',dmrId:'1234567'};
     if(name==='lookup_brandmeister_profile')return {accountFound:false};
@@ -286,7 +288,7 @@ def amap_credentials(b):
     };if(window.geoLate){const Geo=AMap.Geocoder;delete AMap.Geocoder;AMap.plugin=(name,done)=>setTimeout(()=>{AMap.Geocoder=Geo;done()},50)}
     window.wavePilotAmapReady();"""
     frame=(root/'src-tauri/src/amap.html').read_text()
-    for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail','geo-key']:
+    for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail','geo-key','geo-rest']:
         p=new(b)
         secret='test-code' if mode=='paired' else ''
         key='' if mode=='empty' else 'test-key'
@@ -303,12 +305,12 @@ def amap_credentials(b):
             if mode=='error' and len(requests)==1:
                 route.abort()
             else:
-                route.fulfill(content_type='application/javascript',body='window.geoLate='+dumps(mode=='paired')+';window.geoFail='+dumps(mode in ('geo-fail','geo-key'))+';window.geoKey='+dumps(mode=='geo-key')+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
+                route.fulfill(content_type='application/javascript',body='window.geoLate='+dumps(mode=='paired')+';window.geoFail='+dumps(mode in ('geo-fail','geo-key','geo-rest'))+';window.geoKey='+dumps(mode in ('geo-key','geo-rest'))+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
         p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
         p.route('https://webapi.amap.com/maps?*',intercept)
         p.goto(app_url)
         p.evaluate("config=>{window.WAVEPILOT_MAP_CONFIG=Object.freeze(config)}",
-                   {'amapKey':key,'amapSecurityCode':secret})
+                   {'amapKey':key,'amapSecurityCode':secret,'amapServiceKey':'service-test' if mode=='geo-rest' else ''})
         if mode=='timeout':
             p.evaluate("""()=>{
               const original=window.setTimeout;
@@ -348,6 +350,8 @@ def amap_credentials(b):
             check(child.evaluate("geoCount===1"),'no retry for rejected geocoder key')
         else:
             wait_ui(p,"mapOwnPosition.region.includes('泉州市')")
+        if mode=='geo-rest':
+            check(p.evaluate("ops.filter(([n])=>n==='amap_region').length===1 && !$('localWeatherPlace').textContent.includes('Key')"),'native geocoder fallback after failed JS credential')
         check(not unexpected and child.evaluate("!!window.geocoded") and
               p.evaluate("!document.querySelector('[data-map-layer],#stationMapTiles,.map-service-card')"),
               'AMap alone handles geocoding and map rendering: '+mode)
@@ -559,6 +563,29 @@ def storage_and_about(b):
     }"""),'database IPC for preferences, QSOs and segments excludes typed credentials and exact position')
     p.close()
 
+def tray_panel(b):
+    ctx=b.new_context(viewport={"width":1440,"height":960})
+    p=ctx.new_page()
+    p.route("**/*",lambda r:r.abort())
+    p.route("http://tauri.localhost/**",app_asset)
+    p.add_init_script("("+stub+")({ready:true,login:false,auto:true})")
+    p.goto(app_url)
+    receive_first(p)
+    p.evaluate("events['tray-command']({payload:'status'})")
+    wait_ui(p,"currentPage==='status'&&$('accessResults').childElementCount>=8")
+    check(p.evaluate("$('accessResults').textContent.includes('麦克风')"),'permissions via tray')
+    panel=p.context.new_page()
+    panel.route('http://tauri.localhost/**',app_asset)
+    panel.add_init_script("window.__TAURI__={core:{invoke:async(n,p)=>window.last=p.action}}")
+    panel.set_viewport_size({'width':330,'height':356})
+    panel.goto('http://tauri.localhost/tray.html')
+    wait_ui(panel,"document.getElementById('state').textContent==='已连接'")
+    check(panel.evaluate("document.body.scrollHeight<=356&&document.querySelector('footer').getBoundingClientRect().bottom<=356&&document.getElementById('node').textContent==='BM_MOCK'"),'tray status and capsule actions fit')
+    panel.click('[data-go=logs]')
+    check(panel.evaluate("window.last==='tray-logs'"),'tray navigation IPC')
+    panel.close()
+    ctx.close()
+
 def pinning(b):
     p=new(b,360,680)
     p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
@@ -726,7 +753,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

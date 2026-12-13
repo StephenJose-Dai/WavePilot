@@ -1238,3 +1238,14 @@ svg.connect-icon{display:block;flex:none;width:17px;height:17px;fill:none;stroke
 html.large-text .page :is(.btn,.primary-button,.secondary-button,select,input[type=text],input[type=password]){min-height:2rem}
 html.large-text :is(.field,.settings-grid>*,.card,.credential-info){min-width:0;overflow-wrap:anywhere}
 html.large-text .settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+
+.access-card{padding:18px;margin-bottom:16px}
+#accessResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:9px;margin:12px 0}
+#accessResults div,.guide-panel{background:var(--bg2);border:1px solid var(--line);border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:12px;font-size:.82rem}
+#accessResults span,.guide-panel strong{padding:5px 10px;border-radius:99px;color:var(--mint);background:#32c7a121;font-size:.77rem}
+#accessResults .warn{color:var(--orange);background:#ee9a3814}
+.radio-guide{font-size:.82rem;line-height:1.7;margin:12px 0;overflow-wrap:anywhere}
+.radio-guide summary,.radio-guide a{cursor:pointer;color:var(--mint)}
+.radio-guide ol{padding-left:1.4em}
+.radio-guide li{margin:12px 0}
+.guide-panel{margin:6px 0;border-left:3px solid var(--mint)}

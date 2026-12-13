@@ -1,0 +1,21 @@
+'use strict';
+const panelChannel=new BroadcastChannel('wp-tray-v1');
+const go=name=>document.querySelector('[data-go="'+name+'"]');
+const act=target=>window.__TAURI__.core.invoke('shell_action',{action:'tray-'+target});
+document.addEventListener('click',e=>{if(e.target.dataset.go)act(e.target.dataset.go);});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')act('dismiss');});
+panelChannel.onmessage=({data})=>{
+  if(data?.type!=='status')return;
+  document.getElementById('mode').textContent=data.mode+' · 电台状态';
+  document.getElementById('node').textContent=data.node||'未选择服务器';
+  const badge=document.getElementById('state');
+  badge.textContent=data.connecting?'连接中':data.connected?'已连接':'未连接';
+  badge.classList.toggle('up',data.connected);
+  go('link').disabled=data.connecting||!data.ready;
+  go('link').textContent=data.connected?'断开连接':'连接服务器';
+  go('pin').textContent=data.pinned?'取消置顶':'窗口置顶';
+  go('pin').classList.toggle('on',data.pinned);
+};
+const sync=()=>panelChannel.postMessage({type:'query'});
+window.addEventListener('focus',sync);
+sync();

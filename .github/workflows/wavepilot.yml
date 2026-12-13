@@ -139,6 +139,7 @@ jobs:
         env:
           AMAP_KEY: ${{ secrets.AMAP_KEY }}
           AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Windows NSIS
         if: runner.os == 'Windows'
@@ -240,6 +241,7 @@ jobs:
         env:
           AMAP_KEY: ${{ secrets.AMAP_KEY }}
           AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build four ABI packages and universal APK
         run: |
@@ -305,6 +307,7 @@ jobs:
         env:
           AMAP_KEY: ${{ secrets.AMAP_KEY }}
           AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Export Ad Hoc IPA
         if: env.IOS_SIGNED == 'true'

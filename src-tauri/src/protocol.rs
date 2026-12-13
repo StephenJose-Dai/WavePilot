@@ -138,20 +138,22 @@ impl Config {
     }
     fn profile(&self) -> Vec<u8> {
         let mut p = [&b"RPTC"[..], &self.peer()].concat();
+        // Virtual simplex profile metadata only. No RF device is configured.
+        // The voice frame color code is independent of this terminal declaration.
         for (s, len) in [
             (&self.callsign[..], 8),
-            ("000000000", 9),
-            ("000000000", 9),
-            ("00", 2),
-            (&format!("{:02}", self.cc), 2),
+            ("438800000", 9),
+            ("438800000", 9),
+            ("01", 2),
+            ("01", 2),
             ("0.000000", 8),
             ("0.0000000", 9),
             ("000", 3),
             ("", 20),
             ("WavePilot", 19),
             ("4", 1), // Homebrew simplex software terminal, independent of the selected TS.
-            ("", 124),
-            ("WavePilot", 40),
+            ("https://github.com/StephenJose-Dai/WavePilot", 124),
+            ("20261213", 40),
             ("WavePilot_Tauri", 40),
         ] {
             p.extend(field(s, len));
@@ -629,7 +631,7 @@ mod tests {
         data[4] = 0x33;
         data[5..8].copy_from_slice(&4613253u32.to_be_bytes()[1..]);
         data[8..11].copy_from_slice(&46001u32.to_be_bytes()[1..]);
-        data[11..15].copy_from_slice(&461591002u32.to_be_bytes());
+        data[11..15].copy_from_slice(&123456702u32.to_be_bytes());
         data[15] = flags;
         data[16..20].copy_from_slice(&77u32.to_be_bytes());
         data
@@ -762,6 +764,8 @@ mod tests {
             assert_eq!(n, 302);
             assert_eq!(&b[..4], b"RPTC");
             assert_eq!(&b[8..16], b"T3STE   ");
+            assert_eq!(&b[16..38], b"4388000004388000000101");
+            assert_eq!(&b[222..230], b"20261213");
             assert_eq!(b[97], b'4');
             assert!(b[262..].starts_with(b"WavePilot_Tauri"));
             s.send(&ok).unwrap();
@@ -794,7 +798,7 @@ mod tests {
         let meta = &events[1].1;
         assert_eq!(meta["sourceId"], 4613253);
         assert_eq!(meta["destinationId"], 46001);
-        assert_eq!(meta["gatewayId"], 461591002);
+        assert_eq!(meta["gatewayId"], 123456702);
         assert_eq!(meta["info"], "Slot2 Group 33");
         assert_eq!(events[4].1["info"], "Slot2 Group 35");
     }

@@ -12,6 +12,7 @@ WavePilot 的桌面、手机和平板客户端均通过 WebView 直连高德 JS 
 |---|---|---|
 | 原来可单独使用的 Web 端 Key | `AMAP_KEY` | `amapKey` |
 | 需配套安全密钥的 Web 端 Key | `AMAP_KEY` 和 `AMAP_SECURITY_CODE` | `amapKey` 和 `amapSecurityCode` |
+| 可选的高德 Web 服务 Key | `AMAP_WEB_SERVICE_KEY` | `amapServiceKey` |
 | 只构建客户端，标准地图会提示缺少 Key | 两项都不设 | 两项留空 |
 
 ## GitHub Actions
@@ -29,3 +30,7 @@ WavePilot 的桌面、手机和平板客户端均通过 WebView 直连高德 JS 
 `ui/map-config.local.js` 已由 Git 忽略，工作流的源码归档也会排除它。请勿手工将此文件上传到仓库。Actions Secrets 可以避免凭据值进入公开源码，但直连时安装包与请求中的凭据仍可被提取。请使用独立 Key，按高德控制台支持的选项限制来源和用量。更换 Secret 需要重新打包。
 
 高德服务的授权范围、额度和费用以所用账号的实际配置为准。
+
+## 高德地址解析
+
+底图正常但地名解析报错时，先核对 JS API Key 对应的安全密钥和来源限制。可另行申请高德 **Web 服务** 类型的 Key，写入 Actions Secret `AMAP_WEB_SERVICE_KEY`，再重新打包。与 `AMAP_KEY` 使用不同的值。本机系统定位的 JS 逆地理编码遇到授权、插件或网络错误时，客户端可直连高德 [Web 服务逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo/) 查询省市区。不会发送登记地址，也不会用登记地替代实时坐标。客户端密钥可被提取，请单独设置配额。

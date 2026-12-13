@@ -1,8 +1,8 @@
 mod storage;
 use serde::Serialize;
-use std::{collections::BTreeMap, net::ToSocketAddrs, path::Path, time::Duration};
+use std::{collections::BTreeMap, net::ToSocketAddrs, time::Duration};
 use sysinfo::{Disks, System};
-use tauri::Manager;
+
 const OFFICIAL: &str = "https://www.dudetronics.com/ar-dns";
 #[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
 struct Host { name: String, address: String, port: u16 }
@@ -398,19 +398,36 @@ fn os_display_name() -> String {
         .unwrap_or_else(|| std::env::consts::OS.to_string())
 }
 
-fn select_primary_disk<'a>(disks: &'a Disks, anchor: Option<&Path>) -> Option<&'a sysinfo::Disk> {
-    if let Some(path) = anchor {
-        if let Some(disk) = disks.list().iter()
-            .filter(|disk| path.starts_with(disk.mount_point()))
-            .max_by_key(|disk| disk.mount_point().to_string_lossy().len()) {
-            return Some(disk);
-        }
-    }
-    disks.list().iter().max_by_key(|disk| disk.total_space())
-}
+mod volumes;
 
 #[tauri::command]
-fn get_device_resources(app: tauri::AppHandle) -> DeviceResources {
+async fn amap_region(key:String,lon:f64,lat:f64)->Result<Vec<String>,String>{
+    if !(-180.0..=180.0).contains(&lon)||!(-90.0..=90.0).contains(&lat)
+        ||key.is_empty()||key.len()>256||!key.bytes().all(|v|v.is_ascii_alphanumeric()||v==b'_'||v==b'-'){
+        return Err("auth".into());
+    }
+    let client=reqwest::Client::builder().timeout(Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"service")?;
+    let location=format!("{lon:.6},{lat:.6}");
+    let body:serde_json::Value=client.get("https://restapi.amap.com/v3/geocode/regeo")
+        .query(&[("key",key.as_str()),("location",location.as_str()),("extensions","base")])
+        .send().await.map_err(|e|if e.is_timeout(){"timeout"}else{"service"})?
+        .json().await.map_err(|_|"service")?;
+    if body["status"]!="1" {
+        return Err(match body["infocode"].as_str().unwrap_or_default(){
+            "10001"|"10013"=>"restKey","10009"=>"restType",
+            "10005"|"10006"=>"origin","10003"|"10004"|"10010"|"10014"|"10044"=>"quota",
+            "10007"=>"code",_=>"service"
+        }.into());
+    }
+    let a=&body["regeocode"]["addressComponent"];
+    let parts:Vec<String>=["province","city","district"].iter().filter_map(|k|a[*k].as_str())
+        .filter(|v|!v.is_empty()).map(str::to_owned).collect();
+    if parts.is_empty(){return Err("empty".into());}
+    Ok(parts)
+}
+#[tauri::command]
+fn get_device_resources() -> DeviceResources {
     let mut system = System::new();
     system.refresh_memory();
 
@@ -418,24 +435,15 @@ fn get_device_resources(app: tauri::AppHandle) -> DeviceResources {
     let available_memory = system.available_memory();
 
     let disks = Disks::new_with_refreshed_list();
-    let executable = std::env::current_exe().ok();
-    let app_data = app.path().app_data_dir().ok();
-    let anchor = app_data.as_deref().or(executable.as_deref());
-    let disk = select_primary_disk(&disks, anchor);
-
-    let (storage_total, storage_used, storage_available) = match disk {
-        Some(disk) => {
-            let total = disk.total_space();
-            let available = disk.available_space().min(total);
-            (format_gib(total), format_gib(total.saturating_sub(available)), format!("可用 {}", format_gib(available)))
-        }
-        None => ("系统未开放".into(), "系统未开放".into(), "系统未开放".into()),
-    };
+    let (total, available, count) = volumes::summarize(&disks);
+    let (storage_total, storage_used, storage_available) = if total > 0 {
+        (format_gib(total), format_gib(total.saturating_sub(available)), format_gib(available))
+    } else { ("系统未开放".into(), "系统未开放".into(), "系统未开放".into()) };
 
     let model = native_device_model().unwrap_or_else(|| "系统未开放型号信息".into());
     let ram_total = if total_memory > 0 { format_gib(total_memory) } else { "系统未开放".into() };
     let ram_available = if total_memory > 0 { format_gib(available_memory.min(total_memory)) } else { "系统未开放".into() };
-    let status = if total_memory > 0 && disk.is_some() { "已读取".into() } else { "部分信息不可用".into() };
+    let status = if total_memory > 0 && total > 0 { "已读取".into() } else { "部分信息不可用".into() };
 
     DeviceResources {
         model,
@@ -449,7 +457,7 @@ fn get_device_resources(app: tauri::AppHandle) -> DeviceResources {
         storage_used,
         storage_available,
         status,
-        note: "数据由本机原生系统接口读取，不上传到开发者服务器。存储容量显示应用所在的主要卷；受系统沙盒或权限限制时会如实显示系统未开放。".into(),
+        note: format!("已汇总 {count} 个系统可见的本地存储卷或共享空间池。未挂载分区、网络盘和系统未开放的容量不计入。"),
     }
 }
 
@@ -499,7 +507,7 @@ pub fn run() {
             storage::vault_open, storage::vault_finish_import, storage::vault_setting,
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
             updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
-            sync_hosts, public_ip::get_public_ip, get_network_info, get_device_resources,
+            sync_hosts, amap_region, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             link::start_link, link::stop_link, link::store_secret

@@ -4,9 +4,8 @@ use tauri::Manager;
 
 #[cfg(desktop)]
 use tauri::{
-    menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, WindowEvent,
+    Emitter, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
 #[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt;
@@ -23,34 +22,63 @@ fn restore(app: &AppHandle) {
 
 #[cfg(desktop)]
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "show", "打开频航 WavePilot", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "退出软件", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let panel = WebviewWindowBuilder::new(app, "tray-panel", WebviewUrl::App("tray.html".into()))
+        .title("WavePilot")
+        .inner_size(330., 356.)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .focused(false)
+        .build()?;
+    let popup = panel.clone();
+    panel.on_window_event(move |event| match event {
+        WindowEvent::Focused(false) => {
+            let _ = popup.hide();
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = popup.hide();
+        }
+        _ => {}
+    });
     let mut builder = TrayIconBuilder::with_id("wavepilot")
         .tooltip("频航 WavePilot")
-        .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "show" => restore(app),
-            "quit" => {
-                let _ = app.emit_to("main", "shell-quit", ());
-                // A failed webview must not leave a process stuck in the tray.
-                let handle = app.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    handle.exit(0);
-                });
-            }
-            _ => {}
-        })
-        .on_tray_icon_event(|icon, event| {
+        .show_menu_on_right_click(false)
+        .on_tray_icon_event(move |icon, event| {
             if let TrayIconEvent::Click {
-                button: MouseButton::Left,
+                button,
                 button_state: MouseButtonState::Up,
+                position,
                 ..
             } = event
             {
-                restore(icon.app_handle());
+                let app = icon.app_handle();
+                if button == MouseButton::Left {
+                    let _ = panel.hide();
+                    restore(app);
+                    return;
+                }
+                if button != MouseButton::Right {
+                    return;
+                }
+                if let Ok(Some(m)) = app.monitor_from_point(position.x, position.y) {
+                    let r = m.work_area();
+                    let scale = m.scale_factor();
+                    let xy = |p: f64, start: i32, len: u32, dim: f64| {
+                        let end = start + len as i32 - (dim * scale).ceil() as i32 - 6;
+                        (p as i32 + 4).clamp(start + 4, end.max(start + 4))
+                    };
+                    let _ = panel.set_position(tauri::PhysicalPosition::new(
+                        xy(position.x, r.position.x, r.size.width, 330.),
+                        xy(position.y, r.position.y, r.size.height, 356.),
+                    ));
+                }
+                let _ = panel.show();
+                let _ = panel.set_focus();
+                let _ = app.emit_to("main", "tray-refresh", ());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -170,6 +198,26 @@ pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
     #[cfg(desktop)]
     {
         let w = app.get_webview_window("main").ok_or("主窗口不存在")?;
+        if let Some(target) = action.strip_prefix("tray-") {
+            if let Some(panel) = app.get_webview_window("tray-panel") {
+                let _ = panel.hide();
+            }
+            match target {
+                "dismiss" => {}
+                "quit" => {
+                    let _ = w.emit("shell-quit", ());
+                }
+                "home" => restore(&app),
+                "radio" | "servers" | "logs" | "qso" | "status" | "pin" | "link" => {
+                    if !matches!(target, "pin" | "link") {
+                        restore(&app);
+                    }
+                    w.emit("tray-command", target).map_err(|e| e.to_string())?;
+                }
+                _ => return Err("未知托盘操作".into()),
+            }
+            return Ok(true);
+        }
         match action.as_str() {
             "minimize" => w.minimize(),
             "toggle" if w.is_maximized().unwrap_or(false) => w.unmaximize(),

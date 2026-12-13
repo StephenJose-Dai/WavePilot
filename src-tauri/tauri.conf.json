@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "频航 WavePilot",
+  "productName": "WavePilot",
   "version": "26.1213.3",
   "identifier": "club.daishenghui.wavepilot",
   "build": {
@@ -28,6 +28,7 @@
     }
   },
   "bundle": {
+    "publisher": "戴戴的Linux",
     "active": true,
     "targets": "all",
     "icon": [

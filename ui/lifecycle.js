@@ -8,6 +8,30 @@ let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken=
 let automatic=false,retries=0,stopping=false;
 const errorText=e=>String(e?.message||e);
 
+let trayChannel;
+function syncTray(){
+  if(!trayChannel)return;
+  trayChannel.postMessage({type:'status',mode:$('modeSelect').value,node:selectedHost()?.name,
+    connected,connecting,pinned:shell.pinned,ready:!$('gpsGate').classList.contains('visible')});
+}
+async function initTray(){
+  if(!shell.desktop||!shell.tray)return;
+  if(window.BroadcastChannel){
+    trayChannel=new BroadcastChannel('wp-tray-v1');
+    trayChannel.onmessage=e=>{if(e.data?.type==='query')syncTray();};
+  }
+  await window.__TAURI__.event.listen('tray-refresh',syncTray);
+  await window.__TAURI__.event.listen('tray-command',async({payload})=>{
+    if(payload==='pin')await setPinned(!shell.pinned,true);
+    else if(payload==='link'){
+      if(!connecting&&!quitting&&!$('gpsGate').classList.contains('visible')){
+        if(connected)await disconnectLink();else await connectLink(false);
+      }
+    }else if(['radio','servers','status','logs','qso'].includes(payload))navigate(payload);
+    syncTray();
+  });
+  syncTray();
+}
 const pinKey='wp-window-pinned';
 let pinBusy=false,pinReady=false;
 function paintPin(){
@@ -37,7 +61,7 @@ async function setPinned(enabled,remember=false){
     }
   }catch(e){
     toast('窗口置顶设置失败 · '+errorText(e),'error');
-  }finally{pinBusy=false;paintPin();}
+  }finally{pinBusy=false;paintPin();syncTray();}
 }
 function initPin(){
   pinReady=nativeApp&&typeof shell.pinned==='boolean';
@@ -142,6 +166,7 @@ async function bindShell(){
       await window.__TAURI__.event.listen('shell-close',askToClose);
       await window.__TAURI__.event.listen('shell-quit',quitApp);
       await window.__TAURI__.event.listen('radio-link',e=>handleLink(e.payload));
+      await initTray();
       if(shell.desktop)await window.__TAURI__.event.listen('shell-restored',()=>{
         if(shell.pinned)setPinned(true);
       });

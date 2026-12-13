@@ -1,0 +1,14 @@
+*{box-sizing:border-box}body{margin:0;background:#091322;color:#e9f5ff;font:14px system-ui,sans-serif;user-select:none}
+main{padding:15px 16px;height:100vh;border:1px solid #2d445a;border-radius:18px;background:linear-gradient(135deg,#182c41,#0a1524 85%)}
+header,section,footer{display:flex;align-items:center;gap:9px}
+header{font-size:17px;font-weight:750;height:28px}
+button{font:inherit;font-size:13px;font-weight:600;color:inherit;cursor:pointer;background:#1d3247;border:1px solid #344b60;border-radius:99px;height:36px}
+header button{margin-left:auto;font-size:18px;width:28px;height:28px}
+section{margin:14px 0;padding:13px;background:#0b1a29;border:1px solid #284655;border-radius:15px;justify-content:space-between;height:73px}
+section div{min-width:0}strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}small{color:#9cb7cc}
+b{flex:none;background:#23384b;color:#c0cfe0;font-size:12px;padding:5px 10px;border-radius:99px}
+b:before{content:"";display:inline-block;border-radius:50%;width:6px;height:6px;background:currentColor;margin-right:6px}
+b.up,button.on{color:#72edd0;background:#134139}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:8px}footer{border-top:1px solid #304254;margin-top:14px;padding-top:11px}
+footer button{flex:1}button[data-go=home]{background:#69dfc4;color:#09251f}button[data-go=quit]{color:#ff9d9d;background:#382433;border-color:#593344}
+button:hover,button:focus-visible{border-color:#8bffea;filter:brightness(1.2)}button:disabled{opacity:.5;cursor:default}

@@ -11,7 +11,7 @@ const PAGE_TITLES = PAGE_TITLES_BY_LANG['zh-CN'];
 const defaultState = {
   fontScale:100,
   mode:'DMR',host:'',module:'A',slot:'2',cc:'0',tgid:'91',privateCall:false,can:'0',m17Rate:'Voice Full',ysfMode:'VW',ysfRate:'Voice Full',p25Target:'31153',nxdnTarget:'10',nxdnRan:'0',iaxNode:'',
-  callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261211',packageId:'WavePilot_Tauri',dmrOptions:'',
+  callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261213',packageId:'WavePilot_Tauri',dmrOptions:'',
   micGain:50,outputVolume:70,agc:true,swtx:true,swrx:true,noiseSuppression:true,echoCancellation:true,recording:false,recordUplink:true,recordDownlink:true,recordFormat:'WAV · PCM 16-bit',recordPath:'Recordings/',captureDevice:'系统默认麦克风',playbackDevice:'系统默认扬声器',modemType:'None',modemBaud:'115200',ipv6:true,mmdvmDirect:false,language:'zh-CN',theme:'dark',
   serverSource:'official',customServer:'',syncPolicy:'启动时检查 + 手动同步',pluginSource:'pizzanbeer',pluginUrl:'',pluginArch:'Windows x64',logRetentionYears:2,logRetentionDays:0,logRetentionHours:0,logRetentionMinutes:0,logRetentionSeconds:0,
   autoConnect:true,credentialScope:'auto',savedNodes:{},selectedHosts:{},manualHosts:{},gpsMode:'',gpsLat:null,gpsLon:null
@@ -30,6 +30,7 @@ function applyFontScale(value){
 }
 function restoreSettings(){
 state={...defaultState,...JSON.parse(storage.getItem('wavepilot-app-full')||'{}')};
+state.softwareId='20261213';state.packageId='WavePilot_Tauri';
 applyFontScale(state.fontScale);
 if(state.callsign==='N0CALL'){state.callsign='';if(state.mycall==='N0CALL')state.mycall='';}
 if(!state.pluginSource||state.pluginSource==='builtin')state.pluginSource='pizzanbeer';
@@ -60,7 +61,7 @@ const I18N = {
     navRadio:'电台控制台', participantRosterLabel:'本次参与台站', remoteSpeakerState:'监听中', navServers:'服务器列表', serverPageHeading:'服务器列表', serverListSourceTitle:'服务器列表来源配置', serverListSourceLabel:'服务器列表来源', navQso:'通联记录', navStatus:'设备状态', navAccounts:'账户与身份', navAudio:'音频与设备', navPlugins:'声码器与插件', navLocation:'位置与地图', navLogs:'系统日志', navAbout:'关于软件', navMore:'更多',
     radioControlTitle:'通信控制', liveQsoTitle:'实时通联', pttTitle:'发射控制', pttInstructionStart:'当前支持节点监听', pttInstructionStop:'语音发射尚未开放', quickSettingsTitle:'快速设置', quickSettingsMore:'全部设置 ↗',
     recordToggleTitle:'自动录音', recordToggleHelp:'默认关闭；开启后上下行分轨', ipv6ToggleTitle:'IPv6 优先', ipv6ToggleHelp:'服务器支持时优先使用 IPv6', weatherTitle:'双方天气', weatherLocalLabel:'本机天气', weatherRemoteLabel:'对方天气', prefTitle:'界面偏好', prefTag:'语言 · 主题', languageLabel:'显示语言', themeLabel:'界面主题', prefHelp:'默认采用中文简体与暗黑主题。自动模式会在 07:00-18:59 使用白天主题，其余时段切换为暗黑主题。', footerText:'戴戴的Linux版权所有 · ', connect:'连接', disconnect:'断开', standby:'待机', weatherWaiting:'等待定位', weatherPending:'待刷新', localWaiting:'等待定位', remoteWaiting:'等待对方位置',
-    identitySyncTitle:'官方登记资料自动同步',identitySyncIntro:'首次输入呼号或 DMR ID 作为查询索引，WavePilot 会从 RadioID.net 获取登记资料；以后启动时自动重新核对。登记姓名、呼号、DMR ID 和登记 QTH 不通过手工输入伪造。',identityQueryLabel:'查询索引（呼号 / DMR ID）',lookupRadioIdentityLabel:'⌕ 查询并自动填写',radioIdTitle:'RadioID.net',identityNameLabel:'登记姓名',identityQthLabel:'登记 QTH',identityUpdatedLabel:'最后核对',radioIdTokenLabel:'RadioID API Token（可选）',radioIdPolicyNote:'保存或查询时加密保存令牌。只进行单条精确查询。商业产品、公开分发或批量用途须遵守 RadioID 数据使用政策并取得所需批准。',brandMeisterTitle:'BrandMeister',bmAccountLabel:'网络账户',bmHotspotLabel:'热点配置',bmTgLabel:'静态 / 动态 TG',bmDeviceLabel:'登记热点 / 中继',bmApiKeyLabel:'BrandMeister API Key（可选）',bmApiPolicyNote:'不要填写 BrandMeister 登录密码。API Key 权限敏感；WavePilot 只执行只读 GET 请求，保存或查询时将密钥写入本机加密配置库，不修改远端配置。建议单独创建并可随时撤销。',identityQueryPlaceholder:'例如 BG5WLW 或 1234567',
+    identitySyncTitle:'官方登记资料自动同步',identitySyncIntro:'首次输入呼号或 DMR ID 作为查询索引，WavePilot 会从 RadioID.net 获取登记资料；以后启动时自动重新核对。登记姓名、呼号、DMR ID 和登记 QTH 不通过手工输入伪造。',identityQueryLabel:'查询索引（呼号 / DMR ID）',lookupRadioIdentityLabel:'⌕ 查询并自动填写',radioIdTitle:'RadioID.net',identityNameLabel:'登记姓名',identityQthLabel:'登记 QTH',identityUpdatedLabel:'最后核对',radioIdTokenLabel:'RadioID API Token（可选）',radioIdPolicyNote:'保存或查询时加密保存令牌。只进行单条精确查询。商业产品、公开分发或批量用途须遵守 RadioID 数据使用政策并取得所需批准。',brandMeisterTitle:'BrandMeister',bmAccountLabel:'网络账户',bmHotspotLabel:'热点配置',bmTgLabel:'静态 / 动态 TG',bmDeviceLabel:'登记热点 / 中继',bmApiKeyLabel:'BrandMeister API Key（可选）',bmApiPolicyNote:'不要填写 BrandMeister 登录密码。API Key 权限敏感；WavePilot 只执行只读 GET 请求，保存或查询时将密钥写入本机加密配置库，不修改远端配置。建议单独创建并可随时撤销。',identityQueryPlaceholder:'输入本人的呼号或数字 ID',
     langOptions:{'zh-CN':'中文简体','zh-TW':'中文繁體','en':'English'}, themeOptions:{dark:'暗黑',light:'白天',auto:'自动'}
   },
   'zh-TW': {
@@ -68,7 +69,7 @@ const I18N = {
     navRadio:'電台控制台', participantRosterLabel:'本次參與台站', remoteSpeakerState:'監聽中', navServers:'伺服器列表', serverPageHeading:'伺服器列表', serverListSourceTitle:'伺服器列表來源設定', serverListSourceLabel:'伺服器列表來源', navQso:'通聯記錄', navStatus:'設備狀態', navAccounts:'帳戶與身份', navAudio:'音訊與設備', navPlugins:'聲碼器與外掛', navLocation:'位置與地圖', navLogs:'系統日誌', navAbout:'關於軟體', navMore:'更多',
     radioControlTitle:'通信控制', liveQsoTitle:'即時通聯', pttTitle:'發射控制', pttInstructionStart:'目前支援節點監聽', pttInstructionStop:'語音發射尚未開放', quickSettingsTitle:'快速設定', quickSettingsMore:'全部設定 ↗',
     recordToggleTitle:'自動錄音', recordToggleHelp:'預設關閉；開啟後上下行分軌', ipv6ToggleTitle:'IPv6 優先', ipv6ToggleHelp:'伺服器支援時優先使用 IPv6', weatherTitle:'雙方天氣', weatherLocalLabel:'本機天氣', weatherRemoteLabel:'對方天氣', prefTitle:'介面偏好', prefTag:'語言 · 主題', languageLabel:'顯示語言', themeLabel:'介面主題', prefHelp:'預設採用中文繁體與暗黑主題。自動模式會在 07:00-18:59 使用白天主題，其餘時段切換為暗黑主題。', footerText:'戴戴的Linux版權所有 · ', connect:'連線', disconnect:'中斷', standby:'待機', weatherWaiting:'等待定位', weatherPending:'待重新整理', localWaiting:'等待定位', remoteWaiting:'等待對方位置',
-    identitySyncTitle:'官方登記資料自動同步',identitySyncIntro:'首次輸入呼號或 DMR ID 作為查詢索引，WavePilot 會從 RadioID.net 取得登記資料；之後啟動時自動重新核對。登記姓名、呼號、DMR ID 與登記 QTH 不透過手動輸入偽造。',identityQueryLabel:'查詢索引（呼號 / DMR ID）',lookupRadioIdentityLabel:'⌕ 查詢並自動填入',radioIdTitle:'RadioID.net',identityNameLabel:'登記姓名',identityQthLabel:'登記 QTH',identityUpdatedLabel:'最後核對',radioIdTokenLabel:'RadioID API Token（選填）',radioIdPolicyNote:'儲存或查詢時加密儲存權杖。僅進行單筆精確查詢。商業產品、公開散布或大量用途須遵守 RadioID 資料使用政策並取得所需核准。',brandMeisterTitle:'BrandMeister',bmAccountLabel:'網路帳戶',bmHotspotLabel:'熱點設定',bmTgLabel:'靜態 / 動態 TG',bmDeviceLabel:'登記熱點 / 中繼',bmApiKeyLabel:'BrandMeister API Key（選填）',bmApiPolicyNote:'請勿填寫 BrandMeister 登入密碼。API Key 權限敏感；WavePilot 僅執行唯讀 GET 請求，儲存或查詢時將金鑰寫入本機加密設定庫，不修改遠端設定。建議單獨建立並可隨時撤銷。',identityQueryPlaceholder:'例如 BG5WLW 或 1234567',
+    identitySyncTitle:'官方登記資料自動同步',identitySyncIntro:'首次輸入呼號或 DMR ID 作為查詢索引，WavePilot 會從 RadioID.net 取得登記資料；之後啟動時自動重新核對。登記姓名、呼號、DMR ID 與登記 QTH 不透過手動輸入偽造。',identityQueryLabel:'查詢索引（呼號 / DMR ID）',lookupRadioIdentityLabel:'⌕ 查詢並自動填入',radioIdTitle:'RadioID.net',identityNameLabel:'登記姓名',identityQthLabel:'登記 QTH',identityUpdatedLabel:'最後核對',radioIdTokenLabel:'RadioID API Token（選填）',radioIdPolicyNote:'儲存或查詢時加密儲存權杖。僅進行單筆精確查詢。商業產品、公開散布或大量用途須遵守 RadioID 資料使用政策並取得所需核准。',brandMeisterTitle:'BrandMeister',bmAccountLabel:'網路帳戶',bmHotspotLabel:'熱點設定',bmTgLabel:'靜態 / 動態 TG',bmDeviceLabel:'登記熱點 / 中繼',bmApiKeyLabel:'BrandMeister API Key（選填）',bmApiPolicyNote:'請勿填寫 BrandMeister 登入密碼。API Key 權限敏感；WavePilot 僅執行唯讀 GET 請求，儲存或查詢時將金鑰寫入本機加密設定庫，不修改遠端設定。建議單獨建立並可隨時撤銷。',identityQueryPlaceholder:'输入本人的呼号或数字 ID',
     langOptions:{'zh-CN':'中文简体','zh-TW':'中文繁體','en':'English'}, themeOptions:{dark:'暗黑',light:'白天',auto:'自動'}
   },
   en: {
@@ -76,7 +77,7 @@ const I18N = {
     navRadio:'Radio Console', participantRosterLabel:'Stations in this session', remoteSpeakerState:'Monitoring', navServers:'Server List', serverPageHeading:'Server List', serverListSourceTitle:'Server List Source Settings', serverListSourceLabel:'Server List Source', navQso:'QSO Records', navStatus:'Device Status', navAccounts:'Accounts & Identity', navAudio:'Audio & Devices', navPlugins:'Vocoders & Plugins', navLocation:'Location & Map', navLogs:'System Logs', navAbout:'About', navMore:'More',
     radioControlTitle:'Session Control', liveQsoTitle:'Live QSO', pttTitle:'Transmit Control', pttInstructionStart:'Monitoring only', pttInstructionStop:'Voice TX unavailable', quickSettingsTitle:'Quick Settings', quickSettingsMore:'Open full settings ↗',
     recordToggleTitle:'Auto Recording', recordToggleHelp:'Off by default; when enabled, uplink and downlink are split.', ipv6ToggleTitle:'Prefer IPv6', ipv6ToggleHelp:'Use IPv6 first when the server supports it.', weatherTitle:'Weather', weatherLocalLabel:'Local station', weatherRemoteLabel:'Remote station', prefTitle:'Appearance', prefTag:'Language · Theme', languageLabel:'Language', themeLabel:'Theme', prefHelp:'Default: Simplified Chinese + dark theme. Auto mode switches to light theme from 07:00 to 18:59 and dark theme at other times.', footerText:'Copyright © DaiDai\'s Linux · ', connect:'Connect', disconnect:'Disconnect', standby:'Standby', weatherWaiting:'Waiting for location', weatherPending:'Pending', localWaiting:'Waiting for local position', remoteWaiting:'Waiting for remote position',
-    identitySyncTitle:'Automatic Radio Identity Sync',identitySyncIntro:'Enter a callsign or DMR ID once as the lookup key. WavePilot retrieves the registered record from RadioID.net and checks it again on later launches. Registered identity fields are not fabricated through manual entry.',identityQueryLabel:'Lookup key (callsign / DMR ID)',lookupRadioIdentityLabel:'⌕ Look up and fill',radioIdTitle:'RadioID.net',identityNameLabel:'Registered name',identityQthLabel:'Registered QTH',identityUpdatedLabel:'Last checked',radioIdTokenLabel:'RadioID API Token (optional)',radioIdPolicyNote:'Saving or querying stores the token in the encrypted database. Single-record exact lookups only. Commercial products, public redistribution and bulk use must follow RadioID data policy and obtain required approval.',brandMeisterTitle:'BrandMeister',bmAccountLabel:'Network account',bmHotspotLabel:'Hotspot profile',bmTgLabel:'Static / dynamic TG',bmDeviceLabel:'Registered hotspots / repeaters',bmApiKeyLabel:'BrandMeister API Key (optional)',bmApiPolicyNote:'Use a dedicated API key. Saving or querying stores it in the encrypted settings database. Only read-only requests are sent.',identityQueryPlaceholder:'e.g. BG5WLW or 1234567',
+    identitySyncTitle:'Automatic Radio Identity Sync',identitySyncIntro:'Enter a callsign or DMR ID once as the lookup key. WavePilot retrieves the registered record from RadioID.net and checks it again on later launches. Registered identity fields are not fabricated through manual entry.',identityQueryLabel:'Lookup key (callsign / DMR ID)',lookupRadioIdentityLabel:'⌕ Look up and fill',radioIdTitle:'RadioID.net',identityNameLabel:'Registered name',identityQthLabel:'Registered QTH',identityUpdatedLabel:'Last checked',radioIdTokenLabel:'RadioID API Token (optional)',radioIdPolicyNote:'Saving or querying stores the token in the encrypted database. Single-record exact lookups only. Commercial products, public redistribution and bulk use must follow RadioID data policy and obtain required approval.',brandMeisterTitle:'BrandMeister',bmAccountLabel:'Network account',bmHotspotLabel:'Hotspot profile',bmTgLabel:'Static / dynamic TG',bmDeviceLabel:'Registered hotspots / repeaters',bmApiKeyLabel:'BrandMeister API Key (optional)',bmApiPolicyNote:'Use a dedicated API key. Saving or querying stores it in the encrypted settings database. Only read-only requests are sent.',identityQueryPlaceholder:'Enter your callsign or numeric ID',
     langOptions:{'zh-CN':'Simplified Chinese','zh-TW':'Traditional Chinese','en':'English'}, themeOptions:{dark:'Dark',light:'Light',auto:'Auto'}
   }
 };
@@ -153,9 +154,8 @@ async function refreshWeatherSummary(){
   const ticket=++weatherSequence;
   if(!$('weatherStatus'))return;
   $('weatherStatus').textContent=tr('weatherWaiting');
-  const profileLat=Number($('profileLat')?.value),profileLon=Number($('profileLon')?.value);
-  const hasProfilePosition=Number.isFinite(profileLat)&&Number.isFinite(profileLon)&&!(profileLat===0&&profileLon===0);
-  const localPos=(state.gpsLat!=null&&state.gpsLon!=null)?{lat:Number(state.gpsLat),lon:Number(state.gpsLon),region:mapOwnPosition?.region||$('profileLocation')?.value||tr('localWaiting'),callsign:$('accountCallsign')?.value||'ME'}:(hasProfilePosition?{lat:profileLat,lon:profileLon,region:$('profileLocation')?.value||tr('localWaiting'),callsign:$('accountCallsign')?.value||'ME'}:null);
+  const localPos=state.gpsLat!=null&&state.gpsLon!=null?
+    {lat:Number(state.gpsLat),lon:Number(state.gpsLon),region:liveRegion(mapOwnPosition),callsign:$('accountCallsign').value}:null;
   const remotePos=mapRemotePosition?{lat:Number(mapRemotePosition.lat),lon:Number(mapRemotePosition.lon),region:mapRemotePosition.region||tr('remoteWaiting'),callsign:mapRemotePosition.callsign||'Remote'}:null;
   const [local,remote]=await Promise.all([fetchWeatherSnapshot(localPos,'local'),fetchWeatherSnapshot(remotePos,'remote')]);
   if(ticket!==weatherSequence)return;
@@ -164,9 +164,15 @@ async function refreshWeatherSummary(){
   const ready=[local,remote].filter(entry=>entry?.updated).length;
   $('weatherStatus').textContent=ready===2?(getLang()==='en'?'Updated':getLang()==='zh-TW'?'已更新':'已刷新'):ready===1?(getLang()==='en'?'Partial':getLang()==='zh-TW'?'部分就緒':'部分就绪'):tr('weatherWaiting');
 }
+function liveRegion(p){
+  if(!p)return tr('localWaiting');
+  const area=p.region||'';
+  if(!area||area.startsWith('已定位 · ')||area==='行政区信息待解析')return '当前位置';
+  return area;
+}
 function renderWeatherSummary(){
   if(!$('weatherStatus'))return;
-  paintWeather('local',null,mapOwnPosition?.region||$('profileLocation')?.value||tr('localWaiting'));
+  paintWeather('local',null,liveRegion(mapOwnPosition));
   paintWeather('remote',null,mapRemotePosition?.region||tr('remoteWaiting'));
   $('weatherStatus').textContent=tr('weatherWaiting');
 }
@@ -320,9 +326,14 @@ function createQsoSession(){
 function updateSpeakerCard(participant,meta={}){
   if(!participant)return;
   $('remoteIpDisplay').textContent=remoteIpText();
-  $('remoteCallsignDisplay').textContent=[participant.callsign||'未知台',participant.displayName].filter(Boolean).join(' ');$('remoteIdDisplay').textContent=participant.sourceId||participant.dmrId||'未提供';$('remoteAddressDisplay').textContent=participant.registeredQth||'登记 QTH 未收录';$('remoteGpsDisplay').textContent=participant.liveQth||'等待对方上报';$('remoteSpeakerState').textContent=meta.active===false?(getLang()==='en'?'Last heard':getLang()==='zh-TW'?'最近發言':'最近发言'):(getLang()==='en'?'Receiving':getLang()==='zh-TW'?'正在接收':'正在接收');
-  if(meta.lat!=null&&meta.lon!=null&&String(meta.lat).trim()&&String(meta.lon).trim()&&Math.abs(Number(meta.lat))<=90&&Math.abs(Number(meta.lon))<=180){mapRemotePosition={lat:Number(meta.lat),lon:Number(meta.lon),region:participant.liveQth||participant.registeredQth,callsign:participant.callsign,source:'对端协议 GPS'};mapAutoFit=true;renderStationMap();refreshWeatherSummary();}
-  else if(meta.stationUpdate){if(mapRemotePosition){mapRemotePosition=null;mapAutoFit=true;}renderStationMap();refreshWeatherSummary();}
+  $('remoteCallsignDisplay').textContent=[participant.callsign||'未知台',participant.displayName].filter(Boolean).join(' ');$('remoteIdDisplay').textContent=participant.sourceId||participant.dmrId||'未提供';const reported=participant.liveQth&&participant.liveQth!=='未收到实时位置'?participant.liveQth:'';
+  const hasFix=meta.lat!=null&&meta.lon!=null&&String(meta.lat).trim()&&String(meta.lon).trim()&&Math.abs(Number(meta.lat))<=90&&Math.abs(Number(meta.lon))<=180;
+  const sameStation=mapRemotePosition?.stationKey===participant.key;
+  $('remoteAddressDisplay').textContent=reported||(hasFix||sameStation?'对方实时位置':participant.registeredQth&&participant.registeredQth!=='未收录'?'登记 · '+participant.registeredQth:'等待位置');
+  $('remoteGpsDisplay').textContent=participant.liveQth||'等待对方上报';$('remoteSpeakerState').textContent=meta.active===false?(getLang()==='en'?'Last heard':getLang()==='zh-TW'?'最近發言':'最近发言'):(getLang()==='en'?'Receiving':getLang()==='zh-TW'?'正在接收':'正在接收');
+  if(hasFix){$('remoteGpsDisplay').textContent=reported||'已收到实时位置';mapRemotePosition={stationKey:participant.key,lat:Number(meta.lat),lon:Number(meta.lon),region:reported||'对方实时位置',callsign:participant.callsign,source:'对端协议 GPS'};mapAutoFit=true;renderStationMap();refreshWeatherSummary();}
+  else if(sameStation){$('remoteGpsDisplay').textContent=mapRemotePosition.region;}
+  else if(meta.stationUpdate||mapRemotePosition){if(mapRemotePosition){mapRemotePosition=null;mapAutoFit=true;}renderStationMap();refreshWeatherSummary();}
 }
 function renderSessionParticipants(){
   const list=$('participantMiniList');if(!list)return;
@@ -542,7 +553,7 @@ function addSystem(message,level='INFO'){addLog('system',level,message);}
 function addServerLog(message,level='INFO'){addLog('server',level,message);}
 function addPluginLog(message,level='INFO'){addLog('plugin',level,message);$('pluginLog').textContent=`[${level}] ${message}\n`+$('pluginLog').textContent;}
 function addError(message){addLog('error','ERROR',message);}
-function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
+function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status'){refreshPublicIp();refreshAccess();}if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
 function selectedHost(){const mode=$('modeSelect').value;return allHosts(mode).find(h=>h.name===$('radioHost').value)||null;}
 const builtins=Object.fromEntries(MODES.map(mode=>[mode,(window.WAVEPILOT_HOSTS?.[mode]||[]).map(
   ([name,address,port])=>({name,address,port,network:'内置目录'}))]));
@@ -871,6 +882,39 @@ async function bindNetworkEvents(){if(!window.__TAURI__?.event?.listen)return;tr
 function clearGpsRuntime(){resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
 window.addEventListener('pagehide',()=>{clearGpsRuntime();if($('radioIdApiToken'))$('radioIdApiToken').value='';if($('bmApiKey'))$('bmApiKey').value='';});
 function setGpsSide(mode,text){/* GPS status is shown in the location page and permission dialog, not in a persistent footer. */}
+let accessSerial=0;
+async function refreshAccess(){
+  const serial=++accessSerial;
+  async function permission(name,fallback){
+    try{
+      const item=await navigator.permissions.query({name});
+      return ({granted:'已授权',denied:'已拒绝',prompt:'待授权'})[item.state]||fallback;
+    }catch{return fallback;}
+  }
+  const [geo,mic]=await Promise.all([
+    permission('geolocation',state.gpsMode==='system'?'本次定位成功':'系统未提供状态'),
+    permission('microphone',micStream?.active?'本次麦克风可用':document.querySelector('[data-permission=microphone] em')?.textContent==='已授权'?'启动时已授权':'系统未提供状态')
+  ]);
+  if(serial!==accessSerial)return;
+  const list=[
+    ['系统定位',geo],['麦克风',mic],
+    ['录音能力',!window.MediaRecorder?'不支持':mic==='已拒绝'?'麦克风已拒绝':mic==='待授权'?'待授权':'系统支持'],
+    ['应用数据存储',storage.ready?'配置库已打开':'不可用'],
+    ['网络连接',navigator.onLine?'在线':'离线'],
+    ['局域网访问','系统未提供状态'],
+    ['扬声器',document.querySelector('[data-permission=speaker] em')?.textContent==='可用'?'检测到设备':'系统管理'],
+    ['IP 区域估算',storage.getItem('wavepilot-ip-fallback-consent')==='1'?'已同意':'未启用']
+  ];
+  if(shell.desktop)list.push(['开机自启',typeof shell.autostart==='boolean'?(shell.autostart?'已开启':'未开启'):'系统未提供状态']);
+  $('accessResults').replaceChildren(...list.map(([name,value])=>{
+    const row=document.createElement('div'),pill=document.createElement('span');
+    row.textContent=name;pill.textContent=value;
+    if(/未|拒绝|不可用|离线|待授权|不支持|管理/.test(value))pill.className='warn';
+    row.append(pill);return row;
+  }));
+}
+$('accessRefresh').onclick=refreshAccess;
+window.addEventListener('focus',()=>{if(currentPage==='status')refreshAccess();});
 function setPermissionRow(name,status,detail=''){const row=document.querySelector(`[data-permission="${name}"]`);if(!row)return;const em=row.querySelector('em');if(em){em.textContent=status;em.title=detail;em.className=status==='已授权'||status==='可用'?'permission-ok':status==='不可用'||status==='已拒绝'?'permission-bad':'permission-pending';}}
 function renderPermissionDefaults(){if($('ipFallbackConsent'))$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';setPermissionRow('location','待检查');setPermissionRow('microphone','待检查');setPermissionRow('recording','待检查','录音由麦克风授权、录音能力与文件写入能力共同决定，并非独立系统权限');setPermissionRow('network',navigator.onLine?'可用':'不可用');setPermissionRow('wifi','系统检查','仅在 Wi-Fi 扫描/局域网能力需要时检查；有线网络不要求打开 Wi-Fi');setPermissionRow('storage','待检查','检查应用私有目录写入能力；访问用户选定目录时再由系统文件选择器授权');setPermissionRow('speaker','待检测','扬声器输出通常没有独立运行时权限，检查系统音频输出设备');}
 function haversineMeters(lat1,lon1,lat2,lon2){const R=6371000,toRad=v=>v*Math.PI/180;const dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1),a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(a));}
@@ -900,7 +944,7 @@ async function requestGps(){const isMobileDevice=mobileDevice||!shell.desktop;if
   if(!outputVisible&&!isMobileDevice)throw new Error('未检测到可用扬声器或音频输出设备');
   const storageOk=storage.ready;if(!storageOk){setPermissionRow('storage','不可用');throw new Error('本地文件/存储能力不可用');}if(!navigator.onLine){setPermissionRow('network','不可用');throw new Error('当前没有网络连接');}
   setPermissionRow('location',state.gpsMode==='ip'?'IP 区域估算':gpsAccuracy>1000?'系统区域估算':'已授权',state.gpsMode==='ip'||gpsAccuracy>1000?'位置仅为城市/区域级估算，不是精准 GPS':`系统定位精度约 ${Math.round(gpsAccuracy)} 米`);setPermissionRow('microphone','已授权');setPermissionRow('recording','可用','已检测 MediaRecorder、麦克风授权及应用存储写入能力；自动录音仍默认关闭');setPermissionRow('network','可用');setPermissionRow('storage','可用');setPermissionRow('speaker',outputVisible?'可用':'由系统管理',outputVisible?'已检测到系统音频输出端点':'移动系统未公开输出设备列表，请用系统音量控制当前输出。');setPermissionRow('wifi','系统检查','浏览器无法读取系统 Wi-Fi 权限；正式版通过 Windows/macOS/iOS/Android 原生网络接口检查');
-  $('gpsGate').classList.remove('visible');mapOwnPosition={...(mapOwnPosition||{}),lat:state.gpsLat,lon:state.gpsLon,region:mapOwnPosition?.region||'行政区信息待解析',callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode==='ip'?'IP':'系统定位'};renderLocationStatus();refreshWeatherSummary();setGpsSide('system','系统定位持续更新');if(state.gpsMode==='system'){watchGps();addSystem(`系统定位已授权，当前精度约 ${Math.round(gpsAccuracy)} 米；坐标不写入日志`);}else{addSystem('当前使用 IP 区域估算，不作为精准 GPS，也不会作为协议 GPS 坐标上报','WARN');}addSystem('麦克风权限已授权；网络与本地存储能力检查通过');toast('权限检查通过');storage.setItem('wp-access-completed','1');launchAfterAccess();
+  $('gpsGate').classList.remove('visible');mapOwnPosition={...(mapOwnPosition||{}),lat:state.gpsLat,lon:state.gpsLon,region:mapOwnPosition?.lat===state.gpsLat&&mapOwnPosition?.lon===state.gpsLon?mapOwnPosition.region:'行政区信息待解析',callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode==='ip'?'IP':'系统定位'};renderLocationStatus();refreshWeatherSummary();setGpsSide('system','系统定位持续更新');if(state.gpsMode==='system'){watchGps();addSystem(`系统定位已授权，当前精度约 ${Math.round(gpsAccuracy)} 米；坐标不写入日志`);}else{addSystem('当前使用 IP 区域估算，不作为精准 GPS，也不会作为协议 GPS 坐标上报','WARN');}addSystem('麦克风权限已授权；网络与本地存储能力检查通过');toast('权限检查通过');storage.setItem('wp-access-completed','1');launchAfterAccess();
  }catch(err){clearGpsRuntime();const msg=err.code===1?'定位权限被拒绝':err.name==='NotAllowedError'?'麦克风权限被拒绝':err.code===2?'系统定位服务不可用':err.code===3?'定位请求超时':String(err.message||err);setPermissionRow('location',err.code===1?'已拒绝':'待检查',msg);if(err.name==='NotAllowedError')setPermissionRow('microphone','已拒绝',msg);if(/存储|文件/.test(msg))setPermissionRow('storage','不可用',msg);if(/扬声器|音频输出/.test(msg))setPermissionRow('speaker','不可用',msg);if(/录音/.test(msg))setPermissionRow('recording','不可用',msg);if(/网络/.test(msg))setPermissionRow('network','不可用',msg);showPermissionGateError(msg);addSystem(`启动权限检查未通过：${msg}`,'ERROR');}finally{btn.disabled=false;btn.textContent='重新检查并继续';}}
 let permissionExitTimer=null;
 function showPermissionGateError(message){
@@ -920,7 +964,7 @@ function showPermissionGateError(message){
     }
   },1000);
 }
-let gpsWatchId=null,lastGpsBroadcast=null;function watchGps(){if(!navigator.geolocation||gpsWatchId!==null)return;gpsWatchId=navigator.geolocation.watchPosition(pos=>{state.gpsLat=pos.coords.latitude;state.gpsLon=pos.coords.longitude;gpsAccuracy=Number(pos.coords.accuracy||0);gpsUpdatedAt=dateTime();mapOwnPosition={...(mapOwnPosition||{}),lat:state.gpsLat,lon:state.gpsLon,region:mapOwnPosition?.region||'行政区信息待解析',callsign:$('accountCallsign')?.value||'本机',source:'系统定位'};renderLocationStatus();setGpsSide('system','系统定位持续更新');if($('locationRegion')&&(!mapOwnPosition?.region||mapOwnPosition.region==='行政区信息待解析'))$('locationRegion').textContent='等待高德解析行政区';if($('locationBroadcastToggle')?.checked&&connected&&state.gpsMode==='system'&&gpsAccuracy<=1000){const mode=$('modeSelect').value;const supported=['DMR','M17','REF','XRF','DCS'].includes(mode);const distance=lastGpsBroadcast?haversineMeters(lastGpsBroadcast.lat,lastGpsBroadcast.lon,state.gpsLat,state.gpsLon):Infinity;const elapsed=lastGpsBroadcast?Date.now()-lastGpsBroadcast.at:Infinity;if(supported&&(distance>=20||elapsed>=30000)){if(window.__TAURI__?.event?.emit){window.__TAURI__.event.emit('wavepilot-local-gps-update',{protocol:mode,latitude:state.gpsLat,longitude:state.gpsLon,accuracy:gpsAccuracy,updated_at:gpsUpdatedAt});lastGpsBroadcast={lat:state.gpsLat,lon:state.gpsLon,at:Date.now()};}else{addSystem('本机 GPS 已更新，位置上报接口暂不可用','INFO');}}}},err=>{if(err.code===1)forceGpsExit('系统定位权限已被关闭');else showPermissionGateError('系统定位暂时不可用，请检查定位服务和设备权限。');},{enableHighAccuracy:true,maximumAge:0,timeout:20000});}
+let gpsWatchId=null,lastGpsBroadcast=null;function watchGps(){if(!navigator.geolocation||gpsWatchId!==null)return;gpsWatchId=navigator.geolocation.watchPosition(pos=>{state.gpsLat=pos.coords.latitude;state.gpsLon=pos.coords.longitude;gpsAccuracy=Number(pos.coords.accuracy||0);gpsUpdatedAt=dateTime();mapOwnPosition={...(mapOwnPosition||{}),lat:state.gpsLat,lon:state.gpsLon,region:mapOwnPosition?.lat===state.gpsLat&&mapOwnPosition?.lon===state.gpsLon?mapOwnPosition.region:'行政区信息待解析',callsign:$('accountCallsign')?.value||'本机',source:'系统定位'};renderLocationStatus();setGpsSide('system','系统定位持续更新');if($('locationRegion')&&(!mapOwnPosition?.region||mapOwnPosition.region==='行政区信息待解析'))$('locationRegion').textContent='等待高德解析行政区';if($('locationBroadcastToggle')?.checked&&connected&&state.gpsMode==='system'&&gpsAccuracy<=1000){const mode=$('modeSelect').value;const supported=['DMR','M17','REF','XRF','DCS'].includes(mode);const distance=lastGpsBroadcast?haversineMeters(lastGpsBroadcast.lat,lastGpsBroadcast.lon,state.gpsLat,state.gpsLon):Infinity;const elapsed=lastGpsBroadcast?Date.now()-lastGpsBroadcast.at:Infinity;if(supported&&(distance>=20||elapsed>=30000)){if(window.__TAURI__?.event?.emit){window.__TAURI__.event.emit('wavepilot-local-gps-update',{protocol:mode,latitude:state.gpsLat,longitude:state.gpsLon,accuracy:gpsAccuracy,updated_at:gpsUpdatedAt});lastGpsBroadcast={lat:state.gpsLat,lon:state.gpsLon,at:Date.now()};}else{addSystem('本机 GPS 已更新，位置上报接口暂不可用','INFO');}}}},err=>{if(err.code===1)forceGpsExit('系统定位权限已被关闭');else showPermissionGateError('系统定位暂时不可用，请检查定位服务和设备权限。');},{enableHighAccuracy:true,maximumAge:0,timeout:20000});}
 function forceGpsExit(reason){disconnectLink(reason);connected=false;transmitting=false;clearGpsRuntime();updateConnectionUI();showPermissionGateError(`${reason}。请按你所在国家或地区的有关规定检查定位服务和权限。`);setPermissionRow('location','已拒绝',reason);addSystem(reason,'ERROR');}
 function exitWithoutGps(){return quitApp();}
 // Interactive dual-station map. Coordinates stay in memory; labels show administrative areas only.
@@ -943,7 +987,7 @@ function showStationMapPage(page){
 function syncStationLegend(){
   for(const [key,pos] of [['Own',mapOwnPosition],['Remote',mapRemotePosition]]){
     $('map'+key+'Call').textContent=pos?.callsign?' · '+pos.callsign:'';
-    $('map'+key+'Region').textContent=pos?.region||(key==='Own'?'等待定位':'等待对方上报');
+    $('map'+key+'Region').textContent=pos?liveRegion(pos):(key==='Own'?'等待定位':'等待对方上报');
   }
   $('stationMapLocateOwn').disabled=!mapOwnPosition;
   updateStationDistance();
@@ -959,7 +1003,7 @@ function stationName(kind,p){
 function toStationPoint(p,kind){
   if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return null;
   return {xy:amapPosition(p),id:[p.lat,p.lon].join(','),resolve:kind==='own'&&state.gpsMode!=='ip',
-          name:stationName(kind,p),area:p.region||'行政区信息待解析'};
+          name:stationName(kind,p),area:liveRegion(p)};
 }
 function sdkView(){
   const own=toStationPoint(mapOwnPosition,'own'),remote=toStationPoint(mapRemotePosition,'remote');
@@ -979,6 +1023,7 @@ function mapNotice(text,error=false){
 function failAmap(reason){
   const message={
     key:'未配置高德 Web 端 Key，请在 Actions 设置 AMAP_KEY 后重新编译。',
+    platform:'高德 Key 类型不匹配，请改用 Web 端 JS API Key。',
     auth:'高德 Key 无效或平台不匹配，请使用 Web 端（JS API）的 AMAP_KEY。',
     code:'高德安全校验失败，请核对与 Key 配套的 AMAP_SECURITY_CODE。',
     origin:'高德拒绝当前来源，请在高德控制台检查域名或 IP 限制。',
@@ -1002,6 +1047,15 @@ function showMapError(){
   renderStationMarkers();
   mapNotice(amapFailure,true);
 }
+let regionTicket=0;
+async function serviceRegion(id,key){
+  const ticket=++regionTicket,port=amapPort;
+  const [lon,lat]=amapPosition(mapOwnPosition);
+  let response;
+  try{response={type:'region',parts:await invoke('amap_region',{key,lon,lat})};}
+  catch(e){response={type:'geocode-failed',reason:String(e)};}
+  if(port===amapPort&&ticket===regionTicket)mapMessage({...response,id,service:true});
+}
 function mapMessage(data){
   if(data.type==='diagnostic'&&['auth','code','origin','quota'].includes(data.reason))amapDiagnostic=data.reason;
   if(data.type==='failed'){failAmap(data.reason);return;}
@@ -1018,8 +1072,15 @@ function mapMessage(data){
   if(data.type==='region'||data.type==='geocode-failed'){
     const region=Array.isArray(data.parts)?composeAdminRegion(data.parts.filter(v=>typeof v==='string')).slice(0,100):'';
     if(!mapOwnPosition||[mapOwnPosition.lat,mapOwnPosition.lon].join(',')!==data.id)return;
+    const key=window.WAVEPILOT_MAP_CONFIG?.amapServiceKey;
+    if(!region&&!data.service&&key&&nativeApp&&state.gpsMode==='system'&&['auth','platform','code','service','timeout','plugin'].includes(data.reason)){
+      serviceRegion(data.id,key);return;
+    }
+    regionTicket++;
     const failure={
-      auth:'高德 Key 无效或类型不符',code:'高德安全校验失败',origin:'高德来源受限',
+      restKey:'高德 Web 服务 Key 无效',restType:'请为 AMAP_WEB_SERVICE_KEY 配置 Web 服务类型的 Key',
+      platform:'高德平台不匹配，请为 AMAP_KEY 使用 Web 端 JS API Key',
+      auth:'高德 Key 无效，请核对 AMAP_KEY',code:'高德安全校验失败',origin:'高德来源受限',
       quota:'高德服务额度或频率超限',empty:'高德未返回该位置的行政区',
       timeout:'高德行政区查询超时',plugin:'高德地址插件加载失败'
     }[data.reason]||'高德地址查询失败';
@@ -1087,7 +1148,7 @@ function renderStationMarkers(){
     const call=document.createElement('b');
     call.textContent=stationName(kind,p);
     const region=document.createElement('small');
-    region.textContent=p.region||'行政区信息待解析';
+    region.textContent=liveRegion(p);
     el.append(call,region);markerFrag.append(el);
   }
   markers.replaceChildren(markerFrag);
@@ -1189,6 +1250,7 @@ function wgs84ToGcj02(lat,lon){const a=6378245.0,ee=0.00669342162296594323;if(lo
 function openMapForCoordinates(lat,lon,label='位置'){let url;const [gLat,gLon]=wgs84ToGcj02(lat,lon);url=`https://uri.amap.com/marker?position=${encodeURIComponent(gLon+','+gLat)}&name=${encodeURIComponent(label)}`;if(window.__TAURI__?.opener?.openUrl){window.__TAURI__.opener.openUrl(url).catch(e=>addError(`打开地图失败：${String(e)}`));}else window.open(url,'_blank','noopener,noreferrer');}
 function renderLocationStatusSummary(){renderLocationStatus();}
 function updateConnectionUI(){
+  syncTray();
   const lang=getLang();
   const status=connecting?(lang==='en'?'Connecting':lang==='zh-TW'?'連線中':'连接中'):
     connected?(lang==='en'?'Connected':lang==='zh-TW'?'已連線':'已连接'):

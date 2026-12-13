@@ -218,3 +218,7 @@ https://api.github.com/repos/OWNER/REPO/releases/latest
 - [Android 应用签名与更新](https://developer.android.com/studio/publish/app-signing)
 - [Android 开发者验证要求](https://developer.android.com/developer-verification)
 - [Apple macOS 应用安全提示](https://support.apple.com/zh-cn/102445)
+
+## 高德地址解析
+
+底图正常但地名解析报错时，先核对 JS API Key 对应的安全密钥和来源限制。可另行申请高德 **Web 服务** 类型的 Key，写入 Actions Secret `AMAP_WEB_SERVICE_KEY`，再重新打包。与 `AMAP_KEY` 使用不同的值。本机系统定位的 JS 逆地理编码遇到授权、插件或网络错误时，客户端可直连高德 [Web 服务逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo/) 查询省市区。不会发送登记地址，也不会用登记地替代实时坐标。客户端密钥可被提取，请单独设置配额。

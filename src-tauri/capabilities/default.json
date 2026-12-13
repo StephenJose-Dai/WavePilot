@@ -51,6 +51,12 @@
         },
         {
           "url": "https://github.com/StephenJose-Dai/WavePilot/releases"
+        },
+        {
+          "url": "https://radioid.net/api/"
+        },
+        {
+          "url": "https://radioid.net/account/account/api_keys?use=personal"
         }
       ]
     }

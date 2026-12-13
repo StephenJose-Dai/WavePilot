@@ -108,6 +108,8 @@
 
 各平台的安装包均可直连高德。在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 新增 `AMAP_KEY`，填入 **Web 端（JS API）** 的 Key。原本支持单 Key 的应用只需这一项。对[要求配套安全密钥的 Key](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)，再添加 `AMAP_SECURITY_CODE`。未配置时仍可构建，标准地图会提示缺少 Key。加载失败后可在地图上点击「重新加载」。
 
+底图正常但地名解析报错时，先核对 JS API Key 对应的安全密钥和来源限制。可另行申请高德 **Web 服务** 类型的 Key，写入 Actions Secret `AMAP_WEB_SERVICE_KEY`，再重新打包。与 `AMAP_KEY` 使用不同的值。本机系统定位的 JS 逆地理编码遇到授权、插件或网络错误时，客户端可直连高德 [Web 服务逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo/) 查询省市区。不会发送登记地址，也不会用登记地替代实时坐标。客户端密钥可被提取，请单独设置配额。
+
 工作流将配置写入安装包。仓库、源码附件、下载页与使用手册不含这些凭据值，但客户端中的凭据仍可被提取。建议为 WavePilot 单独创建 Key 并限制用量。详见 [地图配置与验证](docs/MAP-LAYERS.md)。
 
 ### 本地环境

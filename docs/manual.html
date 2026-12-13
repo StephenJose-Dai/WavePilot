@@ -81,7 +81,11 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p>桌面端和移动端均可勾选「记住当前节点密码」并保存到本机加密配置库。若要一并忘记节点密码，请先在对应节点和身份下删除已存密码，再删除手动节点。</p>
 <p>升级前的 RadioID API Token 和 BrandMeister API Key 只保留在内存中，升级后请首次重新填写。点击「保存」、保存账户配置或用填入的凭据手动查询，都会写入本机加密配置库。之后输入框留空即可沿用。填入新值保存可替换，点击「删除已存凭据」并确认可删除本机副本。需要撤销时请另行登录服务商平台。</p>
 <p>普通通联可跳过 BrandMeister API Key。要读取个人热点的通话组，请登录 <a href="https://brandmeister.network/">BrandMeister</a>，点击右上角呼号，依次选择 Profile Settings → Security Settings → API Keys → Add。填写名称并复制 Key，在「账户与身份 → 读取个人热点配置」中粘贴，点击「读取热点配置」。首次使用可直接保存。<a href="https://help.brandmeister.network/hotspots/api-manager/">查看图文步骤</a></p>
+<h3>RadioID 个人令牌（可选）</h3>
+<p>单条公开查询目前允许匿名使用。登录 <a href="https://radioid.net/api/">RadioID</a>，选择 <a href="https://radioid.net/account/account/api_keys?use=personal">Personal access</a>，按账户提示申请个人密钥。免费个人下载密钥的 API 权限取决于订阅。请在「账户与身份」中粘贴并保存，不要与 BrandMeister 密钥混用。</p>
+<figure><img loading="lazy" src="web/radioid.png" alt="从 Personal access 到保存令牌的三个步骤" style="max-width:510px;width:100%"><figcaption>操作示意。请以登录后显示的申请选项为准。</figcaption></figure>
 <h3>3　确认登录</h3>
+<p>出现 RPTL 拒绝时检查 DMR ID、ESSID 及节点。RPTK 对应密码校验，在 BrandMeister 使用 Hotspot Security。RPTC 表示已进入终端配置阶段，请保留节点名、时间和错误阶段供节点管理员核对。不要公开密码或密钥。</p>
 <p>返回电台控制台，核对协议、节点和 TGID 后点击连接。收到节点确认才显示已连接。若已登录但无来话，请核对通话组订阅、节点路由以及当前是否有人发言。登录成功本身不会产生语音。</p>
 </article>
 <article id="log">
@@ -109,6 +113,10 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="desktop">
 <h2>置顶、托盘与自启</h2>
+<p>Windows 和 macOS 左键单击托盘图标打开主窗口，右键查看节点及连接状态。可直接连接、断开、切换置顶或打开常用页面。按 Esc 或点外部收起。</p>
+<figure><img loading="lazy" src="web/tray.png" alt="桌面托盘快捷操作示例" style="max-width:330px;width:100%"></figure>
+<p>所有平台都能在「设备状态 → 权限查看」刷新授权和设备能力。系统不支持查询时显示本次使用结果或未提供状态。查看页面不会申请新权限。</p>
+<figure><img loading="lazy" src="web/permissions.png" alt="权限状态示例"></figure>
 <ul><li><b>置顶</b>　点击桌面标题栏右侧的图钉。再次点击解除，成功应用后会记住选择。</li><li><b>关闭窗口</b>　点击 X 后选「是」退出程序，选「否」隐藏到托盘并继续运行。要恢复界面，请从系统托盘或菜单栏图标选择打开。没有托盘时请按弹窗提示操作。</li><li><b>开机自启</b>　在「电台控制台 → 快速设置」打开开机自启。设置在当前用户登录时生效。</li><li><b>自动连接</b>　独立开关默认开启。已保存节点、身份和凭据，权限与网络就绪后会尝试登录。关闭自动连接仍可手动登录。</li></ul>
 <p>手机和平板不显示桌面标题栏。移动系统切到后台后可能暂停网络，不保证后台持续接收。</p>
 </article>
@@ -137,6 +145,7 @@ npm run dev</code></pre>
 <p>桌面本地发布包使用 <code>npm run build</code>。</p>
 <h3>配置高德地图</h3>
 <p>在仓库的 Actions Secrets 填写 <code>AMAP_KEY</code>，使用 Web 端（JS API）类型。如高德要求配套安全密钥，再添加 <code>AMAP_SECURITY_CODE</code>。更新后需重新打包。客户端直连高德，安装包中的凭据可以被提取，请给项目单独设置 Key 和配额。</p>
+<p>若底图已加载但地址查询失败，可添加独立的 Web 服务 Key 到 <code>AMAP_WEB_SERVICE_KEY</code> 后重新编译。客户端会在部分 JS 查询失败时把本机坐标直发高德逆地理编码接口。两类 Key 不可混用。地图和天气使用实时坐标，登记资料保留在账户页。</p>
 <h3>第一次公开发布</h3>
 <ol><li>安装 JDK，运行 <code>python scripts/setup-android.py</code>，按说明配置四个 Android Secrets，备份密钥和密码。</li><li>输入递增版本号，勾选发布。默认 iPhone 和 iPad 均生成需用户个人重签的 IPA。没有 Apple 付费证书时请保持 Ad Hoc 关闭。</li><li>检查 Release 中的源码、安装包、更新清单和校验文件。再通过本网站试下载。</li></ol>
 <p>查看 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整编译命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布配置</a>。</p>

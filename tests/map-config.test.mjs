@@ -26,7 +26,7 @@ function fixture(t) {
   const local = path.join(dir,'ui/map-config.local.js');
   function run(args, values={}, ok=true) {
     const result = spawnSync(process.execPath,['scripts/prepare-map-config.mjs',...args],{
-      cwd:dir,encoding:'utf8',env:{...process.env,GITHUB_ACTIONS:'true',AMAP_KEY:'',AMAP_SECURITY_CODE:'',...values}
+      cwd:dir,encoding:'utf8',env:{...process.env,GITHUB_ACTIONS:'true',AMAP_WEB_SERVICE_KEY:'',AMAP_KEY:'',AMAP_SECURITY_CODE:'',...values}
     });
     assert.equal(result.status,ok?0:1);
     for (const secret of [key,code]) assert.ok(!(result.stdout+result.stderr).includes(secret));
@@ -79,4 +79,11 @@ test('injecting the key only changes the ignored client file', t=>{
     assert.ok(!data.includes(key) && !data.includes(code));
     if(file.startsWith('docs/'))assert.ok(!data.includes('map-config.local.js'));
   }
+});
+
+test('optional reverse geocoder uses its own service key',t=>{
+  const f=fixture(t);
+  f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:key},false);
+  f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:code});
+  assert.equal(f.read().amapServiceKey,code);
 });

@@ -26,7 +26,9 @@ if (process.argv.includes('--from-actions')) {
   if (!amapKey && process.env.AMAP_SECURITY_CODE?.trim()) {
     console.warn('::warning::AMAP_SECURITY_CODE ignored because AMAP_KEY is missing.');
   }
-  const config = JSON.stringify({amapKey, amapSecurityCode});
+  const service=credential('AMAP_WEB_SERVICE_KEY');
+  if(service&&service===amapKey)throw Error('Use separate Web Service and JS API keys for AMap.');
+  const config = JSON.stringify({amapKey, amapSecurityCode,...(service?{amapServiceKey:service}:{})});
   await writeFile(local, 'window.WAVEPILOT_MAP_CONFIG = Object.freeze(' + config + ');\n',
                   {mode: 0o600, flag: 'wx'});
   console.log(!amapKey ? '::warning::Map mode: AMap not configured (AMAP_KEY missing)' :

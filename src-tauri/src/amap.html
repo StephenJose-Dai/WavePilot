@@ -24,7 +24,8 @@ function reasonFor(error){
   const text=String(error?.info||error?.message||error||'').toUpperCase();
   if(/INVALID_USER_SCODE|INVALID_USER_SIGNATURE|INVALID_USER_SECURITY_CODE|INVALID_USER_SCODE_KEY/.test(text))return 'code';
   if(/INVALID_USER_DOMAIN|INVALID_USER_IP|USER_IP_RECYCLED/.test(text))return 'origin';
-  if(/INVALID_USER_KEY|USERKEY_PLAT_NOMATCH|INVALID_KEY|INVALID_USER_JSKEY|USER_KEY_RECYCLED/.test(text))return 'auth';
+  if(/USERKEY_PLAT_NOMATCH/.test(text))return 'platform';
+  if(/INVALID_USER_KEY|INVALID_KEY|INVALID_USER_JSKEY|USER_KEY_RECYCLED/.test(text))return 'auth';
   if(/OVER_LIMIT|OVER_QUOTA|EXCEEDED|CUQPS|QPS_HAS_EXCEEDED/.test(text))return 'quota';
   return '';
 }
@@ -50,7 +51,7 @@ function geocode(own){
         send('region',{id:own.id,parts});
         return;
       }
-      const reason=reasonFor(result)||(['complete','no_data'].includes(status)?'empty':
+      const reason=reasonFor(result)||(['complete','no_data','no_data_found'].includes(status)?'empty':
         status==='timeout'?'timeout':status==='plugin'?'plugin':'service');
       if(!attempt&&['timeout','service','plugin'].includes(reason)){
         setTimeout(()=>lookup(1),600);
