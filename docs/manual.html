@@ -17,7 +17,7 @@
 <div class="overline">WAVEPILOT GUIDE</div><h1>使用手册</h1>
 <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="搜索章节或关键词" aria-label="搜索手册" autocomplete="off"></label>
 <div id="contents">
-<div><b>开始使用</b><a href="#intro">认识频航</a><a href="#windows">安装 Windows 版</a><a href="#mac">安装 macOS 版</a><a href="#apple">安装 iPhone 和 iPad 版</a><a href="#android">安装 Android 手机和平板版</a></div>
+<div><b>开始使用</b><a href="#intro">认识频航</a><a href="#windows">安装 Windows 版</a><a href="#linux">安装 Linux 版</a><a href="#mac">安装 macOS 版</a><a href="#apple">安装 iPhone 和 iPad 版</a><a href="#android">安装 Android 手机和平板版</a></div>
 <div><b>电台操作</b><a href="#connect">连接第一个节点</a><a href="#log">实时字段与通联记录</a><a href="#location">定位、地图与隐私</a><a href="#desktop">置顶、托盘与自启</a></div>
 <div><b>维护与开发</b><a href="#updates">软件更新</a><a href="#help">常见问题</a><a href="#build">编译与发布</a></div>
 </div>
@@ -35,12 +35,34 @@
 </article>
 <article id="windows">
 <h2>安装 Windows 版</h2>
+<p>免安装版需解压整个 ZIP，保留 DLL、帮助、许可和 portable.flag，运行 wavepilot.exe。更新时先退出，再将新版解压至新文件夹。此版本仍依赖系统 WebView2，且与安装版共用本机配置和日志。</p>
 <p class="lead">先在「设置 → 系统 → 系统信息」查看系统类型，再按下表选择 <a href="index.html?device=Windows#downloads">EXE 安装包</a>。</p>
 <table><thead><tr><th>设备</th><th>架构</th></tr></thead><tbody><tr><td>Intel 或 AMD，64 位 Windows 10 / 11</td><td>x64</td></tr><tr><td>基于 ARM 的 64 位 Windows 10 / 11</td><td>ARM64</td></tr><tr><td>32 位 Windows 10</td><td>x86</td></tr></tbody></table>
 <ol><li>从本项目 Release 下载 EXE 与 <code>SHA256SUMS.txt</code>。在下载目录打开 PowerShell 执行下面的命令，核对同名文件的校验值。</li></ol>
 <pre><code>Get-FileHash .\WavePilot-Windows-*.exe -Algorithm SHA256</code></pre>
 <ol start="2"><li>确认来源和摘要无误后运行安装程序。当前默认构建没有 Windows 发布者签名。在受管设备上请遵循管理员要求。</li><li>首次运行需要 WebView2。遇到白屏或运行时缺失时，安装或修复 <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft WebView2 Runtime</a> 后重试。</li></ol>
 <p>当前构建目标从 Windows 10 起步。Windows 7 不在支持范围内。</p>
+</article>
+<article id="linux">
+<h2>Linux 安装与校验</h2>
+<table><thead><tr><th>格式</th><th>适用场景</th></tr></thead><tbody>
+<tr><td>DEB</td><td>Debian、Ubuntu、银河麒麟桌面版、统信 UOS 桌面版、Deepin</td></tr>
+<tr><td>RPM</td><td>CentOS、Fedora、openEuler、银河麒麟服务器版等有图形桌面的系统</td></tr>
+<tr><td>AppImage</td><td>免安装，适用于能提供所需共享库的 Linux 桌面</td></tr>
+<tr><td>玲珑 UAB</td><td>已安装玲珑的 Deepin 等系统，仅 x64、ARM64</td></tr>
+</tbody></table>
+<p>执行 <code>uname -m</code>。x86_64 选 x64，i686 选 x86，aarch64 选 arm64，armv7l 选 armv7。树莓派按操作系统位数选择，ARMv6 不适用。</p>
+<p>将安装包与同名 .sha256 放在一起，执行 <code>sha256sum -c 文件名.sha256</code>。通过后，Debian、Ubuntu、Deepin、统信 UOS 等 DEB 系统使用 <code>sudo apt install ./文件名.deb</code>，CentOS Stream 等 RPM 系统使用 <code>sudo dnf install ./文件名.rpm</code>。银河麒麟按实际包管理器选择。</p>
+<p>需要图形桌面、GTK 3、WebKitGTK 4.1、兼容 glibc、托盘扩展和可解锁的 Secret Service 密钥环。老版本发行版可能缺少依赖，请勿强制忽略依赖。龙芯 LoongArch 和申威不在本次架构范围内。</p>
+<h3>AppImage 免安装</h3>
+<p>先校验 SHA-256。以下文件名请替换成实际下载的文件名。</p>
+<pre><code>chmod +x WavePilot.AppImage
+./WavePilot.AppImage</code></pre>
+<p>若系统不能使用 FUSE，改用 <code>./WavePilot.AppImage --appimage-extract-and-run</code>。此方式仍需系统提供 glibc 2.36+、GTK 3、WebKitGTK 4.1、libxdo、Ayatana AppIndicator 和密钥环服务。升级时先退出应用，再替换文件并重新赋予执行权限。</p>
+<h3>玲珑安装</h3>
+<p>确保系统已有 ll-cli，能访问玲珑仓库并获取所需基础环境。下载匹配架构的 UAB 并校验，用实际文件名替换下方示例。首次启动时，沙盒内的账户和授权可能需要单独配置。</p>
+<pre><code>ll-cli install ./WavePilot.uab
+ll-cli run tw.roc.wavepilot</code></pre>
 </article>
 <article id="mac">
 <h2>安装 macOS 版</h2>
@@ -64,6 +86,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="android">
 <h2>安装 Android 手机和平板版</h2>
+<p>鸿蒙设备仅在系统支持安装 APK 时可选用手机或平板通用版。此下载不适用于只支持原生鸿蒙应用的系统。</p>
 <p class="lead">适用于 Android 7.0 及以上。先选 <a href="index.html?device=Android#downloads">Android 手机</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不确定处理器时，选通用版。</p>
 <table><thead><tr><th>包名中的标识</th><th>适用设备</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常见 64 位 ARM 手机及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系统</td></tr><tr><td>x86 / x86_64</td><td>对应 32 或 64 位 Intel 设备与模拟器</td></tr><tr><td>universal</td><td>包含上述四种原生库</td></tr></tbody></table>
 <ol><li>核对 APK 来源及 SHA-256。由文件管理器打开，按系统要求允许当前来源安装。完成后可收回该来源的授权。</li><li>若设备受组织管理或所在地区要求开发者验证，遵循设备显示的安装和验证流程。系统 WebView 过旧时请先更新。</li><li>首次启动按需允许精确定位和麦克风。权限被拒绝时，在应用信息的权限页恢复后重新检查。</li></ol>
@@ -108,14 +131,14 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <h3>系统日志与清屏</h3>
 <p>打开「系统日志」，选择系统运行、服务器连接、插件下载或错误与警告。点击「清屏」仅隐藏该分类已有的日志。新日志照常显示，其他分类不受影响。点「恢复显示」或重启即可再次查看。导出日志仍包含隐藏的记录，保留策略会独立清理到期的数据。</p>
 <h3>Windows 本机数据</h3>
-<p>安装目录中的 DLL、帮助和许可文件由安装程序维护。按 Win + R，输入默认数据目录路径 <code>%LOCALAPPDATA%\club.daishenghui.wavepilot</code> 并回车。</p>
+<p>安装目录中的 DLL、帮助和许可文件由安装程序维护。按 Win + R，输入默认数据目录路径 <code>%LOCALAPPDATA%\roc.tw\.wavepilot</code> 并回车。</p>
 <p>进入 <code>Data</code> 文件夹。<code>config.sqlite3</code> 存放配置及凭据，<code>logs.sqlite3</code> 存放通联、发言明细及日志。两者都用 SQLCipher 加密。覆盖安装后首次启动会导入原配置及历史，请等待完成。数据库解锁失败时，请确认原系统用户的凭据仍在，切勿删除主密钥。备份前请从托盘退出程序。换机前先导出需要的记录并妥善保管明文导出文件，复制数据库不能迁移解锁密钥。</p>
 </article>
 <article id="desktop">
 <h2>置顶、托盘与自启</h2>
 <p>Windows 和 macOS 左键单击托盘图标打开主窗口，右键查看节点及连接状态。可直接连接、断开、切换置顶或打开常用页面。按 Esc 或点外部收起。</p>
 <figure><img loading="lazy" src="web/tray.png" alt="桌面托盘快捷操作示例" style="max-width:330px;width:100%"></figure>
-<p>所有平台都能在「设备状态 → 权限查看」刷新授权和设备能力。系统不支持查询时显示本次使用结果或未提供状态。查看页面不会申请新权限。</p>
+<p>桌面和宽屏平板点击左侧「权限查看」，手机和窄屏平板进入「更多 → 权限查看」。也可在「设备状态」中点击「查看应用权限」。系统不支持查询时显示本次使用结果或未提供状态。查看页面不会申请新权限。</p>
 <figure><img loading="lazy" src="web/permissions.png" alt="权限状态示例"></figure>
 <ul><li><b>置顶</b>　点击桌面标题栏右侧的图钉。再次点击解除，成功应用后会记住选择。</li><li><b>关闭窗口</b>　点击 X 后选「是」退出程序，选「否」隐藏到托盘并继续运行。要恢复界面，请从系统托盘或菜单栏图标选择打开。没有托盘时请按弹窗提示操作。</li><li><b>开机自启</b>　在「电台控制台 → 快速设置」打开开机自启。设置在当前用户登录时生效。</li><li><b>自动连接</b>　独立开关默认开启。已保存节点、身份和凭据，权限与网络就绪后会尝试登录。关闭自动连接仍可手动登录。</li></ul>
 <p>手机和平板不显示桌面标题栏。移动系统切到后台后可能暂停网络，不保证后台持续接收。</p>
@@ -144,8 +167,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 npm run dev</code></pre>
 <p>桌面本地发布包使用 <code>npm run build</code>。</p>
 <h3>配置高德地图</h3>
-<p>在仓库的 Actions Secrets 填写 <code>AMAP_KEY</code>，使用 Web 端（JS API）类型。如高德要求配套安全密钥，再添加 <code>AMAP_SECURITY_CODE</code>。更新后需重新打包。客户端直连高德，安装包中的凭据可以被提取，请给项目单独设置 Key 和配额。</p>
-<p>若底图已加载但地址查询失败，可添加独立的 Web 服务 Key 到 <code>AMAP_WEB_SERVICE_KEY</code> 后重新编译。客户端会在部分 JS 查询失败时把本机坐标直发高德逆地理编码接口。两类 Key 不可混用。地图和天气使用实时坐标，登记资料保留在账户页。</p>
+<p>使用高德 Web 服务类型的 Key，开通静态地图和逆地理编码，填写到 Actions Secrets 的 <code>AMAP_KEY</code>，其余高德配置留空。重新编译即可。底图和地名均直连高德。客户端凭据可被提取，请限制用量。</p>
 <h3>第一次公开发布</h3>
 <ol><li>安装 JDK，运行 <code>python scripts/setup-android.py</code>，按说明配置四个 Android Secrets，备份密钥和密码。</li><li>输入递增版本号，勾选发布。默认 iPhone 和 iPad 均生成需用户个人重签的 IPA。没有 Apple 付费证书时请保持 Ad Hoc 关闭。</li><li>检查 Release 中的源码、安装包、更新清单和校验文件。再通过本网站试下载。</li></ol>
 <p>查看 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整编译命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布配置</a>。</p>

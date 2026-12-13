@@ -28,7 +28,7 @@
   <p id="exitExplanation"></p>
   <div class="exit-actions">
     <button class="secondary-button" id="exitCancel" autofocus>取消</button>
-    <button class="secondary-button" id="exitNo">否，关闭到托盘</button>
+    <button class="secondary-button" id="exitNo">否，关闭窗口</button>
     <button class="primary-button" id="exitYes">是，退出软件</button>
   </div>
 </dialog>
@@ -44,6 +44,7 @@
       <button class="nav-item" data-page="servers"><span class="nav-icon">▤</span><span id="navServers">服务器列表</span><kbd>F2</kbd></button>
       <button class="nav-item" data-page="qso"><span class="nav-icon">≋</span><span id="navQso">通联记录</span><span class="nav-count" id="qsoCount">03</span></button>
       <button class="nav-item" data-page="status"><span class="nav-icon">◈</span><span id="navStatus">设备状态</span></button>
+      <button class="nav-item" data-page="permissions"><span class="nav-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg></span><span id="navPermissions">权限查看</span></button>
     </nav>
     <div class="side-label" id="sideLabelConfig">配置管理</div>
     <nav class="nav-group">
@@ -239,13 +240,16 @@
     </section>
 
     <!-- DEVICE STATUS -->
-    <section class="page" id="page-status">
-      <div class="page-intro"><div><span class="eyebrow">DEVICE & LINK STATUS</span><h2>设备状态</h2><p>集中查看本机呼号、数字 ID、网络地址、链路、声码器、调制解调器和接收信号状态。</p></div></div>
+    <section class="page" id="page-permissions">
       <article class="card access-card" id="accessCard">
         <div class="section-title"><div><span class="eyebrow">DEVICE ACCESS</span><h3>权限查看</h3></div><button class="secondary-button" id="accessRefresh">刷新状态</button></div>
         <div id="accessResults" aria-live="polite"></div>
         <p class="credential-note">仅查看，不会申请新权限。系统未提供查询接口时显示本次检测结果。修改权限请前往系统设置中的隐私或应用权限。</p>
       </article>
+    </section>
+    <section class="page" id="page-status">
+      <div class="page-intro"><div><span class="eyebrow">DEVICE & LINK STATUS</span><h2>设备状态</h2><p>集中查看本机呼号、数字 ID、网络地址、链路、声码器、调制解调器和接收信号状态。</p></div></div>
+      <button class="secondary-button" data-page="permissions" id="statusPermissions">查看应用权限</button>
       <div class="radio-support-grid">
             <div class="operator-card card own-card">
               <div class="operator-head"><div class="operator-avatar own-avatar">ME</div><div><span class="eyebrow">LOCAL STATION</span><h3>本机电台</h3></div><span class="operator-tag">MYCALL</span></div>
@@ -386,7 +390,7 @@
         <div class="section-title"><div><span class="eyebrow">STATION PROFILE</span><h3>登记 QTH 与本机设备资料</h3></div><span class="subtle-tag" id="stationProfileStatus">等待自动识别</span></div>
         <p class="profile-privacy-note">登记呼号、DMR ID、姓名及登记 QTH 来自 RadioID.net；BrandMeister 仅补充网络账户和热点配置。本机实时 GPS QTH 单独显示，不覆盖登记 QTH。设备型号、系统、CPU 架构、RAM 与存储由本机原生接口读取。</p>
         <input id="profileLat" type="hidden" value=""><input id="profileLon" type="hidden" value="">
-        <div class="settings-grid three-col"><label class="field"><span>登记位置 QTH（RadioID 官方登记）</span><input id="profileLocation" placeholder="由 RadioID.net 登记资料自动填充" readonly></label><label class="field"><span>设备描述（自动）</span><input id="profileDescription" value="正在识别设备…" readonly></label><label class="field"><span>设备 URL</span><input id="profileUrl" value="https://www.qrz.com"></label><label class="field"><span>软件 ID</span><input id="softwareId" value="20261213" readonly></label><label class="field"><span>Package ID</span><input id="packageId" value="club.daishenghui.wavepilot" readonly></label><label class="field"><span>DMR+ Options</span><input id="dmrOptions" placeholder="Options=TS1=91;TS2=3100;"></label></div>
+        <div class="settings-grid three-col"><label class="field"><span>登记位置 QTH（RadioID 官方登记）</span><input id="profileLocation" placeholder="由 RadioID.net 登记资料自动填充" readonly></label><label class="field"><span>设备描述（自动）</span><input id="profileDescription" value="WavePilot" readonly></label><label class="field"><span>设备 URL</span><input id="profileUrl" value="https://www.qrz.com"></label><label class="field"><span>软件 ID</span><input id="softwareId" value="20261213" readonly></label><label class="field"><span>Package ID</span><input id="packageId" value="MMDVM_WavePilot" readonly></label><label class="field"><span>DMR+ Options</span><input id="dmrOptions" placeholder="Options=TS1=91;TS2=3100;"></label></div>
         <div class="profile-device-grid" aria-label="自动识别的设备资料">
           <div><span>设备型号</span><b id="profileDeviceModel">正在识别…</b></div>
           <div><span>操作系统 / 版本</span><b id="profileDeviceOs">正在识别…</b></div>
@@ -577,9 +581,9 @@
         <div class="card contact-card">
           <span class="eyebrow">QR CODES</span><h3>二维码</h3>
           <div class="qr-grid">
-            <a class="qr-item" href="http://weixin.qq.com/r/DBImPunEp7TYra1d90ce" data-external-url="http://weixin.qq.com/r/DBImPunEp7TYra1d90ce"><img src="assets/qrcode-official-account.webp" alt="微信公众号二维码"><b>微信公众号</b></a>
+            <div class="qr-item"><img src="assets/qrcode-official-account.webp" alt="微信公众号二维码"><b>微信公众号</b></div>
             <div class="qr-item"><img src="assets/qrcode-douyin.webp" alt="抖音二维码"><b>抖音</b></div>
-            <a class="qr-item" href="http://xhslink.com/NQbX6t" data-external-url="http://xhslink.com/NQbX6t"><img src="assets/qrcode-xiaohongshu.webp" alt="小红书二维码"><b>小红书</b></a>
+            <div class="qr-item"><img src="assets/qrcode-xiaohongshu.webp" alt="小红书二维码"><b>小红书</b></div>
           </div>
         </div>
       </div>
@@ -608,6 +612,7 @@
     <section class="page" id="page-more">
       <div class="page-intro"><div><span class="eyebrow">MORE</span><h2>更多功能</h2><p>账户、设备、位置、插件和维护功能。</p></div></div>
       <div class="more-grid">
+        <button class="more-card" data-page="permissions"><span>✓</span><b id="morePermissions">权限查看</b><small>定位、麦克风与系统授权</small></button>
         <button class="more-card" data-page="accounts"><span>◎</span><b>账户与身份</b><small>呼号、DMR ID、专用凭据</small></button>
         <button class="more-card" data-page="audio"><span>♫</span><b>音频与设备</b><small>麦克风、扬声器、录音</small></button>
         <button class="more-card" data-page="location"><span>⌖</span><b>位置与地图</b><small>定位、双方位置与距离</small></button>

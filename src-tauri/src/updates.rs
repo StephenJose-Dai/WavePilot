@@ -76,11 +76,27 @@ pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Resu
     if fallback != raw.get("tag_name").is_some() {
         return Err("更新源格式错误".into());
     }
-    let platform = feed::platform(
-        std::env::consts::OS,
-        std::env::consts::ARCH,
-        info["variant"].as_str().unwrap_or(""),
-    );
+    let variant = info["variant"].as_str().unwrap_or("");
+    #[cfg(windows)]
+    let variant =
+        if std::env::current_exe().is_ok_and(|p| p.with_file_name("portable.flag").is_file()) {
+            "portable"
+        } else {
+            variant
+        };
+    #[cfg(target_os = "linux")]
+    let variant = if std::env::current_exe()
+        .is_ok_and(|p| p.with_file_name("wavepilot.appimage").is_file())
+    {
+        "appimage"
+    } else if std::env::current_exe().is_ok_and(|p| p.with_file_name("wavepilot.uab").is_file()) {
+        "uab"
+    } else if std::path::Path::new("/usr/share/wavepilot/rpm-package").exists() {
+        "rpm"
+    } else {
+        variant
+    };
+    let platform = feed::platform(std::env::consts::OS, std::env::consts::ARCH, variant);
     let result = feed::evaluate(
         &raw,
         repo,

@@ -2,7 +2,7 @@
 
 ## 查找文件
 
-Windows 按 Win + R，输入 `%LOCALAPPDATA%\club.daishenghui.wavepilot\Data` 并回车即可查看数据库文件。其他平台在应用私有本地数据目录下使用同名子目录。安装目录仅包含程序、运行库和帮助等资源。
+Windows 按 Win + R，输入 `%LOCALAPPDATA%\roc.tw\.wavepilot\Data` 并回车即可查看数据库文件。桌面版首次启动时若新 Data 不存在，自动将旧 Data 整个迁移，保留系统密钥。若新旧同时存在，优先使用新目录，旧目录不覆盖。移动端仍使用系统沙盒。安装目录仅包含程序、运行库和帮助等资源。
 
 | 文件 | 表 | 内容 |
 | --- | --- | --- |

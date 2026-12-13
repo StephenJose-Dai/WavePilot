@@ -83,7 +83,10 @@ test('injecting the key only changes the ignored client file', t=>{
 
 test('optional reverse geocoder uses its own service key',t=>{
   const f=fixture(t);
-  f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:key},false);
+  f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:key});
+  assert.deepEqual(f.read(),{...empty,amapKey:key});
+  f.actions({AMAP_KEY:key,AMAP_SECURITY_CODE:code,AMAP_WEB_SERVICE_KEY:' '+key+' '});
+  assert.deepEqual(f.read(),{amapKey:key,amapSecurityCode:code});
   f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:code});
   assert.equal(f.read().amapServiceKey,code);
 });

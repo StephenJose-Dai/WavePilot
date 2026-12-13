@@ -179,6 +179,22 @@ pub async fn vault_open(app: tauri::AppHandle) -> DbResult<Value> {
                 .app_local_data_dir()
                 .map_err(|_| BUSY)?
                 .join("Data");
+            #[cfg(desktop)]
+            {
+                let legacy = app
+                    .path()
+                    .local_data_dir()
+                    .map_err(|_| BUSY)?
+                    .join(&app.config().identifier)
+                    .join("Data");
+                if legacy != dir
+                    && legacy.try_exists().map_err(|_| LOCKED)?
+                    && !dir.try_exists().map_err(|_| LOCKED)?
+                {
+                    std::fs::create_dir_all(dir.parent().ok_or(BUSY)?).map_err(|_| BUSY)?;
+                    std::fs::rename(&legacy, &dir).map_err(|_| LOCKED)?;
+                }
+            }
             let existing = dir.join(CONFIG).try_exists().map_err(|_| LOCKED)?
                 || dir.join(LOGS).try_exists().map_err(|_| LOCKED)?;
             let key = root(existing)?;

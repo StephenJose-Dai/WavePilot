@@ -1,0 +1,107 @@
+use serde_json::Value;
+use std::time::Duration;
+
+// Expose fixed AMap endpoints, never URLs or service error bodies to the UI.
+fn reason(data: &Value) -> String {
+    match data["infocode"].as_str().unwrap_or_default() {
+        "10001" | "10013" => "restKey",
+        "10009" => "restType",
+        "10005" | "10006" => "origin",
+        "10003" | "10004" | "10010" | "10014" | "10044" => "quota",
+        "10007" => "code",
+        "10012" => "scope",
+        _ => "service",
+    }
+    .into()
+}
+fn request(
+    endpoint: &str,
+    key: &str,
+    lon: f64,
+    lat: f64,
+) -> Result<reqwest::RequestBuilder, String> {
+    if !(-180.0..=180.0).contains(&lon)
+        || !(-90.0..=90.0).contains(&lat)
+        || key.is_empty()
+        || key.len() > 256
+        || !key
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || v == b'_' || v == b'-')
+    {
+        return Err("auth".into());
+    }
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(9))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "service")?;
+    let location = format!("{lon:.6},{lat:.6}");
+    Ok(client
+        .get(format!("https://restapi.amap.com/v3/{endpoint}"))
+        .query(&[("key", key), ("location", location.as_str())]))
+}
+fn failure(e: reqwest::Error) -> String {
+    if e.is_timeout() { "timeout" } else { "service" }.into()
+}
+
+#[tauri::command]
+pub async fn amap_region(key: String, lon: f64, lat: f64) -> Result<Vec<String>, String> {
+    let body: Value = request("geocode/regeo", &key, lon, lat)?
+        .query(&[("extensions", "base")])
+        .send()
+        .await
+        .map_err(failure)?
+        .json()
+        .await
+        .map_err(failure)?;
+    if body["status"] != "1" {
+        return Err(reason(&body));
+    }
+    let a = &body["regeocode"]["addressComponent"];
+    let parts: Vec<String> = ["province", "city", "district"]
+        .iter()
+        .filter_map(|k| a[*k].as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if parts.is_empty() {
+        return Err("empty".into());
+    }
+    Ok(parts)
+}
+#[tauri::command]
+pub async fn amap_static(
+    key: String,
+    lon: f64,
+    lat: f64,
+    zoom: u8,
+    width: u16,
+    height: u16,
+) -> Result<tauri::ipc::Response, String> {
+    if !(1..=1024).contains(&width) || !(1..=1024).contains(&height) || !(1..=17).contains(&zoom) {
+        return Err("size".into());
+    }
+    let mut res = request("staticmap", &key, lon, lat)?
+        .query(&[
+            ("zoom", zoom.to_string()),
+            ("size", format!("{width}*{height}")),
+        ])
+        .send()
+        .await
+        .map_err(failure)?;
+    let mut image = Vec::new();
+    while let Some(chunk) = res.chunk().await.map_err(failure)? {
+        if image.len() + chunk.len() > 6 * 1024 * 1024 {
+            return Err("size".into());
+        }
+        image.extend_from_slice(&chunk);
+    }
+    if res.status().is_success()
+        && (image.starts_with(b"\x89PNG\r\n\x1a\n") || image.starts_with(&[255, 216, 255]))
+    {
+        return Ok(tauri::ipc::Response::new(image));
+    }
+    Err(reason(
+        &serde_json::from_slice(&image).unwrap_or(Value::Null),
+    ))
+}

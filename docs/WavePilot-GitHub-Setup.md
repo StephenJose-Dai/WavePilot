@@ -47,15 +47,9 @@ git push -u origin main
 
 ### 可选 · 在 Actions 配置高德地图
 
-1. 在高德开放平台控制台打开相应应用，查看 Key 的**服务平台**。WavePilot 各平台都使用「Web 端（JS API）」地图。请使用该类型的专用 Key，避免与其他项目共用。名称相同也无法将 Web 服务、Android SDK 或 iOS SDK 的 Key 直接用于 JS API。
-2. 打开 [WavePilot 仓库的 Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions)，或进入 **Settings → Secrets and variables → Actions → Secrets → New repository secret**。在 Name 填 `AMAP_KEY`，在 Secret 只粘贴 Key 值，点击 **Add secret**。不要添加引号、`key=` 或完整 URL。
-3. 对原本可单独使用的旧 Web 端 Key，到此即可。[高德 JS API 2.0 说明](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)要求 2021 年 12 月 2 日之后申请的 Key 配合对应的安全密钥。这种情况下再新增一项 `AMAP_SECURITY_CODE`，只粘贴同一个 Key 对应的安全密钥 `securityJsCode`。
-4. 运行 **WavePilot Packages**。Windows、macOS、Android 手机与平板、iPhone 和 iPad 共用这份配置。仅编译和正式发布均生效。更新或删除 Secret 后要重新构建并安装新版本，已发出的安装包不会跟着改变。
-5. 在运行记录中展开 **Configure AMap for the app only**。`AMap JS API key only` 表示仅写入 Key，`AMap JS API with security code` 表示两项均已写入，`AMap not configured` 表示缺少高德 Key。这个步骤只验证配置格式。使用安装包定位后打开「位置与地图」，等到「高德地图已加载」并看到底图才算验证成功。
+在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 将高德 **Web 服务** 类型的 Key 填入 `AMAP_KEY`，确保已开通静态地图 API 和逆地理编码 API。只用这一项即可，`AMAP_SECURITY_CODE` 留空，无须设置 `AMAP_WEB_SERVICE_KEY`。重新运行打包工作流后生效。
 
-不填 `AMAP_KEY` 也能构建。只填安全密钥时会给出提醒并忽略它。未配置 Key 时，标准地图会显示配置提醒。脚本加载失败或底图初始化超过 12 秒时会提示原因，可点「重新加载」重试。持续失败时，检查 Key 类型、配对关系、配额和应用内 WebView 的来源限制，切勿公开带有 Key 的请求截图。
-
-**直连与保密范围**　设备直连高德，无需自备服务器或反向代理。工作流只在客户端构建的单独步骤读取这两项 Secret，在临时工作目录生成 `ui/map-config.local.js`，打包后清理。Git 忽略该文件，Release 源码 ZIP 再次排除它。下载页和操作手册不会嵌入凭据值。公开仓库里只需要保留空白示例。请勿将已有凭据提交到 Git 或手工上传到仓库，包括提交记录、Issue、Release 说明以及工作流参数。
+在配置步骤核对 AMap Web Service (AMAP_KEY)。参阅[地图配置](MAP-LAYERS.md)。
 
 安装包需向高德发送客户端凭据，使用者仍有可能从包内资源、调试环境或网络请求中获取这些值。请按高德平台支持的范围设置配额、来源限制与用量提醒，注意自定义 WebView 来源与普通网页域名可能不同。若凭据已暴露，请及时在高德控制台轮换或停用，并更新 Secrets 后重新发版。
 
@@ -73,7 +67,7 @@ git push -u origin main
 
 Android 每组含 `armeabi-v7a`（ARM 32 位）、`arm64-v8a`（ARM 64 位）、`x86`、`x86_64`、`universal`。不确定架构就选同系列通用版。两组共用响应式界面，包名和数据目录独立。每个包会核对实际原生库架构、应用 ID、版本号、最低 SDK 和 APK 签名。最低 SDK 只代表安装门槛，实际使用还取决于 WebView、音频和定位能力。
 
-全部平台同时构建有 16 个平台文件（3 个 EXE、1 个 DMG、10 个 APK、2 个 IPA），关闭任一 iOS 设备选项就少一个 IPA。另附带有版本信息的 `WavePilot-Source-版本号.zip`、`latest.json` 和 `SHA256SUMS.txt`。启用桌面更新签名后还会上传 macOS 的 `.app.tar.gz` 更新包及 4 份 `.sig` 文件。GitHub 自动生成的 Source code 链接指向原始提交，带版本信息的 ZIP 是单独附件。
+全选生成 33 个分发包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 APK、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
 
 Windows 7 不在当前稳定 Rust 标准 Windows MSVC 目标支持范围内，本工作流采用 Windows 10 起的目标。Windows 11 要求 64 位处理器。这里没有配置 Windows Authenticode 代码签名，系统可能显示未知发布者。Tauri 更新验签与操作系统对应用发布者身份的认证分别配置。
 
@@ -219,6 +213,23 @@ https://api.github.com/repos/OWNER/REPO/releases/latest
 - [Android 开发者验证要求](https://developer.android.com/developer-verification)
 - [Apple macOS 应用安全提示](https://support.apple.com/zh-cn/102445)
 
-## 高德地址解析
+## 每次发布单独填写说明
 
-底图正常但地名解析报错时，先核对 JS API Key 对应的安全密钥和来源限制。可另行申请高德 **Web 服务** 类型的 Key，写入 Actions Secret `AMAP_WEB_SERVICE_KEY`，再重新打包。与 `AMAP_KEY` 使用不同的值。本机系统定位的 JS 逆地理编码遇到授权、插件或网络错误时，客户端可直连高德 [Web 服务逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo/) 查询省市区。不会发送登记地址，也不会用登记地替代实时坐标。客户端密钥可被提取，请单独设置配额。
+在 Run workflow 填写 release_body。示例为「## 本次更新\n- 改进系统托盘\n- 新增 Windows 免安装版」。客户端摘要填写 notes。若正文较长，可提交与版本对应的 Markdown 文件，如 docs/releases/26.12.13.2000.md，运行时留空 release_body。正文与文件都未提供时会采用 notes，再留空则由 GitHub 自动生成。
+
+勾选 linux 会同时构建四种架构，如果任何一个失败则不会发布。建议先仅构建验证。Actions 运行详情中的 Artifact 由 GitHub 打包，与 Release 原始安装附件分开。
+
+### Linux 安装包选项
+
+勾选 linux 后，appimage 和 linglong 两项分别控制附加格式。取消 linux 会跳过全部 Linux 包。每个分发文件与同名 .sha256 直接上传。下次更新优先下载当前使用的格式和架构。
+
+| 格式 | 适用系统 | 架构 |
+|---|---|---|
+| DEB | Debian、Ubuntu、麒麟桌面版、统信 UOS 桌面版、Deepin | x86、x64、ARMv7、ARM64 |
+| RPM | CentOS、Fedora、openEuler、麒麟服务器版，需图形桌面 | 同上 |
+| AppImage | 有兼容系统库的 Linux 桌面，免安装 | 同上 |
+| 玲珑 UAB | 已配置玲珑环境的 Deepin 等系统 | x64、ARM64 |
+
+AppImage 在 DEB 载荷外添加官方 Type 2 运行时和 SquashFS，校验运行时摘要、ELF 架构和解包结果。图形库与密钥环依赖见[手册](manual.html#linux)。
+
+玲珑任务获取同架构的 DEB 并校验，通过 scripts/ci/linglong.yaml.in 生成项目。使用官方文档列出的 1.13.8 构建镜像，依赖 org.deepin.base/25.2.0 和相应软件仓库。镜像以特权模式在独立的 GitHub 托管临时节点运行，只挂载打包目录，不传入发布凭据。不要在存放私密数据的共享主机上运行此任务。若软件仓库或构建工具不可用，可取消 linglong 后重新运行。

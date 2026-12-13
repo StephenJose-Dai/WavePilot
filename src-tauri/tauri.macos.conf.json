@@ -1,0 +1,11 @@
+{
+  "app": {
+    "appDirectoriesOverride": {
+      "localData": "$LOCALDATA/roc.tw/.wavepilot",
+      "data": "$DATA/roc.tw/.wavepilot",
+      "config": "$CONFIG/roc.tw/.wavepilot",
+      "cache": "$CACHE/roc.tw/.wavepilot",
+      "log": "$LOCALDATA/roc.tw/.wavepilot/Logs"
+    }
+  }
+}

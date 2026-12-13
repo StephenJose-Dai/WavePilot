@@ -8,7 +8,7 @@ from release import version_info,expected
 repo='StephenJose-Dai/WavePilot'
 v=version_info('26.12.13.0105')
 files,inventory=expected(v,True,True,True)
-inventory.add('SHA256SUMS.txt')
+inventory.update([f+'.sha256' for f in inventory]);inventory.add('SHA256SUMS.txt')
 pages=(ROOT/'docs/index.html').as_uri()
 manual=(ROOT/'docs/manual.html').as_uri()
 errors=[]
@@ -36,12 +36,16 @@ def downloads(b):
     p.wait_for_selector('#download[aria-disabled=false]')
     for key,name in files.items():
         platform,abi=key.split('-',1)
-        device=dict(darwin='macOS',windows='Windows',android='Android',androidpad='AndroidPad',iphone='iPhone',ipad='iPad')[platform]
+        device=dict(linux='Linux',portable='Portable',darwin='macOS',windows='Windows',android='Android',androidpad='AndroidPad',iphone='iPhone',ipad='iPad')[platform]
         p.click('[data-device="'+device+'"]')
-        if platform in ('android','androidpad','windows'):
+        if platform in ('android','androidpad','windows','portable','linux'):
             if platform=='windows':abi={'i686':'x86','x86_64':'x64','aarch64':'arm64'}[abi]
             p.select_option('#arch',abi)
         ok(p.locator('#download').get_attribute('href')=='https://github.com/'+repo+'/releases/download/'+v['tag']+'/'+name,'package '+key)
+        assert p.locator('#checksum').get_attribute('href').endswith(name+'.sha256')
+    p.click('[data-device="HarmonyOS"]')
+    assert p.locator('#download').get_attribute('href').endswith(files['android-universal'])
+    assert '/archive/refs/tags/' in p.locator('#source').get_attribute('href')
     ok(p.locator('#source').get_attribute('href').endswith('.zip') and p.locator('#hashes').get_attribute('href').endswith('SHA256SUMS.txt'),'source and SHA-256')
     p.close()
     for mode in ['404','limit','prerelease','missing']:
@@ -66,7 +70,7 @@ def book(b):
             p.evaluate('hash=>location.hash=hash',anchor)
             p.wait_for_selector(anchor+':visible')
             assert fit(p),(anchor,w)
-        ok(p.locator('article:visible').count()==1 and p.locator('article').count()==12,'all 12 chapters '+str(w))
+        ok(p.locator('article:visible').count()==1 and p.locator('article').count()==13,'all 13 chapters '+str(w))
         p.fill('#query','GWID')
         p.press('#query','Enter')
         p.wait_for_selector('#log:visible')

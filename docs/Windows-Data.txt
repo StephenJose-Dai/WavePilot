@@ -2,7 +2,7 @@
 
 在哪里查看
 按 Win + R，粘贴以下默认路径并回车
-%LOCALAPPDATA%\club.daishenghui.wavepilot\Data
+%LOCALAPPDATA%\roc.tw\.wavepilot\Data
 
 config.sqlite3
 存放账户与设备偏好、选中的节点、手动节点、服务器目录缓存、置顶、自动连接、

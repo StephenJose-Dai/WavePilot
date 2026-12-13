@@ -29,6 +29,8 @@ pub struct Config {
     pub auth: String,
     #[serde(default)]
     pub iax_user: String,
+    #[serde(default)]
+    pub profile_url: String,
 }
 
 fn field(text: &str, n: usize) -> Vec<u8> {
@@ -138,6 +140,19 @@ impl Config {
     }
     fn profile(&self) -> Vec<u8> {
         let mut p = [&b"RPTC"[..], &self.peer()].concat();
+        // The homebrew profile is public. Keep account secrets, local hardware
+        // identifiers, query strings and private location data out of this frame.
+        let url = self.profile_url.trim();
+        let url = if url.len() <= 124
+            && (url.starts_with("https://") || url.starts_with("http://"))
+            && url
+                .bytes()
+                .all(|c| c.is_ascii_graphic() && !matches!(c, b'@' | b'?' | b'#'))
+        {
+            url
+        } else {
+            ""
+        };
         // Virtual simplex profile metadata only. No RF device is configured.
         // The voice frame color code is independent of this terminal declaration.
         for (s, len) in [
@@ -147,14 +162,14 @@ impl Config {
             ("01", 2),
             ("01", 2),
             ("0.000000", 8),
-            ("0.0000000", 9),
+            (" 0.000000", 9),
             ("000", 3),
             ("", 20),
             ("WavePilot", 19),
             ("4", 1), // Homebrew simplex software terminal, independent of the selected TS.
-            ("https://github.com/StephenJose-Dai/WavePilot", 124),
+            (url, 124),
             ("20261213", 40),
-            ("WavePilot_Tauri", 40),
+            ("MMDVM_WavePilot", 40),
         ] {
             p.extend(field(s, len));
         }
@@ -285,7 +300,7 @@ fn dmr_rejection(c: &Config, stage: u8) -> String {
         0 => "RPTL 身份登记被拒绝，尚未发送密码校验。请核对节点、DMR ID 和 ESSID，确认没有其他客户端占用相同身份",
         1 if c.auth == "bm" => "RPTK 密码校验被拒绝。请核对当前节点的 Hotspot Security 热点密码及账号状态，勿填网站密码或 API Key",
         1 => "RPTK 密码校验被拒绝，请核对节点专用密码和账号状态",
-        _ => "RPTC 终端配置被拒绝。密码校验已获确认，请检查节点对软件终端的支持和接入限制",
+        _ => return format!("DMR {peer} · {} · RPTC 被拒绝，RPTK 已确认。终端 MMDVM_WavePilot，软件 ID 20261213。请向节点管理员核对接入记录。",c.name),
     };
     format!("DMR {peer} · {detail}")
 }
@@ -622,6 +637,7 @@ mod tests {
             ipv6: false,
             auth: "bm".into(),
             iax_user: "test".into(),
+            profile_url: "https://www.qrz.com".into(),
         };
         (server, c)
     }
@@ -743,6 +759,19 @@ mod tests {
         master.join().unwrap();
     }
     #[test]
+    fn dmr_profile_fields() {
+        let (_, mut c) = setup("DMR");
+        c.essid = "03".into();
+        let b = c.profile();
+        assert_eq!(b.len(), 302);
+        assert_eq!(&b[4..8], &123456703u32.to_be_bytes());
+        assert_eq!(&b[78..97], field("WavePilot", 19));
+        assert_eq!(&b[98..222], field("https://www.qrz.com", 124));
+        assert_eq!(&b[262..], field("MMDVM_WavePilot", 40));
+        c.profile_url = "https://example.org/?token=secret".into();
+        assert!(c.profile()[98..222].iter().all(|c| *c == b' '));
+    }
+    #[test]
     fn dmr_link_flow() {
         let (s, c) = setup("DMR");
         let master = std::thread::spawn(move || {
@@ -767,7 +796,7 @@ mod tests {
             assert_eq!(&b[16..38], b"4388000004388000000101");
             assert_eq!(&b[222..230], b"20261213");
             assert_eq!(b[97], b'4');
-            assert!(b[262..].starts_with(b"WavePilot_Tauri"));
+            assert!(b[262..].starts_with(b"MMDVM_WavePilot"));
             s.send(&ok).unwrap();
             for (i, flags) in [0xa1, 0x81, 0x82, 0xa2].into_iter().enumerate() {
                 let mut packet = frame(flags);

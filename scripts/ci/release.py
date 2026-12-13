@@ -81,7 +81,7 @@ def plan():
     print(f"{repo()}  {v['display']}  package {v['version']}  Android versionCode {v['code']}")
 
 def configure(variant):
-    require(variant in ('desktop','android','androidpad','iphone','ipad','source'),'Invalid build variant')
+    require(variant in ('desktop','android','androidpad','iphone','ipad'),'Invalid build variant')
     v = version()
     label,sv = v['display'],v['version']
     pub = os.getenv("WP_PUBLIC_KEY","").strip()
@@ -117,31 +117,26 @@ def configure(variant):
     write_json(ROOT/'ui/build-info.json',dict(version=label,packageVersion=sv,repository=repo(),
                variant=variant,generatedAt=datetime.now(timezone.utc).isoformat()))
     update_file(ROOT/'README.md',r'(<!-- build -->)[^<]+(<!-- /build -->)',label)
-    if variant!='source':
-        sp.run(['node','scripts/prepare-map-config.mjs'],cwd=ROOT,check=True)
+    sp.run(['node','scripts/prepare-map-config.mjs'],cwd=ROOT,check=True)
     print(f'Configured {variant} {label} for {repo()}')
 
-def source_zip():
-    configure('source')
-    v=version()
-    tracked=sp.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\0')
-    files=set(tracked)
-    OUT.mkdir(exist_ok=True)
-    allowed={'ui','docs','src-tauri','plugins','scripts','tests','.github'}
-    singles={'README.md','CHANGELOG.md','NOTICE.md','LICENSE','LICENSE.zh-CN.md','package.json',
-             'package-lock.json','.gitignore','WaveTrail-App-Icon.png'}
-    with ZipFile(OUT/f"WavePilot-Source-{v['display']}.zip",'w',ZIP_DEFLATED) as z:
-        for rel in sorted(files):
-            p=ROOT/rel
-            if not rel or (rel.split('/')[0] not in allowed and rel not in singles):
-                continue
-            # Keep obsolete pages and tools out even when an older checkout was overlaid.
-            if rel in ('docs/demo.html','scripts/build-demo.py','scripts/capture-previews.py','docs/PLATFORM-PREVIEWS.md') or rel.startswith('docs/screenshots/'):continue
-            if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(ROOT):continue
-            if {'target','node_modules','gen','__pycache__','out'} & set(Path(rel).parts):continue
-            if re.search(r'(?i)(\.sqlite(?:3)?(?:-(?:journal|wal|shm))?$|\.env|map-config\.local|keystore|\.jks$|\.p12$|\.p8$|\.key$|\.pem$|\.mobileprovision$|\.pyc$|\.pfx$|local\.properties$)',rel):continue
-            z.write(p,'WavePilot/'+rel)
-        require('WavePilot/.github/workflows/wavepilot.yml' in z.namelist(),'Workflow missing in source archive')
+def package_hashes():
+    for package in sorted(OUT.iterdir()):
+        if package.name.endswith(('.AppImage','.uab','.zip','.apk','.ipa','.dmg','.exe','.rpm','.deb','.app.tar.gz')):
+            with package.open('rb') as f:
+                digest=hashlib.file_digest(f,'sha256').hexdigest()
+            (OUT/(package.name+'.sha256')).write_text(digest+'  '+package.name+'\n',encoding='ascii',newline='\n')
+
+def portable(root,label):
+    arch=label.split('-')[1]
+    filename=f"WavePilot-Windows-Portable-{arch}-{version()['display']}.zip"
+    with ZipFile(OUT/filename,'w',ZIP_DEFLATED) as z:
+        for f in sorted(root.rglob('*')):
+            rel=f.relative_to(root)
+            if f.is_file() and (rel.parts[0] in ('Help','Licenses') or
+                    len(rel.parts)==1 and (f.name=='wavepilot.exe' or f.suffix.lower()=='.dll')):
+                z.write(f,rel.as_posix())
+        z.writestr('portable.flag','WavePilot\n')
 
 def check_windows_files(root, label):
     """Check the installed payload. The NSIS bootstrapper itself may be 32-bit."""
@@ -173,6 +168,7 @@ def check_windows_installer(installer, label):
     with TemporaryDirectory(prefix='wp-installer-') as directory:
         sp.run([tool,'x','-y','-bd','-bso0','-o'+directory,str(installer.resolve())],check=True)
         check_windows_files(Path(directory), label)
+        portable(Path(directory),label)
     print(f'{label}: verified EXE, VC++ runtime DLLs, help and licenses')
 
 def locate_desktop(target,label):
@@ -212,7 +208,17 @@ def expected(v,ipad,signed,iphone=False,adhoc=False):
             files[flavor.lower()+'-'+abi]=f'WavePilot-{flavor}-{abi}-{label}.apk'
     for device,wanted in [('ipad',ipad),('iphone',iphone)]:
         if wanted:files[device+'-arm64']=apple_filename(device,label,adhoc)
-    inventory=set(files.values())|{f'WavePilot-Source-{label}.zip'}
+    for arch in ('x86','x64','arm64'):
+        files['portable-'+arch]=f'WavePilot-Windows-Portable-{arch}-{label}.zip'
+    if os.getenv('INCLUDE_LINUX','true')=='true':
+        for arch in ('x86','x64','armv7','arm64'):
+            for ext in ('deb','rpm'):
+                files[f'linux-{arch}-{ext}']=f'WavePilot-Linux-{arch}-{label}.{ext}'
+            if os.getenv('INCLUDE_APPIMAGE','true')=='true':
+                files[f'linux-{arch}-appimage']=f'WavePilot-Linux-{arch}-{label}.AppImage'
+            if arch in ('x64','arm64') and os.getenv('INCLUDE_LINGLONG','true')=='true':
+                files[f'linux-{arch}-uab']=f'WavePilot-Linux-{arch}-{label}.uab'
+    inventory=set(files.values())
     if signed:inventory.add(f'WavePilot-macOS-universal-{label}.app.tar.gz')
     return files,inventory
 
@@ -237,7 +243,7 @@ def assemble():
     entries=list(OUT.iterdir())
     require(all(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<2**31 for p in entries),
             'Unexpected empty, oversized or invalid artifact')
-    got={p.name for p in entries}
+    got={p.name for p in entries if not (p.suffix=='.sha256' and p.stem in inventory)}
     require(got==inventory,f'Unexpected files: {got-inventory}, missing: {inventory-got}')
     url=f"https://github.com/{repo()}/releases/download/{v['tag']}/"
     data=dict(schema=1,repository=repo(),displayVersion=v['display'],version=v['version'],
@@ -250,6 +256,7 @@ def assemble():
             name=files[platform].replace('.dmg','.app.tar.gz')
             if name not in sigs:sigs[name]=sign(OUT/name,v['version'],pub)
             data['platforms'][platform]={'url':url+name,'signature':sigs[name]}
+    package_hashes()
     write_json(OUT/'latest.json',data)
     with (OUT/'SHA256SUMS.txt').open('w',encoding='utf-8') as f:
         for p in sorted(OUT.iterdir()):
@@ -278,14 +285,13 @@ def publish():
     require('refs/tags/'+tag not in tags.splitlines(),'Tag already exists')
     manifest=read_json(OUT/'latest.json')
     require(manifest['version']==v['version'] and manifest['repository']==repo(),'Stale upload manifest')
-    notes=manifest['notes']+'\n\nWindows x86 / x64 / ARM64 · macOS Universal · Android / AndroidPad 7.0+\n'
-    devices=[d for d in ('iPhone','iPad') if d.lower()+'-arm64' in manifest['downloads']]
-    if devices:
-        mode='仅支持描述文件内登记的设备。' if manifest['appleSigning']=='ad-hoc' else 'Unsigned IPA 需要用自己的 Apple 账户重新签名，不能直接安装。'
-        notes+=' / '.join(devices)+' · '+mode+'\n' 
-    notes+='\n请按平台选择安装包。校验值见 SHA256SUMS.txt。'
+    page=ROOT/'docs'/'releases'/(v['display']+'.md')
+    notes=os.getenv('WP_RELEASE_BODY','').strip().replace('\\n','\n')
+    if not notes and page.is_file():notes=page.read_text(encoding='utf-8-sig').strip()
+    if not notes:notes=os.getenv('WP_NOTES','').strip()
+    option='--notes='+notes if notes else '--generate-notes'
     gh('release','create',tag,'--draft','--target',os.environ['GITHUB_SHA'],'--title','WavePilot '+v['display'],
-       '--notes='+notes, *[str(p) for p in sorted(OUT.iterdir())])
+       option, *[str(p) for p in sorted(OUT.iterdir())])
     assets=json.loads(gh('release','view',tag,'--json','assets'))['assets']
     require({(p.name,p.stat().st_size) for p in OUT.iterdir()}==
             {(x['name'],x['size']) for x in assets if x['state'].lower()=='uploaded'},
@@ -294,6 +300,6 @@ def publish():
     print('Published https://github.com/'+repo()+'/releases/tag/'+tag)
 
 if __name__=='__main__':
-    commands={'plan':plan,'configure':configure,'source':source_zip,'desktop':locate_desktop,
+    commands={'plan':plan,'configure':configure,'hashes':package_hashes,'desktop':locate_desktop,
               'assemble':assemble,'publish':publish}
     commands[sys.argv[1]](*sys.argv[2:])

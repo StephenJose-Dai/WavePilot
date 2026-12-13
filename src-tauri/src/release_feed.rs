@@ -48,7 +48,21 @@ pub fn platform(os: &str, arch: &str, variant: &str) -> String {
         "aarch64" => "arm64-v8a",
         v => v,
     };
+    let cpu = match arch {
+        "x86_64" => "x64",
+        "aarch64" => "arm64",
+        "arm" => "armv7",
+        other => other,
+    };
     match os {
+        "windows" if variant == "portable" => format!("portable-{cpu}"),
+        "linux" => format!(
+            "linux-{cpu}-{}",
+            match variant {
+                "rpm" | "appimage" | "uab" => variant,
+                _ => "deb",
+            }
+        ),
         "windows" => format!("windows-{}", if arch == "x86" { "i686" } else { arch }),
         "macos" => format!("darwin-{arch}"),
         "ios" => {
@@ -129,6 +143,20 @@ pub fn evaluate(
             return Ok(json!({"status":"unavailable","latest":label}));
         };
         let expected_file = match key {
+            "portable-x64" | "portable-x86" | "portable-arm64" => {
+                format!("WavePilot-Windows-Portable-{}-{label}.zip", &key[9..])
+            }
+            name if name.starts_with("linux-") => {
+                let (cpu, ext) = name[6..].split_once('-').ok_or("未知 Linux 软件包")?;
+                if !matches!(cpu, "x64" | "x86" | "armv7" | "arm64")
+                    || !matches!(ext, "deb" | "rpm" | "appimage" | "uab")
+                    || (ext == "uab" && !matches!(cpu, "x64" | "arm64"))
+                {
+                    return Err("未知 Linux 软件包".into());
+                }
+                let ext = if ext == "appimage" { "AppImage" } else { ext };
+                format!("WavePilot-Linux-{cpu}-{label}.{ext}")
+            }
             "windows-i686" => format!("WavePilot-Windows-x86-{label}.exe"),
             "windows-x86_64" => format!("WavePilot-Windows-x64-{label}.exe"),
             "windows-aarch64" => format!("WavePilot-Windows-arm64-{label}.exe"),
@@ -216,6 +244,8 @@ mod tests {
     }
     #[test]
     fn routing() {
+        assert_eq!(platform("linux", "aarch64", "uab"), "linux-arm64-uab");
+        assert_eq!(platform("linux", "arm", "appimage"), "linux-armv7-appimage");
         assert_eq!(platform("windows", "x86", "desktop"), "windows-i686");
         assert_eq!(platform("macos", "aarch64", "desktop"), "darwin-aarch64");
         assert_eq!(platform("android", "arm", "android"), "android-armeabi-v7a");

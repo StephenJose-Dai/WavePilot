@@ -6,13 +6,36 @@
   },
   "bundle": {
     "windows": {
-      "bundleVCRuntime": true
+      "bundleVCRuntime": true,
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/welcome.bmp",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "installerHooks": "installer/steps.nsh",
+        "uninstallerHeaderImage": "installer/header.bmp"
+      }
     },
     "resources": {
       "../docs/Windows-Data.txt": "Help/WavePilot.txt",
       "../LICENSE": "Licenses/LICENSE.txt",
       "../NOTICE.md": "Licenses/NOTICE.md",
       "../ui/storage-licenses.txt": "Licenses/Storage.txt"
+    }
+  },
+  "app": {
+    "appDirectoriesOverride": {
+      "localData": "$LOCALDATA/roc.tw/.wavepilot",
+      "data": "$DATA/roc.tw/.wavepilot",
+      "config": "$CONFIG/roc.tw/.wavepilot",
+      "cache": "$CACHE/roc.tw/.wavepilot",
+      "log": "$LOCALDATA/roc.tw/.wavepilot/Logs"
     }
   }
 }

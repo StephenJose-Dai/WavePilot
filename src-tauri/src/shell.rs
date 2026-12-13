@@ -46,7 +46,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("wavepilot")
         .tooltip("频航 WavePilot")
         .show_menu_on_left_click(false)
-        .show_menu_on_right_click(false)
+        .show_menu_on_right_click(cfg!(target_os = "linux"))
         .on_tray_icon_event(move |icon, event| {
             if let TrayIconEvent::Click {
                 button,
@@ -84,7 +84,33 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-    builder.build(app)?;
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::menu::{Menu, MenuItem};
+        let open = MenuItem::with_id(app, "wp-open", "打开主界面", true, None::<&str>)?;
+        let menu = MenuItem::with_id(app, "wp-panel", "快捷操作", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "wp-quit", "退出软件", true, None::<&str>)?;
+        builder = builder
+            .menu(&Menu::with_items(app, &[&open, &menu, &quit])?)
+            .on_menu_event(|app, e| match e.id().as_ref() {
+                "wp-open" => restore(app),
+                "wp-quit" => {
+                    let _ = app.emit_to("main", "shell-quit", ());
+                }
+                "wp-panel" => {
+                    if let Some(p) = app.get_webview_window("tray-panel") {
+                        let _ = p.center();
+                        let _ = p.show();
+                        let _ = p.set_focus();
+                        let _ = app.emit_to("main", "tray-refresh", ());
+                    }
+                }
+                _ => {}
+            });
+    }
+    let icon = builder.build(app)?;
+    app.manage(icon);
+    let _ = app.emit_to("main", "tray-refresh", ());
     Ok(())
 }
 
@@ -126,7 +152,7 @@ pub fn shell_state(app: AppHandle) -> serde_json::Value {
     #[cfg(desktop)]
     return serde_json::json!({
         "desktop": true,
-        "tray": app.tray_by_id("wavepilot").is_some(),
+        "tray": app.try_state::<tauri::tray::TrayIcon>().is_some(),
         "autostart": app.autolaunch().is_enabled().ok(),
         "login": std::env::args_os().any(|a| a == "--autostart"),
         "pinned": app.get_webview_window("main").and_then(|w|w.is_always_on_top().ok()),
@@ -190,7 +216,7 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
+pub async fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
     if action == "quit" {
         app.exit(0);
         return Ok(false);
@@ -208,7 +234,8 @@ pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
                     let _ = w.emit("shell-quit", ());
                 }
                 "home" => restore(&app),
-                "radio" | "servers" | "logs" | "qso" | "status" | "pin" | "link" => {
+                "radio" | "servers" | "logs" | "qso" | "status" | "permissions" | "pin"
+                | "link" => {
                     if !matches!(target, "pin" | "link") {
                         restore(&app);
                     }
@@ -223,8 +250,8 @@ pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
             "toggle" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
             "toggle" => w.maximize(),
             "drag" => w.start_dragging(),
-            "hide" if app.tray_by_id("wavepilot").is_some() => w.hide(),
-            "hide" => return Err("系统托盘不可用，窗口已保留，请使用最小化。".into()),
+            "hide" if app.try_state::<tauri::tray::TrayIcon>().is_some() => w.hide(),
+            "hide" => return Err("系统托盘不可用，窗口已保留。".into()),
             "maximized" => return w.is_maximized().map_err(|e| e.to_string()),
             _ => return Err("未知窗口操作".into()),
         }
@@ -233,4 +260,22 @@ pub fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
     }
     #[cfg(mobile)]
     Err("移动端使用应用内窗口控制".into())
+}
+
+#[tauri::command]
+pub fn tray_status(
+    window: tauri::WebviewWindow,
+    status: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    static STATUS: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+    let mut state = STATUS.lock().ok()?;
+    if window.label() == "main" && status.is_some() {
+        *state = status;
+        return None;
+    }
+    if window.label() == "tray-panel" {
+        state.clone()
+    } else {
+        None
+    }
 }

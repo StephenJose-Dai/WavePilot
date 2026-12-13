@@ -400,32 +400,7 @@ fn os_display_name() -> String {
 
 mod volumes;
 
-#[tauri::command]
-async fn amap_region(key:String,lon:f64,lat:f64)->Result<Vec<String>,String>{
-    if !(-180.0..=180.0).contains(&lon)||!(-90.0..=90.0).contains(&lat)
-        ||key.is_empty()||key.len()>256||!key.bytes().all(|v|v.is_ascii_alphanumeric()||v==b'_'||v==b'-'){
-        return Err("auth".into());
-    }
-    let client=reqwest::Client::builder().timeout(Duration::from_secs(6))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"service")?;
-    let location=format!("{lon:.6},{lat:.6}");
-    let body:serde_json::Value=client.get("https://restapi.amap.com/v3/geocode/regeo")
-        .query(&[("key",key.as_str()),("location",location.as_str()),("extensions","base")])
-        .send().await.map_err(|e|if e.is_timeout(){"timeout"}else{"service"})?
-        .json().await.map_err(|_|"service")?;
-    if body["status"]!="1" {
-        return Err(match body["infocode"].as_str().unwrap_or_default(){
-            "10001"|"10013"=>"restKey","10009"=>"restType",
-            "10005"|"10006"=>"origin","10003"|"10004"|"10010"|"10014"|"10044"=>"quota",
-            "10007"=>"code",_=>"service"
-        }.into());
-    }
-    let a=&body["regeocode"]["addressComponent"];
-    let parts:Vec<String>=["province","city","district"].iter().filter_map(|k|a[*k].as_str())
-        .filter(|v|!v.is_empty()).map(str::to_owned).collect();
-    if parts.is_empty(){return Err("empty".into());}
-    Ok(parts)
-}
+mod amap;
 #[tauri::command]
 fn get_device_resources() -> DeviceResources {
     let mut system = System::new();
@@ -507,9 +482,9 @@ pub fn run() {
             storage::vault_open, storage::vault_finish_import, storage::vault_setting,
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
             updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
-            sync_hosts, amap_region, public_ip::get_public_ip, get_network_info, get_device_resources,
+            sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
-            shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
+            shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             link::start_link, link::stop_link, link::store_secret
         ])
         .run(tauri::generate_context!()).expect("启动失败");

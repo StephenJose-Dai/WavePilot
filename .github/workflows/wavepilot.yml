@@ -24,6 +24,22 @@ on:
         description: '构建 iPad IPA，默认由安装者重签'
         type: boolean
         default: true
+      linux:
+        description: '构建 Linux DEB / RPM（x86、x64、ARMv7、ARM64）'
+        type: boolean
+        default: true
+      appimage:
+        description: 'Linux 附加 AppImage 免安装包（四种架构，需勾选 Linux）'
+        type: boolean
+        default: true
+      linglong:
+        description: 'Linux 附加玲珑 UAB（x64、ARM64，需勾选 Linux）'
+        type: boolean
+        default: true
+      release_body:
+        description: '本次 Release 正文（Markdown，换行输入 \n，留空则读取版本说明文件或更新摘要）'
+        required: false
+        type: string
       notes:
         description: '更新说明，会显示在客户端确认框'
         required: false
@@ -39,6 +55,9 @@ env:
   PYTHONUTF8: '1'
   WP_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
   PUBLISH: ${{ inputs.publish }}
+  INCLUDE_APPIMAGE: ${{ inputs.linux && inputs.appimage }}
+  INCLUDE_LINGLONG: ${{ inputs.linux && inputs.linglong }}
+  INCLUDE_LINUX: ${{ inputs.linux }}
   INCLUDE_IPAD: ${{ inputs.ipad }}
   INCLUDE_IPHONE: ${{ inputs.iphone }}
   IOS_SIGNED: ${{ inputs.apple_ad_hoc }}
@@ -73,17 +92,6 @@ jobs:
           python tests/release_test.py
           cargo test --locked --manifest-path tests/feed/Cargo.toml
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
-      - name: Archive the versioned source tree
-        env:
-          WP_VERSION: ${{ steps.plan.outputs.display }}
-        run: python scripts/ci/release.py source
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wp-source
-          path: out/*.zip
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
 
   desktop:
     needs: prepare
@@ -168,6 +176,7 @@ jobs:
         run: rm -f ui/map-config.local.js
       - name: Verify architectures and collect
         run: python scripts/ci/release.py desktop "$WP_TARGET" "$WP_LABEL"
+      - run: python scripts/ci/release.py hashes
       - uses: actions/upload-artifact@v7
         with:
           name: wp-${{ matrix.label }}
@@ -258,10 +267,11 @@ jobs:
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: python scripts/ci/mobile.py android-sign "$FLAVOR"
+      - run: python scripts/ci/release.py hashes
       - uses: actions/upload-artifact@v7
         with:
           name: wp-${{ matrix.flavor }}
-          path: out/*.apk
+          path: out/*
           if-no-files-found: error
           compression-level: 0
           overwrite: true
@@ -327,19 +337,102 @@ jobs:
         shell: bash
         run: rm -f ui/map-config.local.js
       - run: python scripts/ci/mobile.py apple-collect "$DEVICE"
+      - run: python scripts/ci/release.py hashes
       - uses: actions/upload-artifact@v7
         with:
           name: wp-${{ matrix.device }}
-          path: out/*.ipa
+          path: out/*
           if-no-files-found: error
           compression-level: 0
           overwrite: true
 
+  linux:
+    needs: prepare
+    if: inputs.linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [x86, x64, armv7, arm64]
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: python3 scripts/ci/release.py configure desktop
+      - name: Configure AMap
+        env:
+          AMAP_KEY: ${{ secrets.AMAP_KEY }}
+          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
+          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+        run: node scripts/prepare-map-config.mjs --from-actions
+      - name: Build and inspect Linux packages
+        run: mkdir -p out && docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh ${{ matrix.cpu }}
+      - name: Build type 2 AppImage and verify SquashFS
+        if: inputs.appimage
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y squashfs-tools desktop-file-utils
+          python3 scripts/ci/linux_extra.py appimage ${{ matrix.cpu }}
+      - run: python3 scripts/ci/release.py hashes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-linux-${{ matrix.cpu }}
+          path: out/*
+          compression-level: 0
+          if-no-files-found: error
+
+  linglong:
+    needs: [prepare, linux]
+    if: inputs.linux && inputs.linglong
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {cpu: x64, runner: ubuntu-24.04, arch: amd64}
+          - {cpu: arm64, runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      WP_VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: wp-linux-${{ matrix.cpu }}
+          path: input
+      - name: Prepare verified binary and Linglong manifest
+        run: python3 scripts/ci/linux_extra.py prepare ${{ matrix.cpu }}
+      - name: Build distribution UAB on native CPU
+        run: |
+          image="registry.cn-hangzhou.aliyuncs.com/linyaps/builder:1.13.8_${{ matrix.arch }}"
+          docker pull "$image"
+          sudo chown -R "$(docker run --rm --entrypoint id "$image" -u)" ll-project
+          docker run --rm --privileged -v "$PWD/ll-project:/work" -w /work --entrypoint /bin/bash "$image" -ec 'll-builder build && ll-builder export'
+          sudo chown -R "$(id -u):$(id -g)" ll-project
+          python3 scripts/ci/linux_extra.py collect ${{ matrix.cpu }}
+          python3 scripts/ci/release.py hashes
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-linglong-${{ matrix.cpu }}
+          path: out/*
+          compression-level: 0
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, desktop, android, apple]
+    needs: [prepare, desktop, android, apple, linux, linglong]
     if: >-
       ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
       needs.desktop.result == 'success' && needs.android.result == 'success' &&
+      (needs.linux.result == 'success' || (!inputs.linux && needs.linux.result == 'skipped')) &&
+      (needs.linglong.result == 'success' || ((!inputs.linux || !inputs.linglong) && needs.linglong.result == 'skipped')) &&
       (needs.apple.result == 'success' || (!inputs.ipad && !inputs.iphone && needs.apple.result == 'skipped')) }}
     permissions:
       contents: write
@@ -376,4 +469,6 @@ jobs:
       - name: Create draft at the selected commit, verify uploads, then publish as Latest
         env:
           GH_TOKEN: ${{ github.token }}
+          WP_RELEASE_BODY: ${{ inputs.release_body }}
+          WP_NOTES: ${{ inputs.notes }}
         run: python scripts/ci/release.py publish

@@ -253,13 +253,22 @@ stub="""({ready,login,auto,desktop=true})=>{
       commit();return;
     }
     window.ops.push([name,p]);
-    if(name==='shell_state')return {desktop,tray:desktop,autostart:localStorage.getItem('test.os.start')==='1',maximized:false,pinned:false,login};
+    if(name==='shell_state')return {desktop,tray:false,autostart:localStorage.getItem('test.os.start')==='1',maximized:false,pinned:false,login};
     if(name==='set_window_pinned'){
       if(window.pinError)throw new Error('pin rejected');
       if(window.pinIgnored)return !p.enabled;
       return p.enabled;
     }
-    if(name==='amap_region')return ['福建省','泉州市','测试区'];
+    if(name==='amap_region'){
+      if(p.key==='test-key')throw 'restType';
+      return ['福建省','泉州市','测试区'];
+    }
+    if(name==='amap_static'){
+      if(p.key==='test-key')throw 'restType';
+      const canvas=document.createElement('canvas');canvas.width=p.width;canvas.height=p.height;
+      return Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),ch=>ch.charCodeAt(0)).buffer;
+    }
+    if(name==='get_device_resources')return {model:'MOCK-MAINBOARD'};
     if(name==='get_network_info')return {serverIps:[]};
     if(name==='lookup_radioid_user')return {callsign:'T3STE',dmrId:'1234567'};
     if(name==='lookup_brandmeister_profile')return {accountFound:false};
@@ -290,7 +299,7 @@ def amap_credentials(b):
     frame=(root/'src-tauri/src/amap.html').read_text()
     for mode in ['legacy','paired','empty','error','timeout','bad-code','overseas','geo-fail','geo-key','geo-rest']:
         p=new(b)
-        secret='test-code' if mode=='paired' else ''
+        secret='test-code' if mode in ('paired','geo-rest') else ''
         key='' if mode=='empty' else 'test-key'
         p.add_init_script("if(window===top){("+stub+")({ready:false,login:false,auto:false})}")
         requests=[]
@@ -563,6 +572,39 @@ def storage_and_about(b):
     }"""),'database IPC for preferences, QSOs and segments excludes typed credentials and exact position')
     p.close()
 
+def permission_routes(b):
+    for width,desktop in [(1366,True),(1024,False),(390,False)]:
+        p=client(b,width,850,desktop)
+        if width<=700:
+            p.click('.mobile-more-item')
+            p.click('.more-card[data-page=permissions]')
+        else:
+            p.click('.nav-item[data-page=permissions]')
+        wait_ui(p,"currentPage==='permissions'&&$('accessResults').childElementCount>=8")
+        check(p.locator('#accessRefresh').is_visible() and
+              p.evaluate("$('accessCard').getBoundingClientRect().right<=innerWidth"),'permission page reachable '+str(width))
+        p.evaluate("navigate('about')")
+        for img in p.locator('.qr-grid img').all():
+            img.click()
+        check(p.url==app_url and len(p.context.pages)==1 and p.evaluate("!ops.some(o=>o[0].includes('open_url'))"),'QR images stay in app '+str(width))
+        p.close()
+
+def single_key_map(b):
+    p=new(b)
+    p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
+    p.goto(app_url)
+    p.evaluate("window.WAVEPILOT_MAP_CONFIG={amapKey:'web-service-only'}")
+    p.click('#allowGps')
+    wait_ui(p,"amapComplete&&mapOwnPosition.region.includes('泉州市')")
+    check(p.evaluate("""!amapFrame&&!!document.querySelector('.rest-map')&&
+         ['amap_region','amap_static'].every(n=>ops.some(([cmd,a])=>cmd===n&&a.key==='web-service-only'))"""),'single Web Service key for AMap raster and reverse geocoding')
+    p.evaluate("$('stationMapZoomIn').click()")
+    wait_ui(p,"amapComplete&&ops.some(([n,a])=>n==='amap_static'&&a.zoom===12)")
+    p.evaluate("navigate('accounts')")
+    check(p.evaluate("$('profileDescription').value==='WavePilot'&&!document.querySelector('.qr-grid a,.qr-grid [data-external-url]')"),'fixed description and inert QR images')
+    check(p.evaluate("weatherCodeText['zh-CN'][51]==='轻微细雨'&&Object.keys(weatherCodeText.en).length===28"),'complete weather vocabulary')
+    p.close()
+
 def tray_panel(b):
     ctx=b.new_context(viewport={"width":1440,"height":960})
     p=ctx.new_page()
@@ -571,8 +613,13 @@ def tray_panel(b):
     p.add_init_script("("+stub+")({ready:true,login:false,auto:true})")
     p.goto(app_url)
     receive_first(p)
-    p.evaluate("events['tray-command']({payload:'status'})")
-    wait_ui(p,"currentPage==='status'&&$('accessResults').childElementCount>=8")
+    p.evaluate("events['tray-command']({payload:'pin'})")
+    wait_ui(p,"shell.pinned && !pinBusy")
+    for target in ('servers','qso','logs','radio'):
+        p.evaluate("target=>events['tray-command']({payload:target})",target)
+        wait_ui(p,"currentPage==='"+target+"'")
+    p.evaluate("events['tray-command']({payload:'permissions'})")
+    wait_ui(p,"currentPage==='permissions'&&$('accessResults').childElementCount>=8")
     check(p.evaluate("$('accessResults').textContent.includes('麦克风')"),'permissions via tray')
     panel=p.context.new_page()
     panel.route('http://tauri.localhost/**',app_asset)
@@ -604,7 +651,7 @@ def pinning(b):
     p.evaluate('window.pinIgnored=false')
     pin.press('Space')
     wait_ui(p,"shell.pinned && !pinBusy")
-    check(p.evaluate("storage.getItem(pinKey)==='1' && $('winPin').title==='取消置顶' && ops.at(-1)[0]==='set_window_pinned' && ops.at(-1)[1].enabled"),'pin from keyboard persists after confirmation')
+    check(p.evaluate("storage.getItem(pinKey)==='1' && $('winPin').title==='取消置顶' && ops.filter(o=>o[0]==='set_window_pinned').at(-1)[1].enabled"),'pin from keyboard persists after confirmation')
     p.reload()
     wait_ui(p,'shell.pinned && !pinBusy')
     check(p.evaluate("ops.filter(o=>o[0]==='set_window_pinned'&&o[1].enabled).length===1 && !connected"),'restore pinned on startup without login')
@@ -753,7 +800,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        permission_routes(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

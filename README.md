@@ -36,6 +36,9 @@
 | 平台 | 构建目标 | 安装方式 |
 |---|---|---|
 | [Windows](https://stephenjose-dai.github.io/WavePilot/?device=Windows#downloads) | Windows 10 x86、x64、ARM64，Windows 11 x64、ARM64 | 运行对应的 NSIS EXE，需要 WebView2。当前不支持 Windows 7 |
+| [Windows 免安装](https://stephenjose-dai.github.io/WavePilot/?device=Portable#downloads) | x86、x64、ARM64 | 完整解压后运行 wavepilot.exe，仍需 WebView2 |
+| [Linux](https://stephenjose-dai.github.io/WavePilot/?device=Linux#downloads) | x86、x64、ARMv7、ARM64 | DEB、RPM、AppImage，含树莓派对应架构。玲珑 UAB 限 x64 和 ARM64，见[系统依赖](docs/manual.html#linux) |
+| [鸿蒙兼容设备](https://stephenjose-dai.github.io/WavePilot/?device=HarmonyOS#downloads) | 仅支持 APK 的设备 | Android 通用包，不含原生 HAP |
 | [macOS](https://stephenjose-dai.github.io/WavePilot/?device=macOS#downloads) | Intel 与 Apple Silicon | 打开 Universal DMG，拖入「应用程序」。默认本地签名，未公证 |
 | [iPhone](https://stephenjose-dai.github.io/WavePilot/?device=iPhone#downloads) | iOS 15+，ARM64 | iPhone 专用 IPA，默认需个人重签 |
 | [iPad](https://stephenjose-dai.github.io/WavePilot/?device=iPad#downloads) | iPadOS 15+，ARM64 | iPad 专用 IPA，默认需个人重签 |
@@ -100,15 +103,28 @@
 | `publish` | 默认关闭。启用后全部选定平台构建和校验通过才发布 |
 | `iphone`、`ipad` | 默认都开启。可单独选择设备 |
 | `apple_ad_hoc` | 默认关闭。仅在有证书、描述文件且确认设备隐私时打开 |
-| `notes` | 客户端更新提示及 Release 使用的版本说明 |
+| `notes` | 客户端更新提示 |
+| linux | 默认开启，生成四种架构的 DEB 和 RPM |
+| appimage | Linux 附加免安装版，默认开启 |
+| linglong | Linux 附加玲珑 UAB，仅 x64 和 ARM64，默认开启 |
+| release_body | 本次 Release 的 Markdown 正文，换行可输入 \n。留空时优先读 docs/releases/版本号.md，再用 notes，最后由 GitHub 自动生成 |
+
+本地构建 Linux 请使用独立源码副本，准备 Docker 和 Node.js。执行以下命令，替换所需版本号及架构（x86、x64、armv7、arm64）。
+
+```bash
+export WP_VERSION=26.12.13.2000 GITHUB_REPOSITORY=StephenJose-Dai/WavePilot
+python3 scripts/ci/release.py configure desktop
+docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh arm64
+# 可选，需要安装 squashfs-tools 和 desktop-file-utils
+python3 scripts/ci/linux_extra.py appimage arm64
+python3 scripts/ci/release.py hashes
+```
 
 首次试编译不必配置密钥。下载本次运行底部的 **Artifacts**，解压后按平台安装或重签。正式发布前要先生成并保存 Android 长期签名。参见 [发布配置和常见错误](docs/WavePilot-GitHub-Setup.md)。
 
 ### 配置高德地图
 
-各平台的安装包均可直连高德。在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 新增 `AMAP_KEY`，填入 **Web 端（JS API）** 的 Key。原本支持单 Key 的应用只需这一项。对[要求配套安全密钥的 Key](https://lbs.amap.com/api/javascript-api-v2/guide/abc/jscode)，再添加 `AMAP_SECURITY_CODE`。未配置时仍可构建，标准地图会提示缺少 Key。加载失败后可在地图上点击「重新加载」。
-
-底图正常但地名解析报错时，先核对 JS API Key 对应的安全密钥和来源限制。可另行申请高德 **Web 服务** 类型的 Key，写入 Actions Secret `AMAP_WEB_SERVICE_KEY`，再重新打包。与 `AMAP_KEY` 使用不同的值。本机系统定位的 JS 逆地理编码遇到授权、插件或网络错误时，客户端可直连高德 [Web 服务逆地理编码](https://lbs.amap.com/api/webservice/guide/api/georegeo/) 查询省市区。不会发送登记地址，也不会用登记地替代实时坐标。客户端密钥可被提取，请单独设置配额。
+在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 将高德 **Web 服务** 类型的 Key 填入 `AMAP_KEY`，确保已开通静态地图 API 和逆地理编码 API。只用这一项即可，`AMAP_SECURITY_CODE` 留空，无须设置 `AMAP_WEB_SERVICE_KEY`。重新运行打包工作流后生效。
 
 工作流将配置写入安装包。仓库、源码附件、下载页与使用手册不含这些凭据值，但客户端中的凭据仍可被提取。建议为 WavePilot 单独创建 Key 并限制用量。详见 [地图配置与验证](docs/MAP-LAYERS.md)。
 
@@ -148,7 +164,7 @@ Windows 安装包使用 Visual Studio 中对应架构的 Visual C++ 运行库。
 
 #### Windows 数据存放位置
 
-按 Win + R 输入 `%LOCALAPPDATA%\club.daishenghui.wavepilot`。打开 `Data` 子目录可见两个加密的 SQLite 文件。详见 [Windows 数据说明](docs/Windows-Data.txt)，安装后也可打开 `Help\WavePilot.txt`。
+按 Win + R 输入 `%LOCALAPPDATA%\roc.tw\.wavepilot`。打开 `Data` 子目录可见两个加密的 SQLite 文件。详见 [Windows 数据说明](docs/Windows-Data.txt)，安装后也可打开 `Help\WavePilot.txt`。
 
 ### 加密存储与旧版升级
 
@@ -237,7 +253,7 @@ python tests/site.py
 
 正式发布前运行 `python scripts/setup-android.py` 生成免费的自签名密钥。把四项密钥配置到 GitHub Actions Secrets，并离线备份 JKS 与密码。完整操作见 [配置教程](docs/WavePilot-GitHub-Setup.md)。
 
-- 自动发布包含独立源码 ZIP、选定平台的文件、`latest.json` 和 `SHA256SUMS.txt`。所有目标启用时共 16 个平台文件，其中默认有两份待重签 IPA。
+全选生成 33 个分发包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 APK、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
 - 客户端在「关于软件 → 软件更新」检查正式版，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。确认更新后才会下载或打开对应页面。
 - 开启桌面更新签名后，程序在安装前验证版本与签名。未配置时，用户通过系统下载安装。Android 使用同一签名升级，iPhone 与 iPad 仍需按签名渠道处理。
 - 下载中心和手册使用 GitHub Pages。首次在 **Settings → Pages → Deploy from a branch** 选择默认分支和 `/docs` 目录。下载页从 GitHub 的 Latest Release 读取实际附件，不需要维护下载 URL。

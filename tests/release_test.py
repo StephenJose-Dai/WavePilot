@@ -22,26 +22,15 @@ class ReleaseTests(unittest.TestCase):
         },clear=True)]:
             p.start()
             self.addCleanup(p.stop)
-    def test_source_excludes_retired_pages_and_local_secrets(self):
-        keep=['README.md','.github/workflows/wavepilot.yml','ui/index.html',
-              'docs/index.html','docs/manual.html','docs/web/download.js','ui/map-config.example.js']
-        stale=['docs/demo.html','WavePilot-Demo.html','WavePilot-MultiPlatform-Demo.html',
-               'scripts/build-demo.py','scripts/capture-previews.py','docs/screenshots/demo-mode-entry.png',
-               'docs/PLATFORM-PREVIEWS.md','ui/map-config.local.js',
-               'ui/config.sqlite3','src-tauri/logs.sqlite3-wal','docs/logs.sqlite3-journal']
-        for name in keep+stale:
-            target=self.tmp/name
-            target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_text('test fixture',encoding='utf-8')
-        tracked='\0'.join(keep+stale).encode()
-        with patch.object(r,'ROOT',self.tmp),patch.object(r,'configure') as config, \
-             patch.object(r.sp,'check_output',return_value=tracked),patch.object(r.sp,'run') as run:
-            r.source_zip()
-            config.assert_called_once_with('source')
-            run.assert_not_called()
-        with ZipFile(next(self.out.glob('*.zip'))) as archive:
-            self.assertEqual(set(archive.namelist()),{'WavePilot/'+name for name in keep})
-
+    def test_portable(self):
+        (self.tmp/'wavepilot.exe').write_bytes(b'app')
+        (self.tmp/'uninstall.exe').write_bytes(b'nsis')
+        r.portable(self.tmp,'Windows-x64')
+        with ZipFile(next(self.out.glob('*.zip'))) as z:
+            self.assertEqual(set(z.namelist()),{'portable.flag','wavepilot.exe'})
+        r.package_hashes()
+        self.assertTrue(next(self.out.glob('*.zip.sha256')).is_file())
+        self.assertFalse(any('Source' in f for f in r.expected(r.version(),False,False)[1]))
     def test_windows_installer_payload(self):
         import struct
         for name in ('Help/WavePilot.txt','Licenses/LICENSE.txt','Licenses/NOTICE.md'):
@@ -101,11 +90,19 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(mobile.apk_abis(a),set(abis))
     def fill(self):
         files,inventory=r.expected(r.version(),True,False)
-        self.assertEqual(len(set(files.values())),15)
+        self.assertEqual(len(set(files.values())),32)
         for name in inventory:(self.out/name).write_bytes(name.encode())
+    def test_formats(self):
+        for linux in (False,True):
+            for app in (False,True):
+                for ll in (False,True):
+                    with patch.dict(os.environ,INCLUDE_LINUX=str(linux).lower(),INCLUDE_APPIMAGE=str(app).lower(),INCLUDE_LINGLONG=str(ll).lower()):
+                        files,items=r.expected(r.version(),False,False)
+                        self.assertEqual(len(items),17+linux*(8+4*app+2*ll))
+                        self.assertNotIn('linux-armv7-uab',files)
     def test_distribution(self):
         files,inventory=r.expected(r.version(),False,True)
-        self.assertEqual(len(inventory),16)
+        self.assertEqual(len(inventory),32)
         self.assertNotIn('ipad-arm64',files)
         self.assertEqual(files['darwin-x86_64'],files['darwin-aarch64'])
         self.assertNotEqual(files['android-x86'],files['androidpad-x86'])
@@ -125,7 +122,7 @@ class ReleaseTests(unittest.TestCase):
         for ipad,iphone in [(True,False),(False,True),(True,True),(False,False)]:
             for adhoc in [False,True]:
                 files,inventory=r.expected(r.version(),ipad,False,iphone,adhoc)
-                self.assertEqual(len(inventory),15+ipad+iphone)
+                self.assertEqual(len(inventory),31+ipad+iphone)
                 for key,enabled in [('iphone',iphone),('ipad',ipad)]:
                     self.assertEqual(key+'-arm64' in files,enabled)
                     if enabled:self.assertEqual('Unsigned' in files[key+'-arm64'],not adhoc)
@@ -166,6 +163,9 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(r.sp,'check_output',side_effect=gh):r.publish()
         self.assertTrue('--draft' in calls[-3] and os.environ['GITHUB_SHA'] in calls[-3])
         self.assertTrue('--draft=false' in calls[-1] and '--latest' in calls[-1])
+        self.assertIn('--generate-notes',calls[-3])
+        with patch.dict(os.environ,{'WP_RELEASE_BODY':r'## 本次更新\n- 改进托盘'}),patch.object(r.sp,'check_output',side_effect=gh):r.publish()
+        self.assertIn('--notes=## 本次更新\n- 改进托盘',calls[-3])
         for prior in ['v26.12.13.0105','v27.01.01.0000']:
             with patch.object(r.sp,'check_output',return_value=prior) as proc:
                 with self.assertRaises(ValueError):r.publish()

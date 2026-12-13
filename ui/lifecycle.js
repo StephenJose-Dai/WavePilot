@@ -10,16 +10,18 @@ const errorText=e=>String(e?.message||e);
 
 let trayChannel;
 function syncTray(){
-  if(!trayChannel)return;
-  trayChannel.postMessage({type:'status',mode:$('modeSelect').value,node:selectedHost()?.name,
-    connected,connecting,pinned:shell.pinned,ready:!$('gpsGate').classList.contains('visible')});
+  if(!nativeApp||!shell.desktop)return;
+  const status={type:'status',mode:$('modeSelect').value,node:selectedHost()?.name,
+    connected,connecting,pinned:shell.pinned,ready:!$('gpsGate').classList.contains('visible')};
+  invoke('tray_status',{status}).catch(()=>{});
+  trayChannel?.postMessage(status);
 }
 async function initTray(){
-  if(!shell.desktop||!shell.tray)return;
-  if(window.BroadcastChannel){
+  if(!shell.desktop)return;
+  try{if(window.BroadcastChannel){
     trayChannel=new BroadcastChannel('wp-tray-v1');
     trayChannel.onmessage=e=>{if(e.data?.type==='query')syncTray();};
-  }
+  }}catch{trayChannel=null;}
   await window.__TAURI__.event.listen('tray-refresh',syncTray);
   await window.__TAURI__.event.listen('tray-command',async({payload})=>{
     if(payload==='pin')await setPinned(!shell.pinned,true);
@@ -27,7 +29,7 @@ async function initTray(){
       if(!connecting&&!quitting&&!$('gpsGate').classList.contains('visible')){
         if(connected)await disconnectLink();else await connectLink(false);
       }
-    }else if(['radio','servers','status','logs','qso'].includes(payload))navigate(payload);
+    }else if(['radio','servers','status','permissions','logs','qso'].includes(payload))navigate(payload);
     syncTray();
   });
   syncTray();
@@ -92,13 +94,10 @@ async function windowAction(action){
 }
 function askToClose(){
   if(!shell.desktop||$('exitBox').open||quitting)return;
-  const tray=shell.desktop&&shell.tray;
-  $('exitQuestion').textContent=shell.desktop?'是否退出软件？':'关闭当前窗口？';
-  $('exitExplanation').textContent=shell.desktop?
-    tray?'选择“是”将断开连接并退出。选择“否”只关闭窗口，软件继续运行，请从系统托盘重新打开。':'系统托盘不可用。选择“是”退出软件，选择“否”最小化到任务栏。':
-    '选择“是”结束本次会话，选择“否”收起应用内窗口。';
-  $('exitNo').textContent=shell.desktop?(tray?'否，关闭到托盘':'否，最小化'):'否，收起窗口';
-  $('exitYes').textContent=shell.desktop?'是，退出软件':'是，结束会话';
+  $('exitQuestion').textContent='是否退出软件？';
+  $('exitExplanation').textContent='选择“是”将断开连接并退出软件。选择“否”仅关闭窗口，软件继续在后台运行，可从系统托盘重新打开。';
+  $('exitNo').textContent='否，关闭窗口';
+  $('exitYes').textContent='是，退出软件';
   $('exitBox').showModal();
 }
 async function quitApp(){
@@ -135,7 +134,7 @@ async function bindShell(){
   $('exitCancel').onclick=()=>$('exitBox').close();
   $('exitNo').onclick=()=>{
     $('exitBox').close();
-    windowAction(shell.desktop&&!shell.tray?'minimize':'hide');
+    windowAction('hide');
   };
   $('exitYes').onclick=async()=>{
     $('exitBox').close();
@@ -188,7 +187,7 @@ function nodeConfig(){
   const iaxUser=$('iaxUser').value.trim();
   if(mode==='IAX'&&!iaxUser)throw Error('请在高级参数中填写 IAX2 注册用户名');
   return {mode,iaxUser,name:host.name,host:host.address,port:+host.port,callsign,dmrId,essid:$('accountEssid').value,
-    auth,module:$('moduleSelect').value,cc:+$('ccSelect').value,target,ipv6:$('ipv6Toggle').checked};
+    auth,profileUrl:$('profileUrl').value.trim(),module:$('moduleSelect').value,cc:+$('ccSelect').value,target,ipv6:$('ipv6Toggle').checked};
 }
 async function saveNetworkSecret(forget=false){
   if($('keyringRow').hidden||(!forget&&!$('rememberSecret').checked))return true;

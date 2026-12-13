@@ -2,16 +2,16 @@
 const $ = id => document.getElementById(id);
 const MODES = ['DMR','M17','YSF','FCS','P25','NXDN','REF','XRF','DCS','IAX'];
 const PAGE_TITLES_BY_LANG = {
-  'zh-CN':{radio:'电台控制台',servers:'服务器列表',qso:'通联记录',status:'设备状态',accounts:'账户与身份',audio:'音频与设备',plugins:'声码器与插件',location:'位置与地图',logs:'系统日志',about:'关于软件',more:'更多功能'},
-  'zh-TW':{radio:'電台控制台',servers:'伺服器列表',qso:'通聯記錄',status:'設備狀態',accounts:'帳戶與身份',audio:'音訊與設備',plugins:'聲碼器與外掛',location:'位置與地圖',logs:'系統日誌',about:'關於軟體',more:'更多功能'},
-  en:{radio:'Radio Console',servers:'Server List',qso:'QSO Records',status:'Device Status',accounts:'Accounts & Identity',audio:'Audio & Devices',plugins:'Vocoders & Plugins',location:'Location & Map',logs:'System Logs',about:'About',more:'More'}
+  'zh-CN':{radio:'电台控制台',servers:'服务器列表',qso:'通联记录',status:'设备状态',permissions:'权限查看',accounts:'账户与身份',audio:'音频与设备',plugins:'声码器与插件',location:'位置与地图',logs:'系统日志',about:'关于软件',more:'更多功能'},
+  'zh-TW':{radio:'電台控制台',servers:'伺服器列表',qso:'通聯記錄',status:'設備狀態',permissions:'權限查看',accounts:'帳戶與身份',audio:'音訊與設備',plugins:'聲碼器與外掛',location:'位置與地圖',logs:'系統日誌',about:'關於軟體',more:'更多功能'},
+  en:{radio:'Radio Console',servers:'Server List',qso:'QSO Records',status:'Device Status',permissions:'Permissions',accounts:'Accounts & Identity',audio:'Audio & Devices',plugins:'Vocoders & Plugins',location:'Location & Map',logs:'System Logs',about:'About',more:'More'}
 };
 const PAGE_TITLES = PAGE_TITLES_BY_LANG['zh-CN'];
 
 const defaultState = {
   fontScale:100,
   mode:'DMR',host:'',module:'A',slot:'2',cc:'0',tgid:'91',privateCall:false,can:'0',m17Rate:'Voice Full',ysfMode:'VW',ysfRate:'Voice Full',p25Target:'31153',nxdnTarget:'10',nxdnRan:'0',iaxNode:'',
-  callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261213',packageId:'WavePilot_Tauri',dmrOptions:'',
+  callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261213',packageId:'MMDVM_WavePilot',dmrOptions:'',
   micGain:50,outputVolume:70,agc:true,swtx:true,swrx:true,noiseSuppression:true,echoCancellation:true,recording:false,recordUplink:true,recordDownlink:true,recordFormat:'WAV · PCM 16-bit',recordPath:'Recordings/',captureDevice:'系统默认麦克风',playbackDevice:'系统默认扬声器',modemType:'None',modemBaud:'115200',ipv6:true,mmdvmDirect:false,language:'zh-CN',theme:'dark',
   serverSource:'official',customServer:'',syncPolicy:'启动时检查 + 手动同步',pluginSource:'pizzanbeer',pluginUrl:'',pluginArch:'Windows x64',logRetentionYears:2,logRetentionDays:0,logRetentionHours:0,logRetentionMinutes:0,logRetentionSeconds:0,
   autoConnect:true,credentialScope:'auto',savedNodes:{},selectedHosts:{},manualHosts:{},gpsMode:'',gpsLat:null,gpsLon:null
@@ -30,7 +30,14 @@ function applyFontScale(value){
 }
 function restoreSettings(){
 state={...defaultState,...JSON.parse(storage.getItem('wavepilot-app-full')||'{}')};
-state.softwareId='20261213';state.packageId='WavePilot_Tauri';
+const oldDescription=state.profileDescription;
+state.profileDescription='WavePilot';
+state.softwareId='20261213';state.packageId='MMDVM_WavePilot';
+if(oldDescription&&oldDescription!=='WavePilot'){
+  const old=JSON.parse(storage.getItem('wavepilot-app-full')||'{}');
+  delete old.profileDescription;
+  storage.setItem('wavepilot-app-full',JSON.stringify(old)).catch(()=>{});
+}
 applyFontScale(state.fontScale);
 if(state.callsign==='N0CALL'){state.callsign='';if(state.mycall==='N0CALL')state.mycall='';}
 if(!state.pluginSource||state.pluginSource==='builtin')state.pluginSource='pizzanbeer';
@@ -82,9 +89,9 @@ const I18N = {
   }
 };
 const weatherCodeText = {
-  'zh-CN':{0:'晴',1:'少云',2:'多云',3:'阴',45:'雾',48:'冻雾',51:'小毛毛雨',53:'毛毛雨',55:'浓毛毛雨',61:'小雨',63:'中雨',65:'大雨',71:'小雪',73:'中雪',75:'大雪',80:'阵雨',81:'较强阵雨',82:'暴雨',95:'雷暴'},
-  'zh-TW':{0:'晴',1:'少雲',2:'多雲',3:'陰',45:'霧',48:'凍霧',51:'毛毛雨',53:'毛毛雨',55:'濃毛毛雨',61:'小雨',63:'中雨',65:'大雨',71:'小雪',73:'中雪',75:'大雪',80:'陣雨',81:'較強陣雨',82:'暴雨',95:'雷暴'},
-  en:{0:'Clear',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Drizzle',53:'Drizzle',55:'Dense drizzle',61:'Rain',63:'Rain',65:'Heavy rain',71:'Snow',73:'Snow',75:'Heavy snow',80:'Rain showers',81:'Rain showers',82:'Heavy showers',95:'Thunderstorm'}
+  'zh-CN':{0:'晴',1:'晴间多云',2:'多云',3:'阴',45:'雾',48:'冻雾',51:'轻微细雨',53:'中等细雨',55:'较强细雨',56:'轻微冻细雨',57:'较强冻细雨',61:'小雨',63:'中雨',65:'大雨',66:'轻微冻雨',67:'强冻雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'小阵雨',81:'中等阵雨',82:'强阵雨',85:'小阵雪',86:'强阵雪',95:'雷暴',96:'雷暴伴冰雹',99:'雷暴伴强冰雹'},
+  'zh-TW':{0:'晴',1:'晴時多雲',2:'多雲',3:'陰',45:'霧',48:'凍霧',51:'輕微細雨',53:'中等細雨',55:'較強細雨',56:'輕微凍細雨',57:'較強凍細雨',61:'小雨',63:'中雨',65:'大雨',66:'輕微凍雨',67:'強凍雨',71:'小雪',73:'中雪',75:'大雪',77:'米雪',80:'小陣雨',81:'中等陣雨',82:'強陣雨',85:'小陣雪',86:'強陣雪',95:'雷暴',96:'雷暴伴冰雹',99:'雷暴伴強冰雹'},
+  en:{0:'Clear',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Rime fog',51:'Light drizzle',53:'Moderate drizzle',55:'Dense drizzle',56:'Light freezing drizzle',57:'Dense freezing drizzle',61:'Light rain',63:'Moderate rain',65:'Heavy rain',66:'Light freezing rain',67:'Heavy freezing rain',71:'Light snow',73:'Moderate snow',75:'Heavy snow',77:'Snow grains',80:'Light rain showers',81:'Moderate rain showers',82:'Violent rain showers',85:'Light snow showers',86:'Heavy snow showers',95:'Thunderstorm',96:'Thunderstorm with hail',99:'Thunderstorm with heavy hail'}
 };
 let currentPage='radio';
 let weatherCache={},weatherSequence=0;
@@ -94,6 +101,7 @@ function updatePageHeading(page=currentPage){const dict=PAGE_TITLES_BY_LANG[getL
 function applyLanguage(){
   const lang=getLang(); const dict=I18N[lang]||I18N['zh-CN'];
   document.documentElement.lang=lang;
+  $('navPermissions').textContent=$('morePermissions').textContent=PAGE_TITLES_BY_LANG[lang]?.permissions||'权限查看';
   $('fontLabel').textContent=lang==='en'?'Font size':lang==='zh-TW'?'字體大小':'字体大小';
   $('fontReset').textContent=lang==='en'?'Reset':lang==='zh-TW'?'恢復預設':'恢复默认';
   paintStorageActions();
@@ -137,7 +145,7 @@ async function fetchWeatherSnapshot(pos,label){
     const url=`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(pos.lat)}&longitude=${encodeURIComponent(pos.lon)}&current=temperature_2m,weather_code&timezone=auto`;
     const res=await fetch(url,{headers:{accept:'application/json'}}); if(!res.ok)throw new Error(`weather ${res.status}`);
     const data=await res.json(); const code=Number(data.current?.weather_code); const temp=Math.round(Number(data.current?.temperature_2m));
-    const txt=(weatherCodeText[getLang()]||weatherCodeText['zh-CN'])[code]||String(code);
+    const txt=(weatherCodeText[getLang()]||weatherCodeText['zh-CN'])[code]||tr('weatherPending');
     if(!Number.isFinite(temp)||!Number.isFinite(code))throw Error('没有天气数据');
     const snap={temp,text:txt,place:pos.region||pos.callsign||'',updated:now()};
     weatherCache[key]={at:Date.now(),data:snap}; return snap;
@@ -190,7 +198,7 @@ function persist(){
   state.micGain=Number($('micGain').value);state.outputVolume=Number($('outputVolume').value);state.agc=$('agcToggle').checked;state.noiseSuppression=$('noiseSuppression').checked;state.echoCancellation=$('echoCancellation').checked;state.recording=$('recordToggle').checked;state.recordUplink=$('recordUplink').checked;state.recordDownlink=$('recordDownlink').checked;state.recordFormat=$('recordFormat').value;state.recordPath=$('recordPath').value;
   state.captureDevice=$('captureDevice').value;state.playbackDevice=$('playbackDevice').value;state.modemType=$('modemType').value;state.modemBaud=$('modemBaud').value;state.ipv6=$('ipv6Toggle').checked;state.mmdvmDirect=$('mmdvmDirect').checked;state.language=$('languageSelect')?.value||state.language||'zh-CN';state.theme=$('themeSelect')?.value||state.theme||'dark';
   state.serverSource=$('serverSource').value;state.customServer=$('customServer').value;state.syncPolicy=$('syncPolicy').value;state.pluginSource=$('pluginSource').value;state.pluginUrl=$('pluginUrl').value;state.pluginArch=$('pluginArch').value;state.manualHosts=Object.fromEntries(Object.entries(manualHosts).map(([mode,hosts])=>[mode,hosts.map(({user,...host})=>host)]));
-  const safeState={...state};delete safeState.gpsMode;delete safeState.gpsLat;delete safeState.gpsLon;delete safeState.profileLat;delete safeState.profileLon;delete safeState.profileLocation;return storage.setItem('wavepilot-app-full',JSON.stringify(safeState));
+  const safeState={...state};delete safeState.profileDescription;delete safeState.gpsMode;delete safeState.gpsLat;delete safeState.gpsLon;delete safeState.profileLat;delete safeState.profileLon;delete safeState.profileLocation;return storage.setItem('wavepilot-app-full',JSON.stringify(safeState));
 }
 function restoreForm(){
   const ids={autoConnect:'autoConnect',credentialNetworkSelect:'credentialScope',modeSelect:'mode',moduleSelect:'module',slotSelect:'slot',tgidInput:'tgid',privateCall:'privateCall',canSelect:'can',m17Rate:'m17Rate',ysfMode:'ysfMode',ysfRate:'ysfRate',p25Target:'p25Target',nxdnTarget:'nxdnTarget',nxdnRan:'nxdnRan',iaxNode:'iaxNode',iaxUser:'iaxUser',accountCallsign:'callsign',accountDmrId:'dmrid',accountEssid:'essid',accountTgid:'tgid',mycall:'mycall',urcall:'urcall',rptr1:'rptr1',rptr2:'rptr2',userText:'userText',profileLat:'profileLat',profileLon:'profileLon',profileLocation:'profileLocation',profileDescription:'profileDescription',profileUrl:'profileUrl',softwareId:'softwareId',packageId:'packageId',dmrOptions:'dmrOptions',swtxToggle:'swtx',swrxToggle:'swrx',micGain:'micGain',audioMicGain:'micGain',outputVolume:'outputVolume',audioOutputVolume:'outputVolume',agcToggle:'agc',audioAgc:'agc',noiseSuppression:'noiseSuppression',echoCancellation:'echoCancellation',recordToggle:'recording',recordingEnabled:'recording',recordUplink:'recordUplink',recordDownlink:'recordDownlink',recordFormat:'recordFormat',recordPath:'recordPath',captureDevice:'captureDevice',playbackDevice:'playbackDevice',modemType:'modemType',modemBaud:'modemBaud',ipv6Toggle:'ipv6',ipv6Audio:'ipv6',mmdvmDirect:'mmdvmDirect',serverSource:'serverSource',customServer:'customServer',syncPolicy:'syncPolicy',pluginSource:'pluginSource',pluginUrl:'pluginUrl',pluginArch:'pluginArch',logRetentionYears:'logRetentionYears',logRetentionDays:'logRetentionDays',logRetentionHours:'logRetentionHours',logRetentionMinutes:'logRetentionMinutes',logRetentionSeconds:'logRetentionSeconds',languageSelect:'language',themeSelect:'theme',identityLookupQuery:'identityLookupQuery'};
@@ -553,7 +561,7 @@ function addSystem(message,level='INFO'){addLog('system',level,message);}
 function addServerLog(message,level='INFO'){addLog('server',level,message);}
 function addPluginLog(message,level='INFO'){addLog('plugin',level,message);$('pluginLog').textContent=`[${level}] ${message}\n`+$('pluginLog').textContent;}
 function addError(message){addLog('error','ERROR',message);}
-function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status'){refreshPublicIp();refreshAccess();}if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
+function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='permissions')refreshAccess();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
 function selectedHost(){const mode=$('modeSelect').value;return allHosts(mode).find(h=>h.name===$('radioHost').value)||null;}
 const builtins=Object.fromEntries(MODES.map(mode=>[mode,(window.WAVEPILOT_HOSTS?.[mode]||[]).map(
   ([name,address,port])=>({name,address,port,network:'内置目录'}))]));
@@ -914,7 +922,7 @@ async function refreshAccess(){
   }));
 }
 $('accessRefresh').onclick=refreshAccess;
-window.addEventListener('focus',()=>{if(currentPage==='status')refreshAccess();});
+window.addEventListener('focus',()=>{if(currentPage==='permissions')refreshAccess();});
 function setPermissionRow(name,status,detail=''){const row=document.querySelector(`[data-permission="${name}"]`);if(!row)return;const em=row.querySelector('em');if(em){em.textContent=status;em.title=detail;em.className=status==='已授权'||status==='可用'?'permission-ok':status==='不可用'||status==='已拒绝'?'permission-bad':'permission-pending';}}
 function renderPermissionDefaults(){if($('ipFallbackConsent'))$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';setPermissionRow('location','待检查');setPermissionRow('microphone','待检查');setPermissionRow('recording','待检查','录音由麦克风授权、录音能力与文件写入能力共同决定，并非独立系统权限');setPermissionRow('network',navigator.onLine?'可用':'不可用');setPermissionRow('wifi','系统检查','仅在 Wi-Fi 扫描/局域网能力需要时检查；有线网络不要求打开 Wi-Fi');setPermissionRow('storage','待检查','检查应用私有目录写入能力；访问用户选定目录时再由系统文件选择器授权');setPermissionRow('speaker','待检测','扬声器输出通常没有独立运行时权限，检查系统音频输出设备');}
 function haversineMeters(lat1,lon1,lat2,lon2){const R=6371000,toRad=v=>v*Math.PI/180;const dLat=toRad(lat2-lat1),dLon=toRad(lon2-lon1),a=Math.sin(dLat/2)**2+Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(a));}
@@ -1010,7 +1018,86 @@ function sdkView(){
   return {own,remote,fontScale:state.fontScale,dark:activeTheme()==='dark',fit:mapAutoFit,zoom:stationMapState.zoom,
     center:(!mapAutoFit&&preservedView)||own?.xy||remote?.xy||[stationMapState.centerLon,stationMapState.centerLat]};
 }
+// A single unpaired AMAP_KEY is a Web Service key. Preserve JS-only
+// installations when the service explicitly reports a platform mismatch.
+let legacyJs=false,restTicket=0,restTimer=0,restView='',restRegion='',restUrl='';
+function usesWebService(){
+  const cfg=window.WAVEPILOT_MAP_CONFIG||{};
+  return Boolean(amapKeyValue()&&!legacyJs&&!cfg.amapSecurityCode);
+}
+function clearStaticImage(){
+  if(restUrl){URL.revokeObjectURL(restUrl);restUrl='';}
+  $('stationMapSdk').replaceChildren();
+}
+function resetStatic(){
+  clearTimeout(restTimer);restTicket++;regionTicket++;restView='';restRegion='';
+  clearStaticImage();
+}
+function staticSize(){
+  const map=$('stationMap'),w=map.clientWidth,h=map.clientHeight;
+  const scale=Math.max(1,w/1024,h/1024);
+  const width=Math.max(1,Math.round(w/scale)),height=Math.max(1,Math.round(h/scale));
+  return {width,height,sx:w/width,sy:h/height};
+}
+function projectStation(p,z){
+  if(!usesWebService())return mercatorProject(p.lat,p.lon,z);
+  const [lon,lat]=amapPosition(p);
+  return mercatorProject(lat,lon,z);
+}
+function switchToJs(){
+  if(mapOwnPosition&&state.gpsMode==='system')mapOwnPosition.region='行政区信息待解析';
+  legacyJs=true;
+  resetStatic();amapComplete=false;mapAutoFit=true;
+  renderStationMap();
+}
+function renderStaticMap(){
+  const sdk=$('stationMapSdk');
+  sdk.style.display='block';
+  $('stationMapMarkers').style.display='';$('stationMapOverlay').style.display='';
+  renderStationMarkers();
+  const own=toStationPoint(mapOwnPosition,'own');
+  if(own?.resolve&&restRegion!==own.id){
+    restRegion=own.id;
+    serviceRegion(own.id,amapKeyValue());
+  }
+  if(!own&&!mapRemotePosition){mapNotice('等待定位');return;}
+  const {width,height}=staticSize();
+  const view={lon:+stationMapState.centerLon.toFixed(6),lat:+stationMapState.centerLat.toFixed(6),
+    width,height,zoom:stationMapState.zoom};
+  const fingerprint=JSON.stringify(view);
+  if(restView===fingerprint)return;
+  restView=fingerprint;amapComplete=false;
+  const ticket=++restTicket;
+  clearTimeout(restTimer);
+  clearStaticImage();
+  mapNotice('正在加载高德地图…');
+  restTimer=setTimeout(async()=>{
+    let url='';
+    try{
+      const bytes=await invoke('amap_static',{key:amapKeyValue(),...view});
+      if(ticket!==restTicket)return;
+      const buffer=new Uint8Array(bytes);
+      const image=new Image();
+      image.className='rest-map';image.alt='高德地图';image.draggable=false;
+      url=URL.createObjectURL(new Blob([buffer],{type:buffer[0]===255?'image/jpeg':'image/png'}));
+      image.src=url;
+      await image.decode();
+      if(ticket!==restTicket)return;
+      sdk.replaceChildren(image);restUrl=url;url='';
+      amapComplete=true;
+      mapNotice('高德地图已加载');
+    }catch(err){
+      if(ticket!==restTicket)return;
+      if(String(err)==='restType'){switchToJs();return;}
+      const reason={restKey:'AMAP_KEY 无效',origin:'来源受限',quota:'配额已用尽或请求过快',
+        code:'签名校验失败',scope:'未开通静态地图权限',timeout:'请求超时'}[String(err)]||'静态地图请求失败';
+      mapNotice('高德 · '+reason+'，请重新加载',true);
+      addSystem('高德 · '+reason,'WARN');
+    }finally{if(url)URL.revokeObjectURL(url);}
+  },260);
+}
 function stopAmap(){
+  resetStatic();
   clearTimeout(amapTimeout);amapPort?.close();amapPort=null;
   amapFrame?.remove();amapFrame=null;
   amapComplete=false;lastAmapView='';amapDiagnostic='';
@@ -1022,7 +1109,7 @@ function mapNotice(text,error=false){
 }
 function failAmap(reason){
   const message={
-    key:'未配置高德 Web 端 Key，请在 Actions 设置 AMAP_KEY 后重新编译。',
+    key:'未配置高德 Key，请在 Actions 设置 AMAP_KEY 后重新编译。',
     platform:'高德 Key 类型不匹配，请改用 Web 端 JS API Key。',
     auth:'高德 Key 无效或平台不匹配，请使用 Web 端（JS API）的 AMAP_KEY。',
     code:'高德安全校验失败，请核对与 Key 配套的 AMAP_SECURITY_CODE。',
@@ -1054,7 +1141,9 @@ async function serviceRegion(id,key){
   let response;
   try{response={type:'region',parts:await invoke('amap_region',{key,lon,lat})};}
   catch(e){response={type:'geocode-failed',reason:String(e)};}
-  if(port===amapPort&&ticket===regionTicket)mapMessage({...response,id,service:true});
+  if(port!==amapPort||ticket!==regionTicket)return;
+  if(usesWebService()&&response.reason==='restType'){switchToJs();return;}
+  mapMessage({...response,id,service:true});
 }
 function mapMessage(data){
   if(data.type==='diagnostic'&&['auth','code','origin','quota'].includes(data.reason))amapDiagnostic=data.reason;
@@ -1078,7 +1167,7 @@ function mapMessage(data){
     }
     regionTicket++;
     const failure={
-      restKey:'高德 Web 服务 Key 无效',restType:'请为 AMAP_WEB_SERVICE_KEY 配置 Web 服务类型的 Key',
+      restKey:'高德 Web 服务 Key 无效',restType:'高德 Key 的服务平台不匹配',scope:'请开通高德逆地理编码权限',
       platform:'高德平台不匹配，请为 AMAP_KEY 使用 Web 端 JS API Key',
       auth:'高德 Key 无效，请核对 AMAP_KEY',code:'高德安全校验失败',origin:'高德来源受限',
       quota:'高德服务额度或频率超限',empty:'高德未返回该位置的行政区',
@@ -1095,6 +1184,7 @@ function mapMessage(data){
 function renderAmapStationMap(){
   if(amapFailure){showMapError();return;}
   if(!amapKeyValue()){failAmap('key');return;}
+  if(usesWebService()){renderStaticMap();return;}
   const sdk=$('stationMapSdk');
   const view=sdkView(),fingerprint=JSON.stringify(view);
   if(amapFrame){
@@ -1132,15 +1222,15 @@ function renderStationMarkers(){
   const map=$('stationMap'),markers=$('stationMapMarkers'),overlay=$('stationMapOverlay');
   const w=map.clientWidth,h=map.clientHeight;
   if(w<30||h<30)return;
-  const z=Math.max(2,Math.min(18,stationMapState.zoom));
+  const z=Math.max(2,Math.min(usesWebService()?17:18,stationMapState.zoom));
   stationMapState.zoom=z;
   const center=mercatorProject(stationMapState.centerLat,stationMapState.centerLon,z);
-  const left=center.x-w/2,top=center.y-h/2;
+  const {sx,sy}=usesWebService()?staticSize():{sx:1,sy:1};
   const markerFrag=document.createDocumentFragment(),pts=[];
   for(const [kind,p] of [['own',mapOwnPosition],['remote',mapRemotePosition]]){
     if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))continue;
-    const q=mercatorProject(p.lat,p.lon,z),world=MAP_TILE_SIZE*2**z;
-    const x=q.x-left-Math.round((q.x-center.x)/world)*world,y=q.y-top;
+    const q=projectStation(p,z),world=MAP_TILE_SIZE*2**z;
+    const x=w/2+(q.x-center.x-Math.round((q.x-center.x)/world)*world)*sx,y=h/2+(q.y-center.y)*sy;
     pts.push({kind,x,y});
     const el=document.createElement('div');
     el.className=`station-map-marker ${kind}`;
@@ -1167,7 +1257,8 @@ function adjustStationViewport(width,height){
   const points=[mapOwnPosition,mapRemotePosition].filter(Boolean);
   if(!points.length)return;
   const [first,last=first]=points;
-  let a=mercatorProject(first.lat,first.lon,0),b=mercatorProject(last.lat,last.lon,0);
+  let a=projectStation(first,0),b=projectStation(last,0);
+  if(usesWebService())({width,height}=staticSize());
   b.x-=Math.round((b.x-a.x)/MAP_TILE_SIZE)*MAP_TILE_SIZE;
   stationMapState.centerLon=((a.x+b.x)/2/MAP_TILE_SIZE*360+360)%360-180;
   const midY=(a.y+b.y)/2/MAP_TILE_SIZE;
@@ -1194,7 +1285,7 @@ function fitStationMap(){
 function initStationMap(){
   const map=$('stationMap');if(!map||map.dataset.bound)return;map.dataset.bound='1';
   const reload=()=>{
-    resetMap();
+    legacyJs=false;resetMap();
     if(mapOwnPosition?.region?.startsWith('已定位 · ')){
       mapOwnPosition.region='行政区信息待解析';
       renderLocationStatus();
@@ -1213,7 +1304,8 @@ function initStationMap(){
   });
   map.addEventListener('pointermove',e=>{
     if(!stationMapState.dragging)return;
-    const dx=e.clientX-stationMapState.pointerX,dy=e.clientY-stationMapState.pointerY;
+    const {sx,sy}=usesWebService()?staticSize():{sx:1,sy:1};
+    const dx=(e.clientX-stationMapState.pointerX)/sx,dy=(e.clientY-stationMapState.pointerY)/sy;
     const size=MAP_TILE_SIZE*2**stationMapState.zoom;
     const x=((stationMapState.centerWorldX-dx)%size+size)%size;
     const y=Math.max(0,Math.min(size,stationMapState.centerWorldY-dy));
@@ -1238,6 +1330,7 @@ function initStationMap(){
     mapAutoFit=false;stationMapState.centerLat=mapOwnPosition.lat;
     stationMapState.centerLon=mapOwnPosition.lon;stationMapState.zoom=12;
     preservedView=amapPosition(mapOwnPosition);
+    if(usesWebService())[stationMapState.centerLon,stationMapState.centerLat]=preservedView;
     if(amapPort)amapPort.postMessage({type:'locate',xy:preservedView});else renderStationMap();
   };
   $('mapFitBoth').onclick=fitStationMap;
@@ -1655,7 +1748,7 @@ function renderDeviceResources(info){
   put('profileDeviceRam',[info.ramTotal,info.ramAvailable?`可用 ${info.ramAvailable}`:''].filter(Boolean).join(' / ')||'系统未开放');
   put('profileDeviceStorage',[info.storageTotal,info.storageAvailable?`可用 ${info.storageAvailable}`:''].filter(Boolean).join(' / ')||'系统未开放');
   put('profileDeviceStatus',info.status||'部分信息不可用');
-  if($('profileDescription')&&info.model)$('profileDescription').value=info.model;
+  $('profileDescription').value='WavePilot';
 }
 
 async function loadDeviceResources(){

@@ -1,0 +1,23 @@
+version: '1'
+package:
+  id: tw.roc.wavepilot
+  name: WavePilot
+  version: '@VERSION@'
+  kind: app
+  description: WavePilot digital amateur radio client
+base: org.deepin.base/25.2.0
+command: [/opt/apps/tw.roc.wavepilot/files/bin/wavepilot]
+buildext:
+  apt:
+    depends:
+      - libwebkit2gtk-4.1-0
+      - libayatana-appindicator3-1
+      - libxdo3
+      - libsecret-1-0
+      - ca-certificates
+build: |
+  set -eu
+  mkdir -p "$PREFIX"
+  cp -a /project/payload/usr/. "$PREFIX/"
+  test -x "$PREFIX/bin/wavepilot"
+  test -f "$PREFIX/share/applications/tw.roc.wavepilot.desktop"

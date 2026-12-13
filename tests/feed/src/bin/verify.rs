@@ -25,7 +25,13 @@ fn main() {
     let iphone = env::var("INCLUDE_IPHONE").as_deref() == Ok("true");
     assert_eq!(
         downloads.len(),
-        15 + usize::from(ipad) + usize::from(iphone)
+        18 + (if std::env::var("INCLUDE_LINUX").as_deref() == Ok("false") {
+            0
+        } else {
+            8 + 4 * usize::from(env::var("INCLUDE_APPIMAGE").as_deref() != Ok("false"))
+                + 2 * usize::from(env::var("INCLUDE_LINGLONG").as_deref() != Ok("false"))
+        }) + usize::from(ipad)
+            + usize::from(iphone)
     );
     assert_eq!(downloads.contains_key("iphone-arm64"), iphone);
     let adhoc = env::var("IOS_SIGNED").as_deref() == Ok("true");

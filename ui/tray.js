@@ -1,10 +1,10 @@
 'use strict';
-const panelChannel=new BroadcastChannel('wp-tray-v1');
+const panelChannel=(()=>{try{return new BroadcastChannel('wp-tray-v1')}catch{return null}})();
 const go=name=>document.querySelector('[data-go="'+name+'"]');
 const act=target=>window.__TAURI__.core.invoke('shell_action',{action:'tray-'+target});
 document.addEventListener('click',e=>{if(e.target.dataset.go)act(e.target.dataset.go);});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')act('dismiss');});
-panelChannel.onmessage=({data})=>{
+const render=data=>{
   if(data?.type!=='status')return;
   document.getElementById('mode').textContent=data.mode+' · 电台状态';
   document.getElementById('node').textContent=data.node||'未选择服务器';
@@ -16,6 +16,13 @@ panelChannel.onmessage=({data})=>{
   go('pin').textContent=data.pinned?'取消置顶':'窗口置顶';
   go('pin').classList.toggle('on',data.pinned);
 };
-const sync=()=>panelChannel.postMessage({type:'query'});
+if(panelChannel)panelChannel.onmessage=e=>render(e.data);
+async function sync(){
+  panelChannel?.postMessage({type:'query'});
+  try{render(await window.__TAURI__.core.invoke('tray_status',{status:null}));}catch{}
+}
+window.addEventListener('pageshow',sync);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});
+setInterval(()=>{if(document.hasFocus())sync()},1500);
 window.addEventListener('focus',sync);
 sync();
