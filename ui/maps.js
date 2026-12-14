@@ -30,47 +30,130 @@ function initMapOptions(){
   };
   $('mapSatellite').onclick=()=>{
     if(!hasSatellite())return;
-    satelliteOn=!satelliteOn;paintMapOptions();resetMap();renderStationMap();
+    satelliteOn=!satelliteOn;paintMapOptions();resetMap();
+    if(isTdt())renderStationMap();else fitStationMap();
   };
 }
 // Web Mercator WMTS. Share in-flight tiles during drag and discard obsolete requests.
 const tiles=new Map();
 let tileBusy=0,tileGeneration=0,tdtPlace='',tdtArea='',tileQueue=[];
 function dropTile(tile){
-  tile.img.remove();
+  tile.img.cancelLoad?.();tile.img.removeAttribute('src');tile.img.remove();
   if(tile.url)URL.revokeObjectURL(tile.url);
   tiles.delete(tile.id);
 }
 function resetTdt(){
-  tileGeneration++;tdtPlace=tdtArea='';tileQueue=[];
+  tileGeneration++;tdtPlace=tdtArea='';tileQueue=[];tileError='';tileRoute='';tileBlocked.clear();
   for(const tile of tiles.values())dropTile(tile);
+}
+// Handle both binary Tauri IPC and its JSON representation on older WebViews.
+function mapReason(e){return e?.message==='检查超时'?'timeout':String(e?.message||e);}
+function rasterBytes(value){
+  const data=value?.data??value;
+  const bytes=ArrayBuffer.isView(data)?new Uint8Array(data.buffer,data.byteOffset,data.byteLength):new Uint8Array(data);
+  if(!bytes.length)throw Error('decode');
+  return bytes;
+}
+function rasterType(bytes){
+  return ({255:'image/jpeg',137:'image/png',71:'image/gif',82:'image/webp'})[bytes[0]]||'application/octet-stream';
+}
+function loadRaster(img,src){
+  // Some embedded browsers lack decode() or reject it even after a successful load.
+  return new Promise((resolve,reject)=>{
+    const finish=err=>{
+      clearTimeout(timer);img.onload=img.onerror=img.cancelLoad=null;
+      if(err)reject(Error(err));else resolve();
+    };
+    const timer=setTimeout(()=>finish('timeout'),8000);
+    img.cancelLoad=()=>finish('cancelled');
+    img.onload=()=>finish(img.naturalWidth&&img.naturalHeight?'':'decode');
+    img.onerror=()=>finish('decode');
+    img.src=src;
+  });
+}
+let tileError='',tileRoute='';
+const tileBlocked=new Map();
+function tdtError(e){
+  const s=mapReason(e);
+  if(/^HTTP [0-9]{3}$/.test(s))return s;
+  return ({network:'网络连接失败',key:'密钥未通过验证',tile:'未返回有效图片',size:'图片过大',
+    scope:'来源或服务未获授权',quota:'配额或频率受限',decode:'图片解码失败',wmts:'WMTS 参数被拒绝',
+    layer:'图层未启用',disabled:'未启用天地图',timeout:'请求超时'})[s]||'无法读取图像';
+}
+const currentTile=t=>isTdt()&&tiles.get(t.id)===t;
+async function browserTile(tile){
+  const {x,y,z,layer}=tile.args;
+  const host=(x+3*y+(layer.startsWith('c')?4:0)+2)%8;
+  const q=new URLSearchParams({SERVICE:'WMTS',REQUEST:'GetTile',VERSION:'1.0.0',
+    LAYER:layer,STYLE:'default',TILEMATRIXSET:'w',FORMAT:'tiles',
+    TILEMATRIX:z,TILEROW:y,TILECOL:x,tk:tdtKey()});
+  tile.img.referrerPolicy='strict-origin';
+  await loadRaster(tile.img,'https://t'+host+'.tianditu.gov.cn/'+layer+'_w/wmts?'+q);
+}
+async function nativeTile(tile){
+  const bytes=rasterBytes(await bounded(invoke('tdt_tile',{key:tdtKey(),...tile.args}),11500));
+  if(!currentTile(tile))return;
+  tile.url=URL.createObjectURL(new Blob([bytes],{type:rasterType(bytes)}));
+  await loadRaster(tile.img,tile.url);
 }
 async function tileLoad(tile){
   tileBusy++;
+  const layer=tile.args.layer;
+  const browserFirst=tileRoute==='browser';
   try{
-    const bytes=new Uint8Array(await invoke('tdt_tile',{key:tdtKey(),...tile.args}));
-    if(tiles.get(tile.id)!==tile)return;
-    const type=bytes[0]===255?'image/jpeg':bytes[0]===137?'image/png':bytes[0]===71?'image/gif':'image/webp';
-    tile.url=URL.createObjectURL(new Blob([bytes],{type}));
-    tile.img.src=tile.url;
-    await tile.img.decode();
-    if(tiles.get(tile.id)===tile)tile.loaded=true;
-  }catch{
-    if(tiles.get(tile.id)===tile)tile.failed=true;
+    try{
+      await (browserFirst?browserTile:nativeTile)(tile);
+      if(currentTile(tile)&&!tileRoute)tileRoute=browserFirst?'browser':'native';
+    }catch(first){
+      if(!currentTile(tile))return;
+      if(['HTTP 429','disabled','layer','quota','key'].includes(mapReason(first)))throw first;
+      try{await (browserFirst?nativeTile:browserTile)(tile);}
+      catch(second){throw browserFirst?second:first;}
+      if(currentTile(tile)){
+        if(!tileRoute)addSystem('天地图 '+layer+' · '+tdtError(first)+'，已通过 WebView 获取底图','WARN');
+        tileRoute=browserFirst?'native':'browser';
+      }
+    }
+    if(currentTile(tile))tile.loaded=true;
+  }catch(e){
+    if(!currentTile(tile))return;
+    if(!tileRoute)tileRoute='native';
+    tile.failed=true;tile.img.removeAttribute('src');
+    tile.reason=layer+' · '+tdtError(e);
+    if(['HTTP 429','HTTP 401','HTTP 403','quota','key','scope','disabled','layer'].includes(mapReason(e))){
+      tileBlocked.set(layer,tile.reason);
+      if(['HTTP 429','quota','key'].includes(mapReason(e)))tileBlocked.set('*',tile.reason);
+    }
+    if(tileError!==tile.reason){
+      tileError=tile.reason;addSystem('天地图 '+tileError,'WARN');
+    }
   }finally{
     tileBusy--;
     if(isTdt()&&tiles.size)drainTiles();
   }
 }
 function drainTiles(){
-  while(tileBusy<6&&tileQueue.length){
+  // Resolve the transport with the centre tile first, then reuse it for the viewport.
+  while(tileBusy<(tileRoute?4:1)&&tileQueue.length){
     const tile=tileQueue.shift();
-    if(tiles.get(tile.id)===tile&&!tile.started){tile.started=true;tileLoad(tile);}
+    if(!currentTile(tile)||tile.started)continue;
+    tile.started=true;
+    const reason=tileBlocked.get('*')||tileBlocked.get(tile.args.layer);
+    if(reason){tile.failed=true;tile.reason=reason;continue;}
+    tileLoad(tile);
   }
   const list=[...tiles.values()];
-  if(list.some(t=>t.failed))mapNotice('天地图部分图层加载失败，请检查密钥、权限或配额后重新加载',true);
-  else if(list.some(t=>t.loaded&&t.base))mapNotice('');
-  else mapNotice('正在加载天地图…');
+  for(const tile of list)if(tile.loaded)tile.img.style.visibility='visible';
+  const bad=list.find(t=>t.failed&&t.base)||list.find(t=>t.failed);
+  if(bad&&satelliteOn&&!tileBlocked.has('*')&&list.some(t=>t.base)&&list.filter(t=>t.base).every(t=>t.failed)){
+    addSystem('天地图卫星底图不可用，已恢复天地图标准图','WARN');
+    satelliteOn=false;paintMapOptions();resetMap();renderStationMap();
+    toast('天地图卫星影像不可用，已恢复标准图','warn');
+    return;
+  }
+  if(bad)mapNotice('天地图'+(bad.base?'底图':'注记')+' '+bad.reason+'，请重新加载',true);
+  else if(list.length&&list.every(t=>t.loaded))mapNotice('');
+  else mapNotice(list.some(t=>t.loaded&&t.base)?'正在加载其余图层…':'正在加载天地图…');
 }
 async function tdtResolve(){
   const p=mapOwnPosition;
@@ -86,7 +169,7 @@ async function tdtResolve(){
   try{parts=await invoke('tdt_region',{key:tdtKey(),lon:p.lon,lat:p.lat});}catch{}
   if(!isTdt()||gen!==tileGeneration||tdtPlace!==area||!mapOwnPosition||state.gpsMode!=='system')return;
   const region=tdtArea=composeAdminRegion(parts)||'已定位 · 天地图未返回行政区';
-  if(mapOwnPosition.region!==region){mapOwnPosition.region=region;renderLocationStatus();}
+  if(mapOwnPosition.region!==region){mapOwnPosition.region=region;renderLocationStatus();refreshWeatherSummary();}
 }
 function renderTdt(){
   if(!isTdt()||mapMode==='amap')return;
@@ -110,17 +193,21 @@ function renderTdt(){
         const id=[layer,z,col,row].join('/');keep.add(id);
         let tile=tiles.get(id);
         if(!tile){
-          const img=new Image();img.className='tdt-tile';img.alt='';img.draggable=false;
+          const img=new Image();img.className='tdt-tile';img.alt='';img.draggable=false;img.style.visibility='hidden';
           const base=layer===layers[0];img.style.zIndex=base?'0':'1';
           sdk.append(img);
           tile={id,img,base,args:{layer,x:((col%count)+count)%count,y:row,z}};
           tiles.set(id,tile);
         }
         tile.img.style.transform='translate3d('+Math.round(col*256-left)+'px,'+Math.round(row*256-top)+'px,0)';
-        if(!tile.started)tileQueue.push(tile);
+        if(!tile.started){
+          tile.distance=Math.hypot(col*256+128-center.x,row*256+128-center.y);
+          tileQueue.push(tile);
+        }
       }
     }
   }
   for(const tile of tiles.values())if(!keep.has(tile.id))dropTile(tile);
+  tileQueue.sort((a,b)=>Number(b.base)-Number(a.base)||a.distance-b.distance);
   drainTiles();
 }

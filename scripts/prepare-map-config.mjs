@@ -30,7 +30,7 @@ if(has('amap')){
   const js=sat('amap')?key('AMAP_JS_KEY'):'';
   cfg.amapKey=js||standard;
   cfg.amapSecurityCode=cfg.amapKey?code:'';
-  const service=key('AMAP_WEB_SERVICE_KEY')||(js?standard:'');
+  const service=js&&standard&&standard!==js?standard:key('AMAP_WEB_SERVICE_KEY');
   if(service&&service!==cfg.amapKey)cfg.amapServiceKey=service;
   if(js)cfg.amapJs=true;
   if(actions&&sat('amap')&&(!cfg.amapKey||(!js&&!code)))

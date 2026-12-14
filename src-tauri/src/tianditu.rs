@@ -16,6 +16,7 @@ fn client(key: &str) -> Result<&'static Client, String> {
     static HTTP: OnceLock<Option<Client>> = OnceLock::new();
     HTTP.get_or_init(|| {
         Client::builder()
+            .user_agent(concat!("WavePilot/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -25,7 +26,7 @@ fn client(key: &str) -> Result<&'static Client, String> {
     .ok_or_else(|| "service".into())
 }
 async fn read(req: reqwest::RequestBuilder) -> Result<Vec<u8>, String> {
-    let mut res = req.send().await.map_err(|_| "network")?;
+    let mut res = req.send().await.map_err(|e| if e.is_timeout() { "timeout" } else { "network" })?;
     if !res.status().is_success() {
         return Err(format!("HTTP {}", res.status().as_u16()));
     }
@@ -54,9 +55,20 @@ pub async fn tdt_tile(
     if !(1..=18).contains(&z) || x >= 1 << z || y >= 1 << z {
         return Err("tile".into());
     }
-    let host = (x + y) % 8;
-    let url=format!("https://t{host}.tianditu.gov.cn/{layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}");
-    let b = read(client(&key)?.get(url).query(&[("tk", key)])).await?;
+    let http = client(&key)?;
+    let get = |host: u32| {
+        let url = format!("https://t{host}.tianditu.gov.cn/{layer}_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER={layer}&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}");
+        read(http.get(url).timeout(Duration::from_secs(5))
+            .header("Accept", "image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5")
+            .query(&[("tk", key.as_str())]))
+    };
+    // Adjacent rows and annotation layers should not all wait on the same host.
+    let host = (x + 3 * y + if layer.starts_with('c') { 4 } else { 0 }) % 8;
+    let b = match get(host).await {
+        Err(e) if matches!(e.as_str(), "timeout" | "network" | "HTTP 502" | "HTTP 503" | "HTTP 504") =>
+            get((host + 1) % 8).await?,
+        result => result?,
+    };
     if b.starts_with(b"\x89PNG\r\n\x1a\n")
         || b.starts_with(&[255, 216, 255])
         || b.starts_with(b"GIF8")
@@ -64,7 +76,15 @@ pub async fn tdt_tile(
     {
         return Ok(tauri::ipc::Response::new(b));
     }
-    Err("tile".into())
+    let msg = String::from_utf8_lossy(&b).to_ascii_lowercase();
+    let kind = if msg.contains("配额") || msg.contains("频率") || msg.contains("上限") {
+        "quota"
+    } else if msg.contains("权限") || msg.contains("白名单") || msg.contains("referer") {
+        "scope"
+    } else if msg.contains("密钥") || msg.contains("token") || msg.contains("key无效") {
+        "key"
+    } else if msg.contains("exceptionreport") { "wmts" } else { "tile" };
+    Err(kind.into())
 }
 async fn lookup(key: &str, params: &[(&str, String)]) -> Result<Value, String> {
     let data = read(

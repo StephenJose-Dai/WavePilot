@@ -94,6 +94,31 @@ jobs:
           cargo test --locked --manifest-path tests/feed/Cargo.toml
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
 
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Prepare map check browser
+        id: check_browser
+        continue-on-error: true
+        run: python -m pip install --disable-pip-version-check --timeout 10 --retries 1 playwright==1.56.0
+      - name: Configure selected maps
+        env:
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+        run: node scripts/prepare-map-config.mjs --from-actions
+
+      - name: Check live map layers
+        if: steps.check_browser.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python scripts/ci/map_probe.py
+      - name: Remove temporary map configuration
+        if: always()
+        run: rm -f ui/map-config.local.js
+
   desktop:
     needs: prepare
     name: ${{ matrix.label }}

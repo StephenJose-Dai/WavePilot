@@ -32,6 +32,7 @@ fn request(
         return Err("auth".into());
     }
     let client = reqwest::Client::builder()
+        .user_agent(concat!("WavePilot/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(9))
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -42,7 +43,7 @@ fn request(
         .query(&[("key", key), ("location", location.as_str())]))
 }
 fn failure(e: reqwest::Error) -> String {
-    if e.is_timeout() { "timeout" } else { "service" }.into()
+    if e.is_timeout() { "timeout" } else if e.is_connect() { "network" } else { "service" }.into()
 }
 
 #[tauri::command]
@@ -83,6 +84,7 @@ pub async fn amap_static(
         return Err("size".into());
     }
     let mut res = request("staticmap", &key, lon, lat)?
+        .header("Accept", "image/png,image/jpeg,image/webp,image/gif,*/*;q=0.5")
         .query(&[
             ("zoom", zoom.to_string()),
             ("size", format!("{width}*{height}")),
@@ -98,13 +100,15 @@ pub async fn amap_static(
         image.extend_from_slice(&chunk);
     }
     if res.status().is_success()
-        && (image.starts_with(b"\x89PNG\r\n\x1a\n") || image.starts_with(&[255, 216, 255]))
+        && (image.starts_with(b"\x89PNG\r\n\x1a\n") || image.starts_with(&[255, 216, 255])
+            || image.starts_with(b"GIF8") || image.get(8..12) == Some(b"WEBP"))
     {
         return Ok(tauri::ipc::Response::new(image));
     }
-    Err(reason(
-        &serde_json::from_slice(&image).unwrap_or(Value::Null),
-    ))
+    let kind = reason(&serde_json::from_slice(&image).unwrap_or(Value::Null));
+    if kind != "service" { return Err(kind); }
+    if !res.status().is_success() { return Err(format!("HTTP {}", res.status().as_u16())); }
+    Err("tile".into())
 }
 
 #[tauri::command]

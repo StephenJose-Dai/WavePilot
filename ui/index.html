@@ -208,7 +208,7 @@
       <div class="card station-map-card console-map-card" id="consoleStationMapCard">
         <div class="console-map-heading">
           <div><span class="eyebrow">LIVE STATION MAP</span><h3>双方位置</h3></div>
-          <span class="console-map-live"><i></i><b>实时位置</b></span>
+          <span class="console-map-live"><i></i><b id="mapFixQuality">等待定位</b></span>
         </div>
         <div class="station-map-toolbar">
           <span class="map-distance-pill"><i></i>直线距离 <b id="stationDistance">等待双方位置</b></span>
@@ -663,9 +663,14 @@
       <div class="permission-row" data-permission="storage"><span class="permission-symbol">▣</span><span><b>本地文件访问</b><small>保存录音、日志和导出文件</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="speaker"><span class="permission-symbol">◖</span><span><b>扬声器输出</b><small>检测系统输出设备；多数系统不单独弹出权限</small></span><em>待检查</em></div>
     </div>
+    <div id="micPending" hidden>
+      <p id="micAdvice"></p>
+      <label class="check-field"><input type="checkbox" id="acceptMicPending"><span>我知道麦克风尚未确认授权，先接收，点击发射时再申请</span></label>
+    </div>
+    <label class="check-field" id="coarseOption" hidden><input type="checkbox" id="acceptCoarse"><span>本次允许使用大致位置，继续等待更准确的定位</span></label>
     <p role="alert" id="permissionErrorDetail" hidden></p>
     <div class="modal-actions vertical-actions">
-      <button id="grantAudio" class="secondary-button" hidden>仅授权麦克风（可选，不采音）</button>
+      <button id="grantAudio" class="secondary-button" hidden>申请麦克风权限（不采音）</button>
       <button id="appSettings" class="secondary-button" hidden>打开系统应用设置</button>
       <button class="primary-button full-button" id="allowGps">检查权限并继续</button>
       <button class="text-button" id="exitWithoutGps">退出</button></div>

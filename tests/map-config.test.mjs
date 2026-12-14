@@ -118,3 +118,11 @@ test('no missing token fallback or stale config',t=>{
   f.actions({AMAP_KEY:'invalid?code',TIANDITU_KEY:code});
   assert.equal(f.read().tdtKey,code);
 });
+
+test('dedicated JS key preserves the primary Web Service key over stale aliases',t=>{
+  const f=fixture(t);
+  writeFileSync(path.join(f.dir,'map-build.json'),JSON.stringify({provider:'amap',satellite:'amap'}));
+  f.actions({AMAP_KEY:key,AMAP_JS_KEY:'js-only',AMAP_WEB_SERVICE_KEY:'js-only',AMAP_SECURITY_CODE:code});
+  assert.equal(f.read().amapServiceKey,key);
+  assert.equal(f.read().amapKey,'js-only');
+});

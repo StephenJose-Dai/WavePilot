@@ -39,6 +39,12 @@ export "CARGO_TARGET_${key^^}_LINKER=$trip-gcc" "CC_$key=$trip-gcc" "CXX_$key=$t
 root=${root:-}
 export "PKG_CONFIG_LIBDIR_$key=$root/usr/lib/$multi/pkgconfig:$root/usr/share/pkgconfig" PKG_CONFIG_ALLOW_CROSS=1
 if [[ -n "$root" ]]; then
+  # Debian's libdbus-1-dev points to /lib/<multiarch>/... on the host.
+  # Give the linker a target-local shared object instead of falling back to .a.
+  bash scripts/ci/dbus-sysroot.sh "$root" "$multi"
+  printf 'extern int dbus_threads_init_default(void); int main(void){return !dbus_threads_init_default();}\n' |
+    "$trip-gcc" --sysroot="$root" -L"$root/usr/lib/$multi" -Wl,-rpath-link,"$root/lib/$multi:$root/usr/lib/$multi" -x c - -ldbus-1 -o /tmp/dbus-probe
+  readelf -d /tmp/dbus-probe | grep -F 'Shared library: [libdbus-1.so.3]'
   # Check that absolute paths in glibc linker scripts resolve inside the sysroot.
   printf 'int main(void){return 0;}\n' | "$trip-gcc" --sysroot="$root" -L"$root/usr/lib/$multi" -x c - -o /tmp/target-probe
   file /tmp/target-probe

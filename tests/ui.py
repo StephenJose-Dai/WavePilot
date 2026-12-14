@@ -56,6 +56,87 @@ def receive_first(p):
     }""")
     wait_ui(p,"connected && activeQsoSegment")
 
+def check_access_and_maps(b):
+    for result in ('denied','prompt','unavailable'):
+        p=new(b)
+        p.add_init_script('('+stub+')({ready:true,login:false,auto:true});'+"""
+          window.micCalls=0;
+          navigator.mediaDevices.getUserMedia=()=>{micCalls++;throw Error('unexpected audio')};
+          window.micResult='"""+result+"""';
+          navigator.permissions.query=async({name})=>{
+            if(name==='microphone'&&micResult==='unavailable')throw Error('not supported');
+            return {state:name==='geolocation'?'granted':micResult};
+          };
+        """)
+        p.goto(app_url)
+        p.wait_for_selector('#micPending')
+        p.click('#allowGps')
+        check(p.evaluate("!launchAttempted&&!micCalls&&document.querySelector('.app-shell').inert"),'mic '+result+' holds startup')
+        if result=='denied':
+            p.evaluate("window.micResult='granted'")
+        else:p.check('#acceptMicPending')
+        p.click('#allowGps')
+        wait_ui(p,'launchAttempted&&!micCalls')
+        check(p.evaluate("""()=>{
+            const lat=state.gpsLat;
+            applyFix({coords:{latitude:35,longitude:119,accuracy:1},timestamp:Date.now()-90000});
+            applyFix({coords:{latitude:30,longitude:119,accuracy:250}});
+            if(state.gpsLat!==lat)return false;
+            applyFix({coords:{latitude:24,longitude:118,accuracy:4}});
+            return state.gpsLat===24&&gpsAccuracy===4&&$('mapFixQuality').textContent.includes('4 米');
+        }"""),'reject stale and degraded fixes, adopt precise fix')
+        p.close()
+    p=new(b)
+    p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
+    p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body="window.WAVEPILOT_MAP_CONFIG={provider:'both',satellite:'both',amapKey:'js',amapJs:true,amapServiceKey:'rest',tdtKey:'synthetic'}"))
+    p.goto(app_url);p.click('#allowGps');wait_ui(p,'amapComplete')
+    check(p.evaluate("!amapFrame&&ops.some(([n,a])=>n==='amap_static'&&a.key==='rest')"),'dual mode uses REST standard tiles')
+    p.evaluate("""()=>{
+        const invokeNative=window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke=(cmd,a)=>cmd==='tdt_tile'?Promise.reject('HTTP 403'):invokeNative(cmd,a);
+    }""")
+    import base64
+    png=base64.b64decode(p.evaluate("document.createElement('canvas').toDataURL().split(',')[1]"))
+    p.route('https://*.tianditu.gov.cn/**',lambda r:r.fulfill(content_type='image/png',body=png))
+    p.select_option('#mapProvider','tianditu')
+    wait_ui(p,"tiles.size&&[...tiles.values()].every(t=>t.loaded)")
+    check(p.evaluate("[...tiles.values()].every(t=>t.img.src.includes('.tianditu.gov.cn/'))"),'same-provider TDT image retry')
+    check(p.evaluate("tileRoute==='browser'"),'TDT keeps the working browser transport')
+    p.close()
+
+def primary_layers(b):
+    p=new(b)
+    p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
+    p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body="window.WAVEPILOT_MAP_CONFIG={provider:'both',satellite:'both',amapKey:'js',amapJs:true,amapServiceKey:'rest',tdtKey:'synthetic'}"))
+    p.goto(app_url)
+    p.evaluate("""()=>{
+       const original=window.__TAURI__.core.invoke;
+       HTMLImageElement.prototype.decode=undefined;
+       window.tries=0;
+       window.__TAURI__.core.invoke=async(cmd,args)=>{
+         if(cmd==='amap_region')throw 'restType';
+         if(cmd==='amap_static'&&++tries===1)throw 'network';
+         if(cmd==='tdt_tile'&&window.blocked&&(window.blocked!=='layer'||args.layer==='img'))throw window.blocked;
+         const out=await original(cmd,args);
+         return cmd==='tdt_tile'?{data:Array.from(new Uint8Array(out))}:out;
+       };
+    }""")
+    p.click('#allowGps')
+    wait_ui(p,'amapComplete')
+    check(p.evaluate("tries===2&&!amapFrame&&document.querySelector('.rest-map').naturalWidth>0"),'AMap primary retries independently of geocoder without decode()')
+    p.select_option('#mapProvider','tianditu')
+    wait_ui(p,"tiles.size&&[...tiles.values()].every(t=>t.loaded)")
+    check(p.evaluate("tileRoute==='native'&&[...tiles.values()].every(t=>t.img.naturalWidth===256&&t.img.src.startsWith('blob:'))"),'TDT native WMTS base and labels without browser retry')
+    p.evaluate("window.blocked='layer'")
+    p.click('#mapSatellite')
+    wait_ui(p,"!satelliteOn&&tiles.size&&[...tiles.values()].every(t=>t.loaded&&['vec','cva'].includes(t.args.layer))")
+    check(p.evaluate("activeMap==='tianditu'&&!amapFrame"),'TDT failed imagery returns to its own standard map')
+    p.evaluate("window.blocked='HTTP 429'")
+    p.click('#mapSatellite')
+    wait_ui(p,"tileError.includes('429')")
+    check(p.evaluate("tileBlocked.has('*')&&[...tiles.values()].every(t=>t.failed)"),'TDT stops on quota rejection')
+    p.close()
+
 def permissions(b):
     p=new(b)
     # Neither a flag from a previous build nor saved state can skip the system checks.
@@ -297,7 +378,7 @@ def amap_credentials(b):
     from json import dumps
     sdk="""window.AMap={
       Map:class {
-        constructor(el,options){window.info=options;document.getElementById(el).textContent='Map'}
+        constructor(el,options){window.info=options;if(options.layers)this.setLayers(options.layers);document.getElementById(el).textContent='Map'}
         on(event,fn){
           if(event==='error' && window.rejectKey)setTimeout(()=>fn({info:'INVALID_USER_SCODE test-code test-key'}),5);
           if(event==='complete' && !window.noComplete && !window.rejectKey)setTimeout(fn,10)
@@ -335,6 +416,7 @@ def amap_credentials(b):
         p.goto(app_url)
         p.evaluate("config=>{window.WAVEPILOT_MAP_CONFIG=Object.freeze(config)}",
                    {'amapKey':key,'amapSecurityCode':secret,'amapServiceKey':'service-test' if mode=='geo-rest' else ''})
+        if mode=='geo-rest':p.evaluate('legacyJs=true')  # Already in SDK mode, test geocoder fallback.
         if mode=='timeout':
             p.evaluate("""()=>{
               const original=window.setTimeout;
@@ -884,10 +966,12 @@ def mobile_native(b):
     for variant in ('iphone','ipad','android','androidpad'):
         p=new(b,393 if 'pad' not in variant else 1024,852)
         p.add_init_script('('+stub+')({ready:false,login:false,auto:false});'+"""
+        window.testAndroid="""+json.dumps('android' in variant)+""";
         window.calls=0;
         navigator.mediaDevices.getUserMedia=async()=>{calls++;throw Error('no capture allowed')};
-        window.WaveAccess={postMessage:data=>{
-          if(data==='mic')WaveAccess.onmessage({data:'granted'});
+        if(window.testAndroid)window.WaveAccess={postMessage:data=>{
+          if(data==='status')WaveAccess.onmessage({data:window.granted?'granted':'prompt'});
+          if(data==='mic'){window.granted=true;WaveAccess.onmessage({data:'granted'});}
         }};
         navigator.geolocation.getCurrentPosition=(ok,no,opt)=>opt.enableHighAccuracy?no({code:3}):ok({coords:{latitude:25,longitude:118,accuracy:2500}});
         const invokeMobile=window.__TAURI__.core.invoke;
@@ -903,6 +987,10 @@ def mobile_native(b):
         if 'android' in variant:
             p.click('#grantAudio')
             check(p.evaluate("calls===0&&$('grantAudio').hidden&&document.querySelector('.app-shell').inert"),'optional Android permission without capture')
+        p.click('#allowGps')
+        p.wait_for_selector('#coarseOption')
+        check(p.evaluate("!launchAttempted&&calls===0"),'no silent downgrade to coarse fix')
+        p.check('#acceptCoarse')
         p.click('#allowGps')
         wait_ui(p,"launchAttempted")
         check(p.evaluate("!shell.desktop&&$('windowBar').hidden&&!$('gpsGate').classList.contains('visible')"),variant+' mobile startup with input-only audio enumeration')
@@ -922,7 +1010,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        check_access_and_maps(browser);primary_layers(browser);permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:
