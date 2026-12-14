@@ -19,3 +19,17 @@ for(const el of document.querySelectorAll('[data-icon]')){
  el.setAttribute('aria-hidden','true');
  el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+symbols[el.dataset.icon]+'</svg>';
 }
+const locale=document.querySelector('.locale');
+if(locale){
+ const lang=document.documentElement.lang;
+ locale.value=lang;
+ locale.addEventListener('change',()=>{
+   const root=new URL(lang==='zh-CN'?'./':'../',location.href);
+   const page=location.pathname.endsWith('manual.html')?'manual.html':'index.html';
+   const url=new URL((locale.value==='zh-CN'?'':locale.value+'/')+page,root);
+   url.hash=location.hash;url.search=location.search;
+   const device=document.querySelector('#platforms [aria-pressed="true"]')?.dataset.device;
+   if(device)url.searchParams.set('device',device);
+   location.assign(url.href);
+ });
+}

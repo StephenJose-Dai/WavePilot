@@ -1,3 +1,4 @@
+mod recordings;
 mod plugins;
 mod storage;
 use serde::Serialize;
@@ -402,6 +403,7 @@ fn os_display_name() -> String {
 mod volumes;
 
 mod amap;
+mod tianditu;
 #[tauri::command]
 fn get_device_resources() -> DeviceResources {
     let mut system = System::new();
@@ -463,7 +465,9 @@ mod protocol;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Serve only the isolated map document on this scheme. Never serve app assets or credentials.
-    let builder = tauri::Builder::default().register_uri_scheme_protocol("wpmap", |_ctx, request| {
+    let builder = tauri::Builder::default();
+    #[cfg(wp_amap)]
+    let builder = builder.register_uri_scheme_protocol("wpmap", |_ctx, request| {
         let valid = request.uri().path() == "/map" && request.method() == tauri::http::Method::GET;
         tauri::http::Response::builder()
             .status(if valid { 200 } else { 404 })
@@ -474,6 +478,26 @@ pub fn run() {
     });
     #[cfg(desktop)]
     let builder = shell::install(builder);
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_page_load(|view, _| {
+        // Tauri dispatches this closure to the UI thread with a live WKWebView.
+        let _ = view.with_webview(|native| unsafe {
+            use objc2::{msg_send, runtime::AnyObject};
+            let Some(wk) = native.inner().cast::<AnyObject>().as_ref() else { return };
+            #[cfg(target_os = "macos")]
+            let _: () = msg_send![wk, setAllowsMagnification: false];
+            #[cfg(target_os = "ios")]
+            {
+                let scroll: *mut AnyObject = msg_send![wk, scrollView];
+                if let Some(scroll) = scroll.as_ref() {
+                    let pinch: *mut AnyObject = msg_send![scroll, pinchGestureRecognizer];
+                    if let Some(pinch) = pinch.as_ref() {
+                        let _: () = msg_send![pinch, setEnabled: false];
+                    }
+                }
+            }
+        });
+    });
     #[cfg(any(windows,target_os="macos"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder.plugin(tauri_plugin_opener::init())
@@ -483,7 +507,8 @@ pub fn run() {
             storage::vault_open, storage::vault_finish_import, storage::vault_setting,
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
             updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
-            sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
+            tianditu::tdt_tile,tianditu::tdt_region,tianditu::tdt_registered,
+            recordings::record_pcm,amap::amap_registered,sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             plugins::plugin_backup,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret

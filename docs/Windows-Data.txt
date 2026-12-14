@@ -2,7 +2,7 @@
 
 在哪里查看
 按 Win + R，粘贴以下默认路径并回车
-%LOCALAPPDATA%\roc.tw\.wavepilot\Data
+%LOCALAPPDATA%\roc.tw.wavepilot\Data
 
 config.sqlite3
 存放账户与设备偏好、选中的节点、手动节点、服务器目录缓存、置顶、自动连接、
@@ -46,3 +46,5 @@ Help、Licenses 由安装程序维护。请保留这些文件。数据库组件�
 
 操作手册  https://stephenjose-dai.github.io/WavePilot/manual.html
 下载中心  https://stephenjose-dai.github.io/WavePilot/
+
+录音默认保存在程序目录下的 Recordings，无法写入时使用 %LOCALAPPDATA%\roc.tw.wavepilot\Recordings。通联详情可查实际路径。录音为明文，导出的日志可能包含坐标。

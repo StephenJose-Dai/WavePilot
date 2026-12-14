@@ -8,6 +8,7 @@
     "windows": {
       "bundleVCRuntime": true,
       "nsis": {
+        "template": "installer/wavepilot.nsi",
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
@@ -24,6 +25,7 @@
     },
     "resources": {
       "../docs/Windows-Data.txt": "Help/WavePilot.txt",
+      "installer/Tauri-LICENSE-MIT.txt": "Licenses/Tauri-Installer.txt",
       "../LICENSE": "Licenses/LICENSE.txt",
       "../NOTICE.md": "Licenses/NOTICE.md",
       "../ui/storage-licenses.txt": "Licenses/Storage.txt"
@@ -31,11 +33,11 @@
   },
   "app": {
     "appDirectoriesOverride": {
-      "localData": "$LOCALDATA/roc.tw/.wavepilot",
-      "data": "$DATA/roc.tw/.wavepilot",
-      "config": "$CONFIG/roc.tw/.wavepilot",
-      "cache": "$CACHE/roc.tw/.wavepilot",
-      "log": "$LOCALDATA/roc.tw/.wavepilot/Logs"
+      "localData": "$LOCALDATA/roc.tw.wavepilot",
+      "data": "$DATA/roc.tw.wavepilot",
+      "config": "$CONFIG/roc.tw.wavepilot",
+      "cache": "$CACHE/roc.tw.wavepilot",
+      "log": "$LOCALDATA/roc.tw.wavepilot/Logs"
     }
   }
 }

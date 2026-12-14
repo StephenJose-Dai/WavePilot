@@ -39,8 +39,11 @@ export "CARGO_TARGET_${key^^}_LINKER=$trip-gcc" "CC_$key=$trip-gcc" "CXX_$key=$t
 root=${root:-}
 export "PKG_CONFIG_LIBDIR_$key=$root/usr/lib/$multi/pkgconfig:$root/usr/share/pkgconfig" PKG_CONFIG_ALLOW_CROSS=1
 if [[ -n "$root" ]]; then
+  # Check that absolute paths in glibc linker scripts resolve inside the sysroot.
+  printf 'int main(void){return 0;}\n' | "$trip-gcc" --sysroot="$root" -L"$root/usr/lib/$multi" -x c - -o /tmp/target-probe
+  file /tmp/target-probe
   export "PKG_CONFIG_SYSROOT_DIR_$key=$root"
-  export "CARGO_TARGET_${key^^}_RUSTFLAGS=-L native=$root/usr/lib/$multi -L native=$root/lib/$multi -C link-arg=-Wl,-rpath-link,$root/usr/lib/$multi:$root/lib/$multi"
+  export "CARGO_TARGET_${key^^}_RUSTFLAGS=-C link-arg=--sysroot=$root -L native=$root/usr/lib/$multi -L native=$root/lib/$multi -C link-arg=-Wl,-rpath-link,$root/usr/lib/$multi:$root/lib/$multi"
 fi
 PKG_CONFIG_LIBDIR="$root/usr/lib/$multi/pkgconfig:$root/usr/share/pkgconfig" pkg-config --modversion webkit2gtk-4.1 gtk+-3.0
 export CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_INCREMENTAL=0
@@ -66,8 +69,8 @@ done
 cat > "$stage/usr/share/applications/wavepilot.desktop" <<'DESKTOP'
 [Desktop Entry]
 Type=Application
-Name=WavePilot
-Name[zh_CN]=频航 WavePilot
+Name=频航WavePilot
+Name[zh_CN]=频航WavePilot
 Exec=/usr/bin/wavepilot
 Icon=wavepilot
 Categories=Network;HamRadio;

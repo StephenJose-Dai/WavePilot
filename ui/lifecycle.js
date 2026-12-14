@@ -11,7 +11,7 @@ const errorText=e=>String(e?.message||e);
 let trayChannel;
 function syncTray(){
   if(!nativeApp||!shell.desktop)return;
-  const status={type:'status',mode:$('modeSelect').value,node:selectedHost()?.name,
+  const status={type:'status',callsign:$('accountCallsign').value.trim(),mode:$('modeSelect').value,node:selectedHost()?.name,
     connected,connecting,pinned:shell.pinned,ready:!$('gpsGate').classList.contains('visible')};
   invoke('tray_status',{status}).catch(()=>{});
   trayChannel?.postMessage(status);
@@ -24,6 +24,7 @@ async function initTray(){
   }}catch{trayChannel=null;}
   await window.__TAURI__.event.listen('tray-refresh',syncTray);
   await window.__TAURI__.event.listen('tray-command',async({payload})=>{
+    if($('gpsGate').classList.contains('visible'))return;
     if(payload==='pin')await setPinned(!shell.pinned,true);
     else if(payload==='link'){
       if(!connecting&&!quitting&&!$('gpsGate').classList.contains('visible')){
@@ -81,7 +82,7 @@ function applySize(full){
   $('winMax').setAttribute('aria-label',$('winMax').title);
   $('winMax').querySelector('path').setAttribute('d',full?
     'M3 7h10v10H3z M7 5V3h10v10h-2':'M3.5 8V4h4.6M12 4h4.5v4M16.5 12v4H12M8 16H3.5v-4');
-  document.body.classList.toggle('expanded',full&&(!shell.desktop||!nativeApp));
+  document.body.classList.remove('expanded');
 }
 async function windowAction(action){
   try{
@@ -102,11 +103,11 @@ function askToClose(){
 }
 async function quitApp(){
   if(quitting)return;
-  quitting=true;clearInterval(permissionExitTimer);clearTimeout(retryTimer);
+  quitting=true;clearTimeout(retryTimer);
   try{
-    await disconnectLink('退出软件');if(micStream)stopMic();
+    await disconnectLink('退出软件');endCapture();
     clearGpsRuntime();
-    await storage.flush();
+    await writing;await storage.flush();
   }finally{
     if(nativeApp){
       try{await invoke('shell_action',{action:'quit'});}
@@ -274,7 +275,9 @@ function handleLink({token,event,data={}}){
     return;
   }
   if(!connected)return;
-  if(event==='pcm'){playDmr(data);return;}
+  if(event==='tx-pcm'){recordAudio('TX',data.samples);return;}
+  if(event==='position'){if(!capture)updateParticipantMetadata(data);return;}
+  if(event==='pcm'){recordAudio('RX',data.samples);playDmr(data);return;}
   if(event==='tx'){
     if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
     return;
@@ -282,7 +285,7 @@ function handleLink({token,event,data={}}){
   if(event==='tx-end'){if(transmitting)stopTransmit();return;}
   if(['rx','frame','end'].includes(event))hearDmr(event,data);
   if(capture&&['rx','frame','end'].includes(event))return;
-  if(event==='rx'){
+  if(event==='rx'||(event==='frame'&&!activeQsoSegment&&!transmitting)){
     beginRxTalkspurt(data);paintDmr();
     if(data.sourceId&&$('modeSelect').value==='DMR')resolveCaller(data.sourceId,token);
   }
@@ -323,7 +326,7 @@ async function disconnectLink(reason='已断开连接'){
   $('remoteCallsignDisplay').textContent='等待对方呼号';$('remoteSpeakerState').textContent='已结束';
   $('remoteAddressDisplay').textContent='等待接收';$('remoteGpsDisplay').textContent='等待对方上报';
   $('remoteIpDisplay').textContent='协议未提供';
-  mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
+  displayedStation=remoteLabel='';$('peerModel').textContent='未上报';mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
   updateConnectionUI();renderTgActivity();renderSessionParticipants();
   addServerLog(reason);showLinkHint(reason);
   try{if(nativeApp)await invoke('stop_link');}catch(e){addError(errorText(e));}

@@ -36,15 +36,16 @@ def downloads(b):
     p.wait_for_selector('#download[aria-disabled=false]')
     for key,name in files.items():
         platform,abi=key.split('-',1)
-        device=dict(linux='Linux',portable='Portable',darwin='macOS',windows='Windows',android='Android',androidpad='AndroidPad',iphone='iPhone',ipad='iPad')[platform]
+        device=dict(harmony='HarmonyOS',linux='Linux',portable='Portable',darwin='macOS',windows='Windows',android='Android',androidpad='AndroidPad',iphone='iPhone',ipad='iPad')[platform]
         p.click('[data-device="'+device+'"]')
+        if platform=='harmony':p.select_option('#arch','pad' if abi=='pad' else 'universal')
         if platform in ('android','androidpad','windows','portable','linux'):
             if platform=='windows':abi={'i686':'x86','x86_64':'x64','aarch64':'arm64'}[abi]
             p.select_option('#arch',abi)
         ok(p.locator('#download').get_attribute('href')=='https://github.com/'+repo+'/releases/download/'+v['tag']+'/'+name,'package '+key)
         assert p.locator('#checksum').get_attribute('href').endswith(name+'.sha256')
     p.click('[data-device="HarmonyOS"]')
-    assert p.locator('#download').get_attribute('href').endswith(files['android-universal'])
+    assert p.locator('#download').get_attribute('href').endswith(files['harmony-phone'])
     assert '/archive/refs/tags/' in p.locator('#source').get_attribute('href')
     ok(p.locator('#source').get_attribute('href').endswith('.zip') and p.locator('#hashes').get_attribute('href').endswith('SHA256SUMS.txt'),'source and SHA-256')
     p.close()
@@ -92,5 +93,25 @@ with sync_playwright() as pw:
     try:
         downloads(browser)
         book(browser)
+        for w in [320,768,1440]:
+            p=launch(browser,w)
+            p.goto(pages+'?device=Linux')
+            for lang in ['en','zh-TW','zh-CN']:
+                p.select_option('.locale',lang)
+                p.wait_for_selector('html[lang="'+lang+'"] #download[aria-disabled=false]')
+                assert fit(p) and p.locator('[data-device=Linux]').get_attribute('aria-pressed')=='true',(lang,w)
+            p.click('.actions a[href="manual.html#connect"]')
+            for lang in ['en','zh-TW','zh-CN']:
+                p.select_option('.locale',lang)
+                p.wait_for_selector('html[lang="'+lang+'"] #connect:visible')
+                for a in p.locator('#contents a').all():
+                    anchor=a.get_attribute('href')
+                    p.evaluate('hash=>location.hash=hash',anchor)
+                    p.wait_for_selector(anchor+':visible')
+                    assert fit(p),(lang,w,anchor)
+                p.evaluate("location.hash='connect'")
+                p.wait_for_selector('#connect:visible')
+            ok(True,'three locales, release and chapter continuity '+str(w))
+            p.close()
         ok(not errors,'no JavaScript errors '+str(errors))
     finally:browser.close()

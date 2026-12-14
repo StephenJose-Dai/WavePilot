@@ -1261,3 +1261,25 @@ html.large-text .settings-grid{grid-template-columns:repeat(auto-fit,minmax(min(
 @media(max-width:480px){#exitBox .exit-actions{grid-template-columns:1fr}}
 
 .access-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:15px 0}.access-tools [hidden]{display:none!important}
+
+#stationMapStatus[hidden],.field[hidden]{display:none!important}#stationMapSdk .rest-map{will-change:transform}#stationMapSdk{overflow:hidden}#recordHint,.qso-talk-item small{overflow-wrap:anywhere}
+
+#stationMapSdk{background-size:cover;background-position:center}
+
+html,body{touch-action:pan-x pan-y}
+.access-lock,.access-lock body{overflow:hidden!important;overscroll-behavior:none}
+.app-shell[inert],.app-shell[inert] *{pointer-events:none!important;user-select:none}
+#gpsGate.visible{position:fixed;z-index:100000;pointer-events:auto;overscroll-behavior:contain}
+#gpsGate .modal{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y}
+#permissionErrorDetail{color:var(--danger,#e45860);font-size:14px;line-height:1.65}
+#gpsGate [hidden]{display:none!important}
+#micTest{cursor:default;pointer-events:none}
+.station-map.grid-only{background-color:var(--panel);background-image:linear-gradient(#699eaf30 1px,transparent 1px),linear-gradient(90deg,#699eaf30 1px,transparent 1px);background-size:32px 32px}
+.station-map-toolbar{flex-wrap:wrap}
+@supports (-webkit-touch-callout:none){input,textarea,select{font-size:max(16px,1rem)!important}}
+
+.station-map-toolbar [hidden]{display:none!important}
+#mapProvider{width:auto;min-height:36px;font-size:13px;padding:6px 24px 6px 10px}
+#mapSatellite[aria-pressed=true]{background:var(--accent,#64dcc8);color:#062527}
+#stationMapSdk .tdt-tile{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none;user-select:none;left:0;top:0}
+#stationMapSdk .tdt-note{position:absolute;right:4px;bottom:4px;background:#fff;color:#23344c;font-size:11px;padding:2px 6px;border-radius:4px;z-index:3}

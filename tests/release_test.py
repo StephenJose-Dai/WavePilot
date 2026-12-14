@@ -90,7 +90,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(mobile.apk_abis(a),set(abis))
     def fill(self):
         files,inventory=r.expected(r.version(),True,False)
-        self.assertEqual(len(set(files.values())),32)
+        self.assertEqual(len(set(files.values())),34)
         for name in inventory:(self.out/name).write_bytes(name.encode())
     def test_formats(self):
         for linux in (False,True):
@@ -98,11 +98,11 @@ class ReleaseTests(unittest.TestCase):
                 for ll in (False,True):
                     with patch.dict(os.environ,INCLUDE_LINUX=str(linux).lower(),INCLUDE_APPIMAGE=str(app).lower(),INCLUDE_LINGLONG=str(ll).lower()):
                         files,items=r.expected(r.version(),False,False)
-                        self.assertEqual(len(items),17+linux*(8+4*app+2*ll))
+                        self.assertEqual(len(items),19+linux*(8+4*app+2*ll))
                         self.assertNotIn('linux-armv7-uab',files)
     def test_distribution(self):
         files,inventory=r.expected(r.version(),False,True)
-        self.assertEqual(len(inventory),32)
+        self.assertEqual(len(inventory),34)
         self.assertNotIn('ipad-arm64',files)
         self.assertEqual(files['darwin-x86_64'],files['darwin-aarch64'])
         self.assertNotEqual(files['android-x86'],files['androidpad-x86'])
@@ -122,7 +122,7 @@ class ReleaseTests(unittest.TestCase):
         for ipad,iphone in [(True,False),(False,True),(True,True),(False,False)]:
             for adhoc in [False,True]:
                 files,inventory=r.expected(r.version(),ipad,False,iphone,adhoc)
-                self.assertEqual(len(inventory),31+ipad+iphone)
+                self.assertEqual(len(inventory),33+ipad+iphone)
                 for key,enabled in [('iphone',iphone),('ipad',ipad)]:
                     self.assertEqual(key+'-arm64' in files,enabled)
                     if enabled:self.assertEqual('Unsigned' in files[key+'-arm64'],not adhoc)
@@ -140,6 +140,7 @@ class ReleaseTests(unittest.TestCase):
                 mobile.apple_init(key)
                 self.assertIn(f'TARGETED_DEVICE_FAMILY = {num};',pb.read_text())
                 meta=plistlib.loads(info.read_bytes())
+                self.assertEqual(meta['CFBundleDisplayName'],'频航WavePilot')
                 meta.update(UIDeviceFamily=[num],CFBundleIdentifier=r.read_json(r.NATIVE/'tauri.conf.json')['identifier'],
                             CFBundleShortVersionString=r.version()['version'],CFBundleExecutable='WavePilot')
                 with ZipFile(app/'build/test.ipa','w') as z:

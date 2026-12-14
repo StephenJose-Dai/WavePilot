@@ -23,3 +23,5 @@ keystore.properties
 *.sqlite3
 *.sqlite-*
 *.sqlite3-*
+
+/map-keys.local.json

@@ -28,12 +28,28 @@ def android_init():
     xml=re.sub(r'\s+android:allowBackup="[^"]+"','',xml)
     xml=xml.replace('<application','<application android:allowBackup="false"',1)
     manifest.write_text(xml)
+    strings=manifest.parent/'res/values/strings.xml'
+    labels,count=re.subn(r'(<string name="(?:app_name|main_activity_title)">).*?(</string>)',
+                         r'\g<1>频航WavePilot\g<2>',strings.read_text(encoding='utf8'))
+    require(count==2,'Android launcher labels changed')
+    strings.write_text(labels,encoding='utf8')
+    activities=list((manifest.parent/'java').rglob('MainActivity.kt'))
+    require(len(activities)==1,'Expected one Android launcher')
+    activity=activities[0]
+    source=activity.read_text()
+    anchor='class MainActivity : TauriActivity() {'
+    require(anchor in source,'Unexpected Android entry point')
+    if 'private val askAudio' not in source:
+        methods=Path(__file__).with_name('access.kt.inc').read_text()
+        activity.write_text(source.replace(anchor,anchor+'\n'+methods))
+
     gradle=ANDROID/'app/build.gradle.kts'
     build=gradle.read_text()
     match=re.search(r'compileSdk\s*=\s*(\d+)',build)
     require(match and match[1]=='37','Inspect new Tauri SDK requirements before upgrading CLI')
     require('minSdk = 24' in build,'Android 7.0 minimum changed')
     # Make the NDK picked by Gradle match the one used by cargo.
+    build=re.sub(r'(?m)^\s*ndkVersion = "[^"]+"\n','\n',build)
     build=build.replace('android {\n','android {\n    ndkVersion = "28.2.13676358"\n',1)
     gradle.write_text(build)
     (ANDROID/'gradlew').chmod(0o755)
@@ -87,6 +103,10 @@ def android_sign(variant):
                     f"versionName='{v['version']}'" in info and "sdkVersion:'24'" in info,
                     'Built APK package name, SDK or version mismatch')
             require(apk_abis(dest)==apk_abis(apk),'ABI changed during signing')
+            require("application-label:'频航WavePilot'" in info,'Wrong Android launcher label')
+            if abi=='universal':
+                device='Pad' if variant=='androidpad' else 'Phone'
+                shutil.copyfile(dest,OUT/f"WavePilot-HarmonyOS-APKCompat-{device}-{v['display']}.apk")
 
 def apple_init(device):
     family={'iphone':1,'ipad':2}[device]
@@ -101,7 +121,7 @@ def apple_init(device):
     infos=list(APPLE.glob('*_iOS/Info.plist'))
     require(len(infos)==1,'No generated iOS plist')
     info=plistlib.loads(infos[0].read_bytes())
-    info.update(NSMicrophoneUsageDescription='用于检测麦克风及电台语音输入。',
+    info.update(CFBundleDisplayName='频航WavePilot',NSMicrophoneUsageDescription='仅点击开始发射时采集电台语音。',
         NSLocationWhenInUseUsageDescription='用于显示本机电台位置、距离与当地天气。',
         NSLocalNetworkUsageDescription='用于连接用户配置的局域网电台节点。')
     infos[0].write_bytes(plistlib.dumps(info))

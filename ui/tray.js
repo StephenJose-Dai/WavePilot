@@ -3,10 +3,9 @@ const panelChannel=(()=>{try{return new BroadcastChannel('wp-tray-v1')}catch{ret
 const go=name=>document.querySelector('[data-go="'+name+'"]');
 const act=target=>window.__TAURI__.core.invoke('shell_action',{action:'tray-'+target});
 document.addEventListener('click',e=>{if(e.target.dataset.go)act(e.target.dataset.go);});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')act('dismiss');});
 const render=data=>{
   if(data?.type!=='status')return;
-  document.getElementById('mode').textContent=data.mode+' · 电台状态';
+  document.getElementById('mode').textContent=(data.callsign||'未配置呼号')+' · '+data.mode;
   document.getElementById('node').textContent=data.node||'未选择服务器';
   const badge=document.getElementById('state');
   badge.textContent=data.connecting?'连接中':data.connected?'已连接':'未连接';

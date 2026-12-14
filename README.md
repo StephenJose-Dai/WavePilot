@@ -19,14 +19,14 @@
 
 ![频航桌面控制台，可查看所选节点、通话组、当前发言者和双方位置](docs/web/console.png)
 
-**源码版本 <!-- build -->26.12.13.0003<!-- /build --> · 测试阶段**　当前可测试 DMR 节点登录、心跳、来话帧解析及多人日志。DMR 已接入实验性语音收发和[当前节点活动统计](docs/TGID-ACTIVITY.md)，尚未完成实网验证。其他协议的 PTT 和通联录音暂不可用。编译、使用和分发前请阅读 [声码器声明](NOTICE.md)。截图来自客户端界面，使用测试数据。
+**源码版本 <!-- build -->26.12.13.0003<!-- /build --> · 测试阶段**　当前可测试 DMR 节点登录、心跳、来话帧解析及多人日志。DMR 已接入实验性语音收发和[当前节点活动统计](docs/TGID-ACTIVITY.md)，尚未完成实网验证。DMR 支持分段录音，其他协议的 PTT 和通联录音暂不可用。编译、使用和分发前请阅读 [声码器声明](NOTICE.md)。截图来自客户端界面，使用测试数据。
 
 [快速入门](#快速入门) · [平台与安装](#平台与安装) · [功能与界面](#功能与界面) · [编译](#编译) · [自动发布与更新](#自动发布与更新) · [Star 趋势](#star-趋势)
 
 ## 快速入门
 
 1. 到 [下载中心](https://stephenjose-dai.github.io/WavePilot/#downloads) 选择设备和架构，或从 [GitHub Releases](https://github.com/StephenJose-Dai/WavePilot/releases/latest) 下载安装包。首次发布前可以使用 [GitHub Actions 自行编译](#编译)。
-2. 安装并启动客户端，完成设备权限检查。按 [首次连接说明](https://stephenjose-dai.github.io/WavePilot/manual.html#connect) 配置呼号、数字 ID、通话组及节点凭据。
+2. 安装并启动客户端，允许系统定位。首次发射时可授权麦克风，监听不采音。按 [首次连接说明](https://stephenjose-dai.github.io/WavePilot/manual.html#connect) 配置呼号、数字 ID、通话组及节点凭据。
 3. 在「电台控制台」连接选定节点，收到来话后查看发言台站。打开「通联记录」，点击会话查看每段发言，按网关 ID 搜索或导出 CSV。
 
 ## 平台与安装
@@ -38,7 +38,7 @@
 | [Windows](https://stephenjose-dai.github.io/WavePilot/?device=Windows#downloads) | Windows 10 x86、x64、ARM64，Windows 11 x64、ARM64 | 运行对应的 NSIS EXE，需要 WebView2。当前不支持 Windows 7 |
 | [Windows 免安装](https://stephenjose-dai.github.io/WavePilot/?device=Portable#downloads) | x86、x64、ARM64 | 完整解压后运行 wavepilot.exe，仍需 WebView2 |
 | [Linux](https://stephenjose-dai.github.io/WavePilot/?device=Linux#downloads) | x86、x64、ARMv7、ARM64 | DEB、RPM、AppImage，含树莓派对应架构。玲珑 UAB 限 x64 和 ARM64，见[系统依赖](docs/manual.html#linux) |
-| [鸿蒙兼容设备](https://stephenjose-dai.github.io/WavePilot/?device=HarmonyOS#downloads) | 仅支持 APK 的设备 | Android 通用包，不含原生 HAP |
+| [鸿蒙兼容设备](https://stephenjose-dai.github.io/WavePilot/?device=HarmonyOS#downloads) | 仅支持 APK 的设备 | HarmonyOS-APKCompat-Phone / Pad，与相应 Android 通用包相同，不含原生 HAP |
 | [macOS](https://stephenjose-dai.github.io/WavePilot/?device=macOS#downloads) | Intel 与 Apple Silicon | 打开 Universal DMG，拖入「应用程序」。默认本地签名，未公证 |
 | [iPhone](https://stephenjose-dai.github.io/WavePilot/?device=iPhone#downloads) | iOS 15+，ARM64 | iPhone 专用 IPA，默认需个人重签 |
 | [iPad](https://stephenjose-dai.github.io/WavePilot/?device=iPad#downloads) | iPadOS 15+，ARM64 | iPad 专用 IPA，默认需个人重签 |
@@ -79,7 +79,7 @@
 ### 节点、地图与桌面操作
 
 - **服务器与身份**　首次安装可浏览 9 种协议的 334 个内置节点。联网可同步目录，也可手动添加节点。IAX 需填写运营方提供的地址。DMR 登录后能否收到目标通话组的数据，取决于服务器路由和订阅情况。
-- **地图与位置**　控制台和位置页共用高德地图。加载失败时可点「重新加载」，不会改用其他地图服务。实时坐标与登记地址分开展示。没有对方 GPS 时，界面显示等待状态。
+- **地图与位置**　控制台和位置页共用所选地图。加载失败时可点「重新加载」，不会改用其他地图服务。实时坐标与登记地址分开展示。缺少对方 GPS 时会显示登记地，解析成功后标记估算位置。系统与通联日志会记录获得的坐标。
 - **窗口与启动**　桌面自绘窗口支持置顶、最小化、最大化。点击 X 选「是」退出，选「否」隐藏到可用的托盘。开机自启与启动时自动连接分别设置，IPv6 优先默认开启。
 - **账户与隐私**　在「账户与身份」保存 API 凭据，可选记住对应节点密码。配置与通联日志分别加密存放。公网出口 IP 查询使用 ipify，失败时尝试 icanhazip。呼号、位置、地图及天气查询也可能请求第三方服务。请勿在 Issue 中公开密码、精确位置或令牌。
 
@@ -122,11 +122,11 @@ python3 scripts/ci/release.py hashes
 
 首次试编译不必配置密钥。下载本次运行底部的 **Artifacts**，解压后按平台安装或重签。正式发布前要先生成并保存 Android 长期签名。参见 [发布配置和常见错误](docs/WavePilot-GitHub-Setup.md)。
 
-### 配置高德地图
+### 地图服务和卫星影像
 
-在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 将高德 **Web 服务** 类型的 Key 填入 `AMAP_KEY`，确保已开通静态地图 API 和逆地理编码 API。只用这一项即可，`AMAP_SECURITY_CODE` 留空，无须设置 `AMAP_WEB_SERVICE_KEY`。重新运行打包工作流后生效。
+编辑根目录 `map-build.json`。`provider` 支持 `tianditu`、`amap`、`both`，`satellite` 还支持 `none`。默认仅天地图，支持标准图和卫星影像。双地图版默认高德。
 
-工作流将配置写入安装包。仓库、源码附件、下载页与使用手册不含这些凭据值，但客户端中的凭据仍可被提取。建议为 WavePilot 单独创建 Key 并限制用量。详见 [地图配置与验证](docs/MAP-LAYERS.md)。
+在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 添加 `TIANDITU_KEY`。如需高德标准图可沿用 `AMAP_KEY`，高德卫星另配 `AMAP_JS_KEY` 和 `AMAP_SECURITY_CODE`。详见[地图配置与验证](docs/MAP-LAYERS.md)。启用的密钥会进入安装包，请设置用量限制。
 
 ### 本地环境
 
@@ -164,7 +164,7 @@ Windows 安装包使用 Visual Studio 中对应架构的 Visual C++ 运行库。
 
 #### Windows 数据存放位置
 
-按 Win + R 输入 `%LOCALAPPDATA%\roc.tw\.wavepilot`。打开 `Data` 子目录可见两个加密的 SQLite 文件。详见 [Windows 数据说明](docs/Windows-Data.txt)，安装后也可打开 `Help\WavePilot.txt`。
+按 Win + R 输入 `%LOCALAPPDATA%\roc.tw.wavepilot`。打开 `Data` 子目录可见两个加密的 SQLite 文件。详见 [Windows 数据说明](docs/Windows-Data.txt)，安装后也可打开 `Help\WavePilot.txt`。
 
 ### 加密存储与旧版升级
 

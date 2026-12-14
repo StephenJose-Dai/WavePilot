@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="access-lock">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0b1220">
   <meta name="app-version" content="26.12.13.0003">
   <link rel="icon" type="image/png" href="assets/app-icon.png">
@@ -32,7 +32,7 @@
     <button class="primary-button" id="exitYes">是，退出软件</button>
   </div>
 </dialog>
-<div class="app-shell">
+<div class="app-shell" inert aria-hidden="true">
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark"><img src="assets/app-icon.png" alt="频航 WavePilot 图标"></div>
@@ -40,9 +40,9 @@
     </div>
     <div class="side-label" id="sideLabelConsole">运行台</div>
     <nav class="nav-group">
-      <button class="nav-item active" data-page="radio"><span class="nav-icon">◉</span><span id="navRadio">电台控制台</span><kbd>F1</kbd></button>
-      <button class="nav-item" data-page="servers"><span class="nav-icon">▤</span><span id="navServers">服务器列表</span><kbd>F2</kbd></button>
-      <button class="nav-item" data-page="qso"><span class="nav-icon">≋</span><span id="navQso">通联记录</span><span class="nav-count" id="qsoCount">03</span></button>
+      <button class="nav-item active" data-page="radio"><span class="nav-icon">◉</span><span id="navRadio">电台控制台</span></button>
+      <button class="nav-item" data-page="servers"><span class="nav-icon">▤</span><span id="navServers">服务器列表</span></button>
+      <button class="nav-item" data-page="qso"><span class="nav-icon">≋</span><span id="navQso">通联记录</span></button>
       <button class="nav-item" data-page="status"><span class="nav-icon">◈</span><span id="navStatus">设备状态</span></button>
       <button class="nav-item" data-page="permissions"><span class="nav-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/><path d="m8 12 3 3 5-6"/></svg></span><span id="navPermissions">权限查看</span></button>
     </nav>
@@ -55,7 +55,7 @@
     </nav>
     <div class="side-label" id="sideLabelMaintenance">维护</div>
     <nav class="nav-group">
-      <button class="nav-item" data-page="logs"><span class="nav-icon">⌘</span><span id="navLogs">系统日志</span><span class="live-dot"></span></button>
+      <button class="nav-item" data-page="logs"><span class="nav-icon">⌘</span><span id="navLogs">系统日志</span></button>
       <button class="nav-item" data-page="about"><span class="nav-icon">ⓘ</span><span id="navAbout">关于软件</span></button>
     </nav>
     <button class="nav-item mobile-more-item" data-page="more"><span class="nav-icon">⋯</span><span id="navMore">更多</span></button>
@@ -87,7 +87,7 @@
           <details class="protocol-advanced" id="protocolAdvanced">
             <summary id="protocolAdvancedSummary">高级参数 · 模块 A · TS2 · CC0 · TG91</summary>
             <div class="protocol-advanced-content">
-<label class="field compact-field"><span>模块</span><select id="moduleSelect"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option></select></label>
+<label class="field compact-field"><span title="反射器上的独立通话房间，按节点说明选择">模块</span><select id="moduleSelect"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option></select></label>
           <div class="protocol-fields" id="dmrFields">
             <label class="field compact-field"><span>Slot</span><select id="slotSelect"><option value="1">TS1</option><option value="2" selected>TS2</option></select></label>
             <label class="field compact-field"><span>Color Code</span><select id="ccSelect"></select></label>
@@ -160,7 +160,7 @@
                 </div>
                 <div class="operator-meta"><span>当前位置</span><b id="remoteAddressDisplay">等待接收</b></div>
                 <div class="operator-meta"><span>GPS 位置</span><b id="remoteGpsDisplay">等待对方上报</b></div>
-                <div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
+                <div class="operator-meta"><span>对方设备</span><b id="peerModel">未上报</b></div><div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
                 <div class="participant-roster">
                   <div class="participant-roster-head"><span id="participantRosterLabel">本次参与台站</span><b id="participantCount">0 位</b></div>
                   <div class="participant-mini-list" id="participantMiniList"><span class="participant-empty">连接后显示实际发言过的台站</span></div>
@@ -180,8 +180,8 @@
             </div>
             <div class="voice-controls">
               <div class="level-control"><div class="level-label"><span>Mic 增益</span><strong id="micValue">50%</strong></div><input id="micGain" type="range" min="0" max="100" value="50"><div class="range-scale"><span>0</span><span>50</span><span>100</span></div></div>
-              <div class="level-control"><div class="level-label"><span>输出音量</span><strong id="volumeValue">70%</strong></div><input id="outputVolume" type="range" min="0" max="100" value="70"><div class="range-scale"><span>0</span><span>50</span><span>100</span></div></div>
-              <button class="mic-test" id="micTest"><span>◖</span><b>启用麦克风</b><small id="micStatus">未授权</small></button>
+              <div class="level-control"><div class="level-label"><span>输出音量</span><strong id="volumeValue">105%</strong></div><input id="outputVolume" type="range" min="0" max="200" value="105"><div class="range-scale"><span>0</span><span>100</span><span>200</span></div></div>
+              <div class="mic-test" id="micTest"><span>◖</span><b>麦克风</b><small id="micStatus">未采音</small></div>
             </div>
           </div>
 
@@ -212,9 +212,11 @@
         </div>
         <div class="station-map-toolbar">
           <span class="map-distance-pill"><i></i>直线距离 <b id="stationDistance">等待双方位置</b></span>
-          <button class="secondary-button map-fit-button" id="reloadStationMap">↻ 重新加载</button><button class="secondary-button map-fit-button" id="mapFitBoth">显示双方</button>
+          <select id="mapProvider" aria-label="地图服务" hidden><option value="amap">高德地图</option><option value="tianditu">天地图</option></select>
+          <button class="secondary-button map-fit-button" id="mapSatellite" aria-pressed="false" hidden>卫星影像</button>
+          <button class="secondary-button map-fit-button" id="gridView"  aria-pressed="false">简洁定位图</button><button class="secondary-button map-fit-button" id="reloadStationMap">↻ 重新加载</button><button class="secondary-button map-fit-button" id="mapFitBoth">显示双方</button>
         </div>
-        <div class="station-map" id="stationMap" aria-label="高德地图上的本机与对方电台位置">
+        <div class="station-map" id="stationMap" aria-label="本机与对方电台位置">
           <div class="station-map-sdk" id="stationMapSdk"></div>
           <svg class="station-map-overlay" id="stationMapOverlay" aria-hidden="true"><line id="stationMapLink" x1="0" y1="0" x2="0" y2="0"/></svg>
           <div class="station-map-markers" id="stationMapMarkers"></div>
@@ -246,7 +248,7 @@
         <div id="accessResults" aria-live="polite"></div>
         <div class="access-tools">
 <label class="check-field" id="accessIpRow"><input type="checkbox" id="accessIp"><span>电脑定位失败时允许 IP 区域估算</span></label>
-<button class="secondary-button" id="accessMic">申请麦克风</button>
+<button class="secondary-button" id="accessMic">麦克风授权说明</button>
 <button class="secondary-button" id="accessGeo">申请定位</button>
 <button class="secondary-button" id="accessStartup">开启开机自启</button>
 <button class="secondary-button" id="accessLan">局域网设置说明</button>
@@ -417,12 +419,12 @@
           <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option>系统默认麦克风</option><option>Microphone Array</option><option>USB Audio Device</option><option>Headset Microphone</option></select></label>
           <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option>系统默认扬声器</option><option>Speakers (Realtek Audio)</option><option>USB Audio Device</option><option>Headset Earphone</option></select></label>
           <div class="audio-meter-block"><div class="level-label"><span>输入电平</span><strong id="inputMeterText">0%</strong></div><div class="meter-track"><i id="inputMeter"></i></div><div class="level-label"><span>输出电平</span><strong id="outputMeterText">0%</strong></div><div class="meter-track"><i id="outputMeter"></i></div></div>
-          <div class="inline-actions"><button class="primary-button" id="enableMic">授权并测试麦克风</button><span class="inline-status" id="audioPermissionStatus">尚未请求麦克风权限</span></div>
+          <div class="inline-actions"><span class="inline-status" id="audioPermissionStatus">点击开始发射时采音</span></div>
         </div>
         <div class="card">
           <div class="section-title"><div><span class="eyebrow">AUDIO PROCESSING</span><h3>音频处理</h3></div></div>
           <div class="audio-slider"><div class="level-label"><span>Mic 增益</span><strong id="audioMicValue">50%</strong></div><input id="audioMicGain" type="range" min="0" max="100" value="50"></div>
-          <div class="audio-slider"><div class="level-label"><span>输出音量</span><strong id="audioVolumeValue">70%</strong></div><input id="audioOutputVolume" type="range" min="0" max="100" value="70"></div>
+          <div class="audio-slider"><div class="level-label"><span>输出音量</span><strong id="audioVolumeValue">105%</strong></div><input id="audioOutputVolume" type="range" min="0" max="200" value="105"></div>
           <div class="audio-option"><span><b>AGC 自动增益控制</b><small>自动平衡输入音量</small></span><label class="switch"><input id="audioAgc" type="checkbox" checked><i></i></label></div>
           <div class="audio-option"><span><b>噪声抑制</b><small>降低环境底噪</small></span><label class="switch"><input id="noiseSuppression" type="checkbox" checked><i></i></label></div>
           <div class="audio-option"><span><b>回声消除</b><small>减少扬声器回灌</small></span><label class="switch"><input id="echoCancellation" type="checkbox" checked><i></i></label></div>
@@ -431,8 +433,8 @@
       <div class="card recording-card">
         <div class="section-title"><div><span class="eyebrow">CALL RECORDING</span><h3>通话录音</h3></div><span class="default-off">默认关闭</span></div>
         <div class="recording-master"><div><b>自动录音</b><small>开启后，按通联方向分别保存录音文件。</small></div><label class="switch"><input id="recordingEnabled" type="checkbox"><i></i></label></div>
-        <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat" disabled><option>WAV · PCM 16-bit</option><option>FLAC · 无损压缩</option></select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" disabled></label></div>
-        <div class="recording-note">本版本仅保存录音偏好，尚未接入通联录音。</div>
+        <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat" disabled><option>WAV · PCM 16-bit</option></select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" disabled></label></div>
+        <div class="recording-note"><span id="recordHint">DMR 逐段保存为 WAV，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
       </div>
       <div class="card hardware-card">
         <div class="section-title"><div><span class="eyebrow">RADIO MODEM</span><h3>调制解调器 / MMDVM</h3></div><span class="subtle-tag">硬件参数</span></div>
@@ -505,12 +507,12 @@
 
     <!-- LOCATION & MAP -->
     <section class="page" id="page-location">
-      <div class="page-intro"><div><span class="eyebrow">LOCATION & MAP SETTINGS</span><h2>位置与地图设置</h2><p>在高德地图上查看双方位置与直线距离。</p></div><button class="secondary-button" id="refreshLocation">↻ 刷新定位状态</button></div>
+      <div class="page-intro"><div><span class="eyebrow">LOCATION & MAP SETTINGS</span><h2>位置与地图设置</h2><p>查看双方位置、地图和直线距离。</p></div><button class="secondary-button" id="refreshLocation">↻ 刷新定位状态</button></div>
       <div id="locationMapSlot"></div>
       <div class="location-settings-grid">
         <div class="card location-source-card">
           <div class="section-title"><div><span class="eyebrow">NATIVE LOCATION</span><h3>本机定位状态</h3></div><span class="status-badge neutral" id="locationSourceStatus">等待系统定位</span></div>
-          <p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
+          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle">DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
           <div class="location-live-grid">
             <div><span>本机行政区</span><b id="locationRegion">等待定位</b></div>
             <div><span>精度 / Accuracy</span><b id="locationAccuracy">—</b></div>
@@ -632,7 +634,7 @@
 </div>
 
 <!-- Startup permission and location information -->
-<div class="modal-backdrop visible" id="gpsGate">
+<div class="modal-backdrop visible" id="gpsGate" role="dialog" aria-modal="true" aria-label="设备权限检查">
   <div class="modal gps-modal gps-gate-expanded">
     <div class="modal-symbol gps-symbol" aria-hidden="true">
       <svg viewBox="0 0 64 64" role="img" focusable="false">
@@ -653,15 +655,19 @@
     <h2>设备权限检查</h2>
     <label class="check-field" id="desktopLocation"><input id="ipFallbackConsent" type="checkbox"><span>电脑无可用定位时，允许通过 IP 估算所在区域</span></label>
     <div class="permission-list" id="permissionStatusRows">
-      <div class="permission-row" data-permission="location"><span class="permission-symbol">⌖</span><span><b>系统定位服务</b><small>手机和平板需精准定位授权；无 GPS 的电脑可使用系统网络辅助或经同意的 IP 区域估算</small></span><em>待检查</em></div>
-      <div class="permission-row" data-permission="microphone"><span class="permission-symbol">🎙</span><span><b>麦克风</b><small>语音发射输入权限</small></span><em>待检查</em></div>
-      <div class="permission-row" data-permission="recording"><span class="permission-symbol">◉</span><span><b>录音与文件写入</b><small>由麦克风授权、录音能力和存储写入共同决定；录音默认关闭</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="location"><span class="permission-symbol">⌖</span><span><b>系统定位服务</b><small>手机和平板建议开启精确位置；无 GPS 的电脑可使用系统网络辅助或经同意的 IP 区域估算</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="microphone"><span class="permission-symbol">🎙</span><span><b>麦克风</b><small>首次发射时可授权，监听无需开启麦克风</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="recording"><span class="permission-symbol">◉</span><span><b>录音与文件写入</b><small>保存至应用可写目录，录音默认关闭</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="network"><span class="permission-symbol">⌁</span><span><b>网络连接</b><small>连接电台、同步目录并通过外部服务检测公网出口 IP</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="wifi"><span class="permission-symbol">◔</span><span><b>Wi-Fi / 局域网</b><small>按系统权限检查；使用有线网络时不强制打开 Wi-Fi</small></span><em>系统检查</em></div>
       <div class="permission-row" data-permission="storage"><span class="permission-symbol">▣</span><span><b>本地文件访问</b><small>保存录音、日志和导出文件</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="speaker"><span class="permission-symbol">◖</span><span><b>扬声器输出</b><small>检测系统输出设备；多数系统不单独弹出权限</small></span><em>待检查</em></div>
     </div>
-    <div class="modal-actions vertical-actions"><button class="primary-button full-button" id="allowGps">检查权限并继续</button>
+    <p role="alert" id="permissionErrorDetail" hidden></p>
+    <div class="modal-actions vertical-actions">
+      <button id="grantAudio" class="secondary-button" hidden>仅授权麦克风（可选，不采音）</button>
+      <button id="appSettings" class="secondary-button" hidden>打开系统应用设置</button>
+      <button class="primary-button full-button" id="allowGps">检查权限并继续</button>
       <button class="text-button" id="exitWithoutGps">退出</button></div>
     </div>
 </div>
@@ -688,8 +694,11 @@
   <div class="modal-actions" hidden id="vaultRetryRow"><button class="secondary-button" id="vaultExit">退出</button><button class="primary-button" id="vaultRetry">重试</button></div>
 </dialog>
 <script src="storage.js"></script>
+<script src="viewport.js"></script>
+<script src="maps.js"></script>
 <script src="app.js"></script>
 <script src="updates.js"></script>
+<script src="tracks.js"></script>
 <script src="dmr.js"></script>
 <script src="lifecycle.js"></script>
 </body>

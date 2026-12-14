@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-TW"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1c2d">
+<title>頻航 WavePilot · 下載中心</title>
+<meta name="description" content="下載頻航 WavePilot，瀏覽數字電臺控制檯、通聯記錄和多平臺安裝指南。">
+<link rel="icon" href="../web/icon.png"><link rel="stylesheet" href="../web/site.css">
+<script defer src="../web/site.js"></script><script defer src="download.js"></script></head>
+<body>
+<header><nav class="wrap" aria-label="網站導航">
+<a class="brand" href="index.html"><img width="36" height="36" src="../web/icon.png" alt="">頻航 <strong>WavePilot</strong></a>
+<a href="index.html" aria-current="page">下載中心</a><a href="manual.html">使用手冊</a>
+<a href="https://github.com/StephenJose-Dai/WavePilot" class="git"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
+<select class="locale" aria-label="Language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></nav></header>
+<main>
+<section class="hero">
+<div class="wrap hero-layout">
+<div class="intro">
+<div class="eyebrow"><i data-icon="signal"></i>數字業餘無線電客戶端</div>
+<h1>頻航 <em>WavePilot</em></h1>
+<p>連線數字電臺節點，檢視當前發言臺站。<br>多人輪流通聯時，按時間回看每一段發言。</p>
+<div class="actions"><a class="btn" href="#downloads"><i data-icon="download"></i>選擇安裝包</a><a class="btn ghost" href="manual.html#connect"><i data-icon="list"></i>首次連線指南</a></div>
+<div class="note">測試版支援 DMR 語音收發、分段錄音和通聯記錄。</div>
+</div>
+<a href="../web/live.png" target="_blank" rel="noopener" class="preview" aria-label="放大檢視控制檯截圖">
+<img class="desktop" src="../web/live.png" alt="電臺控制檯中的臺站資料、聲紋和發射控制區，使用示例資料">
+<img class="phone" src="../web/iphone.png" alt="iPhone 淺色模式介面">
+</a>
+</div></section>
+<section id="downloads" class="wrap">
+<div class="heading"><div><div class="overline">DOWNLOADS</div><h2>下載安裝包</h2></div>
+<a class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases" id="allReleases">全部版本 <i data-icon="external"></i></a></div>
+<div class="chooser">
+<div id="platforms" role="group" aria-label="選擇平臺">
+<button data-device="Windows" aria-pressed="true"><i data-icon="windows"></i>Windows</button>
+<button data-device="Portable"><i data-icon="windows"></i>免安裝</button>
+<button data-device="Linux">Linux</button>
+<button data-device="HarmonyOS">鴻蒙相容</button>
+<button data-device="macOS"><i data-icon="apple"></i>macOS</button>
+<button data-device="iPhone"><i data-icon="phone"></i>iPhone</button>
+<button data-device="iPad"><i data-icon="tablet"></i>iPad</button>
+<button data-device="Android"><i data-icon="android"></i>Android</button>
+<button data-device="AndroidPad"><i data-icon="pad"></i>Android 平板</button>
+</div>
+<div class="package">
+<div class="summary"><div class="package-head"><h3 id="system">Windows</h3><span id="version" hidden></span></div>
+<p id="requires">Windows 10 / 11 · EXE 安裝程式</p>
+<a id="howto" class="link" href="manual.html#windows">檢視安裝步驟 <i data-icon="arrow"></i></a></div>
+<div class="pick"><label for="arch">選擇架構</label>
+<select id="arch" disabled><option>正在載入…</option></select></div>
+<a id="download" class="btn solid" aria-disabled="true"><i data-icon="download"></i><span>下載 EXE</span></a>
+</div>
+<div class="release-bar"><span id="state" role="status">正在讀取 GitHub 正式版…</span><button id="retry" class="link" hidden>重新檢查</button><a href="https://github.com/StephenJose-Dai/WavePilot/releases/latest" class="link" id="release">前往 GitHub Release <i data-icon="external"></i></a></div>
+<noscript>請啟用 JavaScript 獲取最新安裝包，或從上面的 GitHub Release 手動下載。</noscript>
+</div>
+<p id="caution" class="notice"></p>
+<div id="extras" hidden><a id="checksum" class="link" hidden>當前包 SHA-256</a><a id="source" class="link" hidden>下載版本原始碼</a><a id="hashes" class="link" hidden>SHA-256 校驗檔案</a><a id="changelog" class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases/latest">檢視釋出說明</a></div>
+</section>
+<section class="wrap guides">
+<div class="heading"><div><div class="overline">QUICK START</div><h2>從這裡開始</h2></div><a class="link" href="manual.html">完整手冊 <i data-icon="arrow"></i></a></div>
+<div class="shortcuts">
+<a href="manual.html#connect"><i data-icon="signal"></i><h3>連線第一個節點</h3><p>設定呼號、DMR ID 與伺服器，確認節點是否已登入。</p><b>首次連線 <i data-icon="arrow"></i></b></a>
+<a href="manual.html#log"><i data-icon="list"></i><h3>讀懂通聯記錄</h3><p>區分發言者、通話組和閘道器，檢視多人發言時間線並匯出 CSV。</p><b>檢視欄位 <i data-icon="arrow"></i></b></a>
+<a href="manual.html#updates"><i data-icon="refresh"></i><h3>保持版本更新</h3><p>設定自動檢查，按裝置選擇更新包，處理無法覆蓋安裝的問題。</p><b>更新指南 <i data-icon="arrow"></i></b></a>
+</div>
+</section></main>
+<footer><div class="wrap"><span>頻航 WavePilot · 戴戴的 Linux</span><a href="manual.html#build">編譯指南</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反饋問題 ↗</a></div></footer>
+</body></html>

@@ -540,6 +540,7 @@ pub fn run_audio(
             .map_err(|e| e.to_string())?;
     }
     let mut audio = dmr_audio::Audio::new();
+    let mut gps=dmr_audio::GpsReader::default();
     emit("online", json!({"dmrAudio":live}));
     let mut buf = [0; 2048];
     let mut last = Instant::now();
@@ -576,11 +577,8 @@ pub fn run_audio(
             }
             if let Some((meta, end)) = headers.read(&c.mode, b, active.as_ref()) {
                 last = Instant::now();
-                if live && meta["destinationId"].as_u64() == c.target.parse::<u64>().ok() {
-                    if let Some(pcm) = audio.listen(b) {
-                        emit("pcm", json!({"samples":pcm}));
-                    }
-                }
+                let play=live && (meta["destinationId"].as_u64()==c.target.parse::<u64>().ok() ||
+                    (meta["callType"]=="Private" && meta["destinationId"].as_u64()==c.dmr_id.parse::<u64>().ok()));
                 // A DMR sequence counter changes on every packet, even within one talkspurt.
                 let same = active.as_ref().is_some_and(|a| {
                     if c.mode == "DMR" {
@@ -613,6 +611,10 @@ pub fn run_audio(
                     } else if c.mode == "DMR" && active.as_ref() != Some(&meta) {
                         emit("frame", meta.clone());
                         active = Some(meta);
+                    }
+                    if play {
+                        if let Some(info)=gps.read(b){emit("position",info);}
+                        if let Some(pcm)=audio.listen(b){emit("pcm",json!({"samples":pcm}));}
                     }
                     heard = last;
                 }

@@ -153,3 +153,8 @@ aside h1{font-size:27px}
  .reader .lead{font-size:15px}.reader figcaption{font-size:12px}.reader td,.reader th{padding:8px}
  .pair{grid-template-columns:1fr 2fr;gap:6px}.callout{padding:13px 14px}
 }
+header .locale{width:auto;color:#f0f9ff;background:#142f47;border:1px solid #426078;border-radius:16px;padding:6px 9px;font-size:13px;cursor:pointer}
+html[lang=en] .hero h1{letter-spacing:-.04em}
+html[lang=en] .reader,html[lang=en] .package,html[lang=en] .intro{overflow-wrap:anywhere}
+@media(max-width:850px){header nav.wrap{gap:12px;font-size:13px}header .locale{max-width:100px;padding:5px}}
+@media(max-width:610px){header nav.wrap{flex-wrap:wrap;min-height:64px;height:auto;padding:12px 0;justify-content:space-between}header nav.wrap>a:not(.brand){height:32px}header nav.wrap .git{display:none}header .locale{font-size:12px}}

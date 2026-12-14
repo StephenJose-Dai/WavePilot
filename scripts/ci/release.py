@@ -206,6 +206,8 @@ def expected(v,ipad,signed,iphone=False,adhoc=False):
     for flavor in ('Android','AndroidPad'):
         for abi in (*ABIS,'universal'):
             files[flavor.lower()+'-'+abi]=f'WavePilot-{flavor}-{abi}-{label}.apk'
+    for device in ('Phone','Pad'):
+        files['harmony-'+device.lower()]=f'WavePilot-HarmonyOS-APKCompat-{device}-{label}.apk'
     for device,wanted in [('ipad',ipad),('iphone',iphone)]:
         if wanted:files[device+'-arm64']=apple_filename(device,label,adhoc)
     for arch in ('x86','x64','arm64'):

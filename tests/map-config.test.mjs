@@ -12,7 +12,8 @@ import {randomBytes} from 'node:crypto';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const key = randomBytes(16).toString('hex');
 const code = randomBytes(16).toString('hex');
-const empty = {amapKey:'', amapSecurityCode:''};
+const policy={provider:'amap',satellite:'none'};
+const empty = {...policy,amapKey:'', amapSecurityCode:''};
 
 function fixture(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wavepilot-test-'));
@@ -21,6 +22,7 @@ function fixture(t) {
     mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});
     cpSync(path.join(root,name),path.join(dir,name),{recursive:true});
   }
+  writeFileSync(path.join(dir,'map-build.json'),JSON.stringify(policy));
   copy('scripts/prepare-map-config.mjs');
   copy('ui/map-config.example.js');
   const local = path.join(dir,'ui/map-config.local.js');
@@ -41,20 +43,20 @@ function fixture(t) {
   return {dir,copy,local,run,read,actions};
 }
 
-test('local bootstrap is empty and a repeat build preserves local settings', t=>{
+test('local bootstrap is empty and a repeat build regenerates only allowed credentials', t=>{
   const f=fixture(t);
   f.run([],{AMAP_KEY:key}); assert.deepEqual(f.read(),empty);
-  writeFileSync(f.local,'custom');
-  f.run([]); assert.equal(readFileSync(f.local,'utf8'),'custom');
+  writeFileSync(path.join(f.dir,'map-keys.local.json'),JSON.stringify({AMAP_KEY:key}));
+  f.run([]); assert.deepEqual(f.read(),{...empty,amapKey:key});
   f.actions({GITHUB_ACTIONS:'false',AMAP_KEY:key},false);
-  assert.equal(readFileSync(f.local,'utf8'),'custom');
+  assert.deepEqual(f.read(),{...empty,amapKey:key});
 });
 test('key only, key plus JS security code, blank and orphan security code', t=>{
   const f=fixture(t);
   f.actions({AMAP_KEY:' '+key+'\n'});
   assert.deepEqual(f.read(),{...empty,amapKey:key});
   f.actions({AMAP_KEY:key,AMAP_SECURITY_CODE:code});
-  assert.deepEqual(f.read(),{amapKey:key,amapSecurityCode:code});
+  assert.deepEqual(f.read(),{...policy,amapKey:key,amapSecurityCode:code});
   f.actions({AMAP_KEY:' '}); assert.deepEqual(f.read(),empty);
   f.actions({AMAP_SECURITY_CODE:code}); assert.deepEqual(f.read(),empty);
 });
@@ -72,7 +74,7 @@ test('injecting the key only changes the ignored client file', t=>{
     'docs/index.html','docs/manual.html','docs/web/download.js','docs/web/manual.js','docs/web/site.js'];
   for(const file of files.slice(1)) f.copy(file);
   f.actions({AMAP_KEY:key,AMAP_SECURITY_CODE:code});
-  assert.deepEqual(f.read(),{amapKey:key,amapSecurityCode:code});
+  assert.deepEqual(f.read(),{...policy,amapKey:key,amapSecurityCode:code});
   for(const file of files){
     const data=readFileSync(path.join(f.dir,file));
     assert.ok(data.equals(readFileSync(path.join(root,file))));
@@ -86,7 +88,33 @@ test('optional reverse geocoder uses its own service key',t=>{
   f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:key});
   assert.deepEqual(f.read(),{...empty,amapKey:key});
   f.actions({AMAP_KEY:key,AMAP_SECURITY_CODE:code,AMAP_WEB_SERVICE_KEY:' '+key+' '});
-  assert.deepEqual(f.read(),{amapKey:key,amapSecurityCode:code});
+  assert.deepEqual(f.read(),{...policy,amapKey:key,amapSecurityCode:code});
   f.actions({AMAP_KEY:key,AMAP_WEB_SERVICE_KEY:code});
   assert.equal(f.read().amapServiceKey,code);
+});
+
+for(const provider of ['amap','tianditu','both']){
+  for(const satellite of ['none','amap','tianditu','both']){
+    test(provider+' / '+satellite+' isolates credentials',t=>{
+      const f=fixture(t);
+      writeFileSync(path.join(f.dir,'map-build.json'),JSON.stringify({provider,satellite}));
+      f.actions({AMAP_KEY:key,AMAP_JS_KEY:'js-only',AMAP_SECURITY_CODE:'js-code',TIANDITU_KEY:code});
+      const obj=f.read();
+      assert.equal(obj.provider,provider);
+      assert.equal(obj.satellite,satellite);
+      assert.equal(JSON.stringify(obj).includes(key),provider!=='tianditu');
+      assert.equal(JSON.stringify(obj).includes(code),provider!=='amap');
+      assert.equal(JSON.stringify(obj).includes('js-only'),provider!=='tianditu'&&['both','amap'].includes(satellite));
+      if(provider==='tianditu')assert.ok(!Object.keys(obj).some(k=>k.startsWith('amap')));
+    });
+  }
+}
+test('no missing token fallback or stale config',t=>{
+  const f=fixture(t);
+  f.actions({AMAP_KEY:key});
+  writeFileSync(path.join(f.dir,'map-build.json'),JSON.stringify({provider:'tianditu',satellite:'both'}));
+  f.actions({AMAP_KEY:key,TIANDITU_KEY:''},false);
+  assert.ok(!existsSync(f.local));
+  f.actions({AMAP_KEY:'invalid?code',TIANDITU_KEY:code});
+  assert.equal(f.read().tdtKey,code);
 });

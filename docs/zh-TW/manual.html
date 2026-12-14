@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-TW"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1c2d">
+<title>使用手冊 · 頻航 WavePilot</title>
+<meta name="description" content="按平臺安裝 WavePilot，學習配置數字電臺節點、檢視實時欄位、匯出通聯日誌和解決常見問題。">
+<link rel="icon" href="../web/icon.png"><link rel="stylesheet" href="../web/site.css">
+<script defer src="../web/site.js"></script><script defer src="manual.js"></script></head>
+<body>
+<header><nav class="wrap" aria-label="網站導航">
+<a class="brand" href="index.html"><img width="36" height="36" src="../web/icon.png" alt="">頻航 <strong>WavePilot</strong></a>
+<a href="index.html">下載中心</a><a href="manual.html" aria-current="page">使用手冊</a>
+<a href="https://github.com/StephenJose-Dai/WavePilot" class="git"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
+<select class="locale" aria-label="Language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></nav></header>
+<main class="wrap handbook">
+<aside>
+<div class="overline">WAVEPILOT GUIDE</div><h1>使用手冊</h1>
+<label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="搜尋章節或關鍵詞" aria-label="搜尋手冊" autocomplete="off"></label>
+<div id="contents">
+<div><b>開始使用</b><a href="#intro">認識頻航</a><a href="#windows">安裝 Windows 版</a><a href="#linux">安裝 Linux 版</a><a href="#mac">安裝 macOS 版</a><a href="#apple">安裝 iPhone 和 iPad 版</a><a href="#android">安裝 Android 手機和平板版</a></div>
+<div><b>電臺操作</b><a href="#connect">連線第一個節點</a><a href="#log">實時欄位與通聯記錄</a><a href="#location">定位、地圖與隱私</a><a href="#desktop">置頂、托盤與自啟</a></div>
+<div><b>維護與開發</b><a href="#updates">軟體更新</a><a href="#help">常見問題</a><a href="#build">編譯與釋出</a></div>
+</div>
+<p id="noresults" role="status" hidden>沒有匹配的章節，請換個關鍵詞。</p>
+</aside>
+<div class="reader">
+<div class="crumbs"><span id="section">使用手冊</span><span id="step"></span></div>
+<article id="intro">
+<h2>認識頻航</h2>
+<p class="lead">頻航 WavePilot 是一款正在開發的數字業餘無線電客戶端。它把伺服器、當前臺站、通話組和發言記錄放在同一個工作區。</p>
+<figure><a href="../web/console.png" target="_blank" rel="noopener"><img src="../web/console.png" alt="頻航數字電臺控制檯"></a><figcaption>桌面客戶端截圖，使用示例資料。點選圖片可檢視原圖。</figcaption></figure>
+<h3>第一次使用</h3>
+<ol><li>到 <a href="index.html#downloads">下載中心</a> 選擇裝置和架構。若尚無公開版本，可在 GitHub Actions 自行編譯。</li><li>使用安裝版時完成許可權檢查，再按 <a href="#connect">連線第一個節點</a> 配置自己的身份。手機端部分頁面位於底欄的「更多」。</li></ol>
+<div class="callout"><b>測試範圍</b>原生端可測試 DMR 登入、心跳、來話幀資訊和會話記錄。DMR 語音收發處於實驗階段，尚未完成實網驗證。可按發言分段錄製 DMR 音訊。</div>
+</article>
+<article id="windows">
+<h2>安裝 Windows 版</h2>
+<p>免安裝版需解壓整個 ZIP，保留 DLL、幫助、許可和 portable.flag，執行 wavepilot.exe。更新時先退出，再將新版解壓至新資料夾。此版本仍依賴系統 WebView2，且與安裝版共用本機配置和日誌。</p>
+<p class="lead">先在「設定 → 系統 → 系統資訊」檢視系統型別，再按下表選擇 <a href="index.html?device=Windows#downloads">EXE 安裝包</a>。</p>
+<table><thead><tr><th>裝置</th><th>架構</th></tr></thead><tbody><tr><td>Intel 或 AMD，64 位 Windows 10 / 11</td><td>x64</td></tr><tr><td>基於 ARM 的 64 位 Windows 10 / 11</td><td>ARM64</td></tr><tr><td>32 位 Windows 10</td><td>x86</td></tr></tbody></table>
+<ol><li>從本專案 Release 下載 EXE 與 <code>SHA256SUMS.txt</code>。在下載目錄開啟 PowerShell 執行下面的命令，核對同名檔案的校驗值。</li></ol>
+<pre><code>Get-FileHash .\WavePilot-Windows-*.exe -Algorithm SHA256</code></pre>
+<ol start="2"><li>確認來源和摘要無誤後執行安裝程式。當前預設構建沒有 Windows 釋出者簽名。在受管裝置上請遵循管理員要求。</li><li>首次執行需要 WebView2。遇到白屏或執行時缺失時，安裝或修復 <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft WebView2 Runtime</a> 後重試。</li></ol>
+<p>當前構建目標從 Windows 10 起步。Windows 7 不在支援範圍內。</p>
+</article>
+<article id="linux">
+<h2>Linux 安裝與校驗</h2>
+<table><thead><tr><th>格式</th><th>適用場景</th></tr></thead><tbody>
+<tr><td>DEB</td><td>Debian、Ubuntu、銀河麒麟桌面版、統信 UOS 桌面版、Deepin</td></tr>
+<tr><td>RPM</td><td>CentOS、Fedora、openEuler、銀河麒麟伺服器版等有圖形桌面的系統</td></tr>
+<tr><td>AppImage</td><td>免安裝，適用於能提供所需共享庫的 Linux 桌面</td></tr>
+<tr><td>玲瓏 UAB</td><td>已安裝玲瓏的 Deepin 等系統，僅 x64、ARM64</td></tr>
+</tbody></table>
+<p>執行 <code>uname -m</code>。x86_64 選 x64，i686 選 x86，aarch64 選 arm64，armv7l 選 armv7。樹莓派按作業系統位數選擇，ARMv6 不適用。</p>
+<p>將安裝包與同名 .sha256 放在一起，執行 <code>sha256sum -c 檔名.sha256</code>。透過後，Debian、Ubuntu、Deepin、統信 UOS 等 DEB 系統使用 <code>sudo apt install ./檔名.deb</code>，CentOS Stream 等 RPM 系統使用 <code>sudo dnf install ./檔名.rpm</code>。銀河麒麟按實際包管理器選擇。</p>
+<p>需要圖形桌面、GTK 3、WebKitGTK 4.1、相容 glibc、托盤擴充套件和可解鎖的 Secret Service 金鑰環。老版本發行版可能缺少依賴，請勿強制忽略依賴。龍芯 LoongArch 和申威不在本次架構範圍內。</p>
+<h3>AppImage 免安裝</h3>
+<p>先校驗 SHA-256。以下檔名請替換成實際下載的檔名。</p>
+<pre><code>chmod +x WavePilot.AppImage
+./WavePilot.AppImage</code></pre>
+<p>若系統不能使用 FUSE，改用 <code>./WavePilot.AppImage --appimage-extract-and-run</code>。此方式仍需系統提供 glibc 2.36+、GTK 3、WebKitGTK 4.1、libxdo、Ayatana AppIndicator 和金鑰環服務。升級時先退出應用，再替換檔案並重新賦予執行許可權。</p>
+<h3>玲瓏安裝</h3>
+<p>確保系統已有 ll-cli，能訪問玲瓏倉庫並獲取所需基礎環境。下載匹配架構的 UAB 並校驗，用實際檔名替換下方示例。首次啟動時，沙盒內的賬戶和授權可能需要單獨配置。</p>
+<pre><code>ll-cli install ./WavePilot.uab
+ll-cli run tw.roc.wavepilot</code></pre>
+</article>
+<article id="mac">
+<h2>安裝 macOS 版</h2>
+<p class="lead">Intel 和 Apple Silicon 共用一份 <a href="index.html?device=macOS#downloads">Universal DMG</a>。下載中心提供的是直接分發版本。</p>
+<ol><li>下載 DMG 和同一 Release 下的校驗檔案，在終端核對 SHA-256。</li></ol>
+<pre><code>cd ~/Downloads
+shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
+<ol start="2"><li>開啟 DMG，將頻航拖入「應用程式」，彈出磁碟映像，再從「應用程式」啟動。</li><li>預設構建使用本機臨時簽名，未經過 Apple 公證。若僅提示開發者無法驗證，請核對來源與摘要後，參考 <a href="https://support.apple.com/zh-cn/102445">Apple 安全開啟應用指南</a>，在「系統設定 → 隱私與安全性」檢視是否提供「仍要開啟」。</li><li>按需授予麥克風和定位許可權。桌面裝置沒有可靠定位源時，可以選擇區域級 IP 估算。</li></ol>
+<div class="callout">如果系統報告惡意軟體、檔案損壞或校驗值不一致，請停止安裝。無需關閉系統的安全保護。</div>
+</article>
+<article id="apple">
+<h2>安裝 iPhone 和 iPad 版</h2>
+<p class="lead">選擇 <a href="index.html?device=iPhone#downloads">iPhone 版</a> 或 <a href="index.html?device=iPad#downloads">iPad 版</a>。目標為 iOS 或 iPadOS 15 及以上的 ARM64 真機。兩種裝置使用獨立的 IPA。</p>
+<div class="callout"><b>先看檔名</b>含 <code>Unsigned</code> 的檔案是待簽名安裝包，Safari 下載完成後不能直接安裝。公司受管裝置可能還會禁止個人簽名應用。</div>
+<h3>已有 IPA，用個人賬戶簽名</h3>
+<ol><li>先核對 GitHub Release 中的 SHA-256。準備電腦和自己的 Apple 賬戶。可參考第三方工具 <a href="https://faq.altstore.io/altstore-classic">AltStore Classic 官方說明</a>，瞭解相容系統及賬戶要求。</li><li>按工具官方步驟在 Windows 或 Mac 安裝 AltServer，透過 USB 連線並信任自己的裝置，將 AltStore Classic 安裝到裝置。按系統提示信任自己的開發者身份。較新的系統可能需要啟用開發者模式。</li><li>將已核驗的 IPA 放到裝置「檔案」中。開啟 AltStore Classic 的 My Apps，使用加號選擇對應 IPA，讓工具用你的賬戶簽名並安裝。使用該工具前請自行確認其來源及賬戶隱私要求。</li><li>免費個人簽名一般需要每 7 天重新整理。請在到期前按工具要求連線電腦並重新整理。更新時沿用同一賬戶與應用標識，提前匯出重要記錄。</li></ol>
+<h3>有 Mac，從原始碼安裝到自己的裝置</h3>
+<p>在 Xcode 登入 Apple 賬戶，按 <a href="#build">編譯指南</a> 初始化 iOS 工程。開啟 Xcode 工程，在 Signing &amp; Capabilities 開啟自動簽名，選擇自己的 Personal Team，改用唯一的 Bundle Identifier，選擇已配對的真機並執行。免費團隊的描述檔案通常 7 天后過期，到期需重新簽名。</p>
+<p>若維護者提供 Ad Hoc 簽名包，只有已寫入描述檔案的裝置才可使用，可由維護者透過 Apple Configurator 安裝。不要向專案提交 Apple 賬戶密碼、私鑰或裝置標識。<a href="https://developer.apple.com/support/compare-memberships/">檢視 Apple 賬戶限制</a></p>
+<div class="pair"><a href="../web/iphone.png"><img loading="lazy" src="../web/iphone.png" alt="iPhone 淺色控制檯預覽"></a><a href="../web/ipad.png"><img loading="lazy" src="../web/ipad.png" alt="iPad 橫屏控制檯預覽"></a></div>
+</article>
+<article id="android">
+<h2>安裝 Android 手機和平板版</h2>
+<p>鴻蒙裝置僅在系統支援安裝 APK 時可選用手機或平板通用版。此下載不適用於只支援原生鴻蒙應用的系統。</p>
+<p class="lead">適用於 Android 7.0 及以上。先選 <a href="index.html?device=Android#downloads">Android 手機</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不確定處理器時，選通用版。</p>
+<table><thead><tr><th>包名中的標識</th><th>適用裝置</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常見 64 位 ARM 手機及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系統</td></tr><tr><td>x86 / x86_64</td><td>對應 32 或 64 位 Intel 裝置與模擬器</td></tr><tr><td>universal</td><td>包含上述四種原生庫</td></tr></tbody></table>
+<ol><li>核對 APK 來源及 SHA-256。由檔案管理器開啟，按系統要求允許當前來源安裝。完成後可收回該來源的授權。</li><li>若裝置受組織管理或所在地區要求開發者驗證，遵循裝置顯示的安裝和驗證流程。系統 WebView 過舊時請先更新。</li><li>首次啟動按需允許精確定位和麥克風。許可權被拒絕時，在應用資訊的許可權頁恢復後重新檢查。</li></ol>
+<div class="callout"><b>保留本地記錄</b>升級要保持相同包名和簽名金鑰。手機包和 Pad 包資料獨立。若測試包使用另一把臨時金鑰，請先匯出記錄，避免直接解除安裝丟失資料。</div>
+</article>
+<article id="connect">
+<h2>連線第一個節點</h2>
+<p class="lead">下面以 DMR 為例。使用自己的合法呼號、數字 ID 和已獲准訪問的節點。</p>
+<h3>1　選擇協議和伺服器</h3>
+<p>開啟「伺服器列表」並選擇 DMR。無需先同步就能搜尋內建節點，例如 <code>BM_4602_China</code>。聯網後可點選「同步當前協議」獲取最新目錄。重新整理失敗會保留原有節點。IAX 需按運營方提供的地址和埠手動新增。切換節點前請斷開當前連線。</p>
+<figure><a href="../web/servers.png"><img loading="lazy" src="../web/servers.png" alt="伺服器列表與手動新增節點入口"></a><figcaption>截圖中的測試節點僅供說明。請使用實際可訪問的節點。</figcaption></figure>
+<h3>2　儲存賬戶與目標</h3>
+<p>在「賬戶與身份」同步或填寫呼號、DMR ID，核對 ESSID、目標 TGID 與時隙。按節點選擇鑑權方式。需要熱點密碼的節點請使用節點專用密碼，切勿填寫網站登入密碼。</p>
+<figure><a href="../web/account.png"><img loading="lazy" src="../web/account.png" alt="身份設定和 DMR 網路引數"></a></figure>
+<p>桌面端和移動端均可勾選「記住當前節點密碼」並儲存到本機加密配置庫。若要一併忘記節點密碼，請先在對應節點和身份下刪除已存密碼，再刪除手動節點。</p>
+<p>升級前的 RadioID API Token 和 BrandMeister API Key 只保留在記憶體中，升級後請首次重新填寫。點選「儲存」、儲存賬戶配置或用填入的憑據手動查詢，都會寫入本機加密配置庫。之後輸入框留空即可沿用。填入新值儲存可替換，點選「刪除已存憑據」並確認可刪除本機副本。需要撤銷時請另行登入服務商平臺。</p>
+<p>普通通聯可跳過 BrandMeister API Key。要讀取個人熱點的通話組，請登入 <a href="https://brandmeister.network/">BrandMeister</a>，點選右上角呼號，依次選擇 Profile Settings → Security Settings → API Keys → Add。填寫名稱並複製 Key，在「賬戶與身份 → 讀取個人熱點配置」中貼上，點選「讀取熱點配置」。首次使用可直接儲存。<a href="https://help.brandmeister.network/hotspots/api-manager/">檢視圖文步驟</a></p>
+<h3>RadioID 個人令牌（可選）</h3>
+<p>單條公開查詢目前允許匿名使用。登入 <a href="https://radioid.net/api/">RadioID</a>，選擇 <a href="https://radioid.net/account/account/api_keys?use=personal">Personal access</a>，按賬戶提示申請個人金鑰。免費個人下載金鑰的 API 許可權取決於訂閱。請在「賬戶與身份」中貼上並儲存，不要與 BrandMeister 金鑰混用。</p>
+<figure><img loading="lazy" src="../web/radioid.png" alt="從 Personal access 到儲存令牌的三個步驟" style="max-width:510px;width:100%"><figcaption>操作示意。請以登入後顯示的申請選項為準。</figcaption></figure>
+<h3>高階引數中的模組有什麼用？</h3>
+<p>模組是反射器內的獨立通話房間。M17、XRF、DCS 使用該選項。按節點目錄選擇 A、B 等字母，雙方選擇同一反射器的同一模組才能進入同一房間。各節點自行定義房間用途。</p>
+<p>DMR 不使用模組。Slot 選擇時隙，CC 指色碼，TGID 指通話組，私有呼叫時填寫對方數字 ID。SWTX 控制麥克風發射，SWRX 控制語音播放，AGC 請求麥克風自動增益。接收期間可點發射，可能中斷收聽，節點決定能否轉發。</p>
+<h3>3　確認登入</h3>
+<p>出現 RPTL 拒絕時檢查 DMR ID、ESSID 及節點。RPTK 對應密碼校驗，在 BrandMeister 使用 Hotspot Security。RPTC 表示已進入終端配置階段，請保留節點名、時間和錯誤階段供節點管理員核對。不要公開密碼或金鑰。</p>
+<p>返回電臺控制檯，核對協議、節點和 TGID 後點選連線。收到節點確認才顯示已連線。若已登入但無來話，請核對通話組訂閱、節點路由以及當前是否有人發言。登入成功本身不會產生語音。</p>
+</article>
+<article id="log">
+<h2>實時欄位與通聯記錄</h2>
+<h3>查詢錄音</h3><p>在「音訊與裝置」開啟自動錄音，選擇 TX 本機發射、RX 對方接收或兩者。每次發言生成獨立 WAV 檔案（單聲道 8 kHz、16 位），檔名包含日期時間、目標 ID、方向、呼號、臺站 ID、序號和會話編號字尾。呼號尚未解析時以 ID 區分。可在通聯詳情及 CSV 中檢視路徑。</p>
+<p>預設儲存到桌面程式旁的 Recordings，無法寫入時回退到應用資料目錄。手機和平板使用應用私有目錄。錄音及匯出檔案未經加密，錄製前請取得必要同意。</p>
+<p class="lead">一段連線可以有多位臺站輪流發言。主記錄概括整次會話，時間軸保留每一段發言及當時的標識。</p>
+<table><thead><tr><th>欄位</th><th>如何理解</th></tr></thead><tbody><tr><td>Callsign</td><td>呼號，可能在收到源 ID 後補全。</td></tr><tr><td>SrcID</td><td>當前發言臺站的源 ID。</td></tr><tr><td>DestID</td><td>本段目標 ID，可能是通話組或個人。</td></tr><tr><td>GWID</td><td>該幀報告的閘道器 ID，可能與發言者不同。</td></tr><tr><td>Info</td><td>例如 Slot2 Group 33 表示時隙 2、組呼、十六進位制幀序號 33。組號看 DestID。</td></tr></tbody></table>
+<p>在控制檯檢視實時欄位。無上報時顯示空值或破折號。DMR 幀序號隨發言變化，結束時保留最後一次有效值。</p>
+<figure><a href="../web/log.png"><img loading="lazy" src="../web/log.png" alt="按協議和 ID 篩選歷史會話"></a></figure>
+<h3>查詢、展開、匯出</h3>
+<ol><li>開啟「通聯記錄」，按協議篩選，輸入呼號或 ID。列表顯示會話最近一段發言。</li><li>點選詳情，按參與臺站和時間線檢視各段 RX / TX、時長、目標和閘道器。多人輪流發言時無須為每個呼號重新連線。</li><li>點選匯出 CSV。瀏覽器或系統支援下載時，選擇儲存位置。移動端 WebView 的匯出能力取決於平臺，解除安裝前請確認檔案可以開啟。</li></ol>
+<figure><a href="../web/segments.png"><img loading="lazy" src="../web/segments.png" alt="參與臺站與分段時間軸"></a></figure>
+</article>
+<article id="location">
+<h2>定位、地圖與隱私</h2>
+<p>在「電臺控制檯」或「位置與地圖」檢視雙方位置。兩頁共用檢視，拖動或縮放後切換頁面仍保留當前範圍。選擇「顯示雙方」恢復自動取景，選擇「地圖定位到本機」只看自己。</p>
+<ul><li>對方上報的有效定位優先。缺少定位時採用 RadioID 登記地，能解析到明確地區時顯示估算點。裝置型號僅在對方提供時顯示。</li><li>桌面裝置沒有 GNSS 時可明確同意 IP 區域估算。估算結果無法代表精確位置。</li><li>底圖與天氣需要聯網。沒有載入出底圖時，先檢查網路再點重新載入。</li><li>通聯記錄在本機儲存，系統和通聯日誌保留經度、緯度及已知的水平精度。DMR 位置共享預設關閉，在「位置與地圖」確認開啟後，發射時會傳送本機 GPS。其他人可能儲存這些資訊，節點也可能過濾它們。呼號查詢、天氣、地圖和區域解析可能使用外部服務。</li></ul>
+<p>雙地圖版可在工具列選擇高德或天地图，啟動時預設高德。單地圖版沒有選擇框。支援衛星的地圖可在影像與標準圖之間切換。</p>
+<p>「裝置狀態」顯示本機的公網出口 IPv4 和 IPv6，可點「重新整理」重新檢測。查詢透過 HTTPS 請求 ipify，失敗時嘗試 icanhazip。只有一種地址時僅顯示該項，都無法獲取時顯示「暫不可用」。使用代理或 VPN 時，結果可能是代理或 VPN 的出口。</p>
+<p>分享日誌前，請移除公網 IP、精確座標、真實賬戶、密碼和令牌。</p>
+<h3>系統日誌與清屏</h3>
+<p>開啟「系統日誌」，選擇系統執行、伺服器連線、外掛下載或錯誤與警告。點選「清屏」僅隱藏該分類已有的日誌。新日誌照常顯示，其他分類不受影響。點「恢復顯示」或重啟即可再次檢視。匯出日誌仍包含隱藏的記錄，保留策略會獨立清理到期的資料。</p>
+<h3>Windows 本機資料</h3>
+<p>安裝目錄中的 DLL、幫助和許可檔案由安裝程式維護。按 Win + R，輸入預設資料目錄路徑 <code>%LOCALAPPDATA%\roc.tw.wavepilot</code> 並回車。</p>
+<p>進入 <code>Data</code> 資料夾。<code>config.sqlite3</code> 存放配置及憑據，<code>logs.sqlite3</code> 存放通聯、發言明細及日誌。兩者都用 SQLCipher 加密。覆蓋安裝後首次啟動會匯入原配置及歷史，請等待完成。資料庫解鎖失敗時，請確認原系統使用者的憑據仍在，切勿刪除主金鑰。備份前請從托盤退出程式。換機前先匯出需要的記錄並妥善保管明文匯出檔案，複製資料庫不能遷移解鎖金鑰。</p>
+</article>
+<article id="desktop">
+<h2>置頂、托盤與自啟</h2>
+<p>Windows 和 macOS 左鍵單擊托盤圖示開啟主視窗，右鍵檢視節點及連線狀態。可直接連線、斷開、切換置頂或開啟常用頁面。按 Esc 或點外部收起。</p>
+<figure><img loading="lazy" src="../web/tray.png" alt="桌面托盤快捷操作示例" style="max-width:330px;width:100%"></figure>
+<p>桌面和寬屏平板點選左側「許可權檢視」，手機和窄屏平板進入「更多 → 許可權檢視」。也可在「裝置狀態」中點選「檢視應用許可權」。系統不支援查詢時顯示本次使用結果或未提供狀態。檢視頁面不會申請新許可權。</p>
+<p>首次啟動請允許定位。逾時或拒絕後，請在系統設定開啟位置，返回後重新檢查。Android 手機和平板可選「僅授權麥克風」，不會收音。舊版系統元件沒有此按鈕時，請在首次發射時授權。點擊開始發射才收音，停止發射即釋放麥克風。網路、喇叭及應用程式私有儲存空間通常無須個別授權。切換至簡潔定位圖可檢視不含底圖的雙方位置與距離。</p>
+<figure><img loading="lazy" src="../web/permissions.png" alt="許可權狀態示例"></figure>
+<ul><li><b>置頂</b>　點選桌面標題欄右側的圖釘。再次點選解除，成功應用後會記住選擇。</li><li><b>關閉視窗</b>　點選 X 後選「是」退出程式，選「否」隱藏到托盤並繼續執行。要恢復介面，請從系統托盤或選單欄圖示選擇開啟。沒有托盤時請按彈窗提示操作。</li><li><b>開機自啟</b>　在「電臺控制檯 → 快速設定」開啟開機自啟。設定在當前使用者登入時生效。</li><li><b>自動連線</b>　獨立開關預設開啟。已儲存節點、身份和憑據，許可權與網路就緒後會嘗試登入。關閉自動連線仍可手動登入。</li></ul>
+<p>手機和平板不顯示桌面標題欄。移動系統切到後臺後可能暫停網路，不保證後臺持續接收。</p>
+</article>
+<article id="updates">
+<h2>軟體更新</h2>
+<p>進入「關於軟體 → 軟體更新」。啟動後自動檢查預設開啟，前臺執行期間每 6 小時檢查一次。也可以隨時點選「檢查更新」。聲碼器外掛使用獨立設定。</p>
+<figure><a href="../web/about.png"><img loading="lazy" src="../web/about.png" alt="關於軟體中的主程式更新設定"></a><figcaption>在「軟體更新」中核對關聯倉庫並檢查更新。</figcaption></figure>
+<p>發現新版時可檢視更新說明。選擇「稍後再說」後，本次執行不重複自動提示同一版本。選擇「現在更新」後才開始下載或開啟對應頁面。</p>
+<ul><li>啟用 Tauri 驗籤的桌面版先下載校驗，成功後會斷開會話並開始安裝，請在通聯結束後更新。</li><li>其餘桌面版與 Android 透過系統下載並安裝。Android 應保持相同應用系列與簽名。</li><li>iPhone 和 iPad 請使用原來的個人簽名或登記裝置的安裝渠道。</li></ul>
+</article>
+<article id="help">
+<h2>常見問題</h2>
+<h3>能連線但沒有聲音，發射按鈕也不可用</h3><p>選擇 DMR 並連線節點。在高階引數開啟 SWRX 接收和 SWTX 發射，確認話組、時隙及呼叫型別。檢查「聲碼器與外掛」的內建語音自檢和「許可權檢視」的麥克風許可權。等待對方結束後點選開始發射，再點結束。僅在獲准的網路和話組測試。實時活動只統計本次連線收到的當前組呼和本機組呼，節點未下發的通話無法顯示。</p><h3>如何恢復賬戶和管理許可權</h3><p>在「賬戶與身份」同步呼號，填寫節點專用密碼，勾選「記住當前節點密碼」後儲存。重啟會先讀取本機資料。需自動登入時開啟自動連線，使用相同身份、ESSID 和節點。API 令牌不能代替熱點密碼。「許可權檢視」可重新申請麥克風與定位，檢視區域網設定說明。電腦可勾選 IP 區域估算用於定位服務不可用時的粗略定位。</p>
+<h3>無法登入或沒有自動連線</h3><p>確認網路、節點地址、埠、身份、鑑權方式和密碼，檢視「系統日誌」的登入應答。IPv6 優先預設開啟，若當地 IPv6 路由不正常，可臨時關閉並對比。移動端需要密碼時請手動輸入。</p>
+<h3>沒有安裝包或下載按鈕不可用</h3><p>下載頁只讀取公開正式版。尚未釋出、所選架構沒有附件或 GitHub API 請求受限時，請檢視 <a href="https://github.com/StephenJose-Dai/WavePilot/releases">全部 Release</a>。Actions 測試構件不會自動變成正式版。</p>
+<h3>iPhone 上安裝幾天後打不開</h3><p>檢查個人開發簽名是否已到期，按原方式重新整理或重新簽名。Android 更新失敗時請檢查新舊包名和金鑰。請先備份記錄。</p>
+<h3>如何報告問題</h3><p>提交 <a href="https://github.com/StephenJose-Dai/WavePilot/issues">GitHub Issue</a> 時提供版本、系統、架構、復現步驟和去敏日誌，並註明安裝包來源。</p>
+</article>
+<article id="build">
+<h2>編譯與釋出</h2>
+<p>推薦從倉庫 Actions 執行 <b>WavePilot Packages</b>。不勾選釋出時可無金鑰試編譯，在本次執行的 Artifacts 下載結果。Android 測試金鑰僅當前執行有效。</p>
+<h3>本地啟動</h3>
+<p>安裝 Node.js 24、Rust stable、Python 3.12 和 <a href="https://v2.tauri.app/start/prerequisites/">對應平臺的 Tauri 構建依賴</a>，在專案根目錄執行以下命令。</p>
+<pre><code>npm ci --ignore-scripts
+npm run dev</code></pre>
+<p>桌面本地釋出包使用 <code>npm run build</code>。</p>
+<h3>設定地圖服務</h3>
+<p>編輯根目錄 map-build.json。provider 可選 amap、tianditu 或 both，satellite 亦可設為 none。天地图使用 TIANDITU_KEY，高德使用 AMAP_KEY，高德衛星另設 AMAP_JS_KEY 與 AMAP_SECURITY_CODE。請使用 Actions Secrets。</p>
+<h3>第一次公開發布</h3>
+<ol><li>安裝 JDK，執行 <code>python scripts/setup-android.py</code>，按說明配置四個 Android Secrets，備份金鑰和密碼。</li><li>輸入遞增版本號，勾選釋出。預設 iPhone 和 iPad 均生成需使用者個人重籤的 IPA。沒有 Apple 付費證書時請保持 Ad Hoc 關閉。</li><li>檢查 Release 中的原始碼、安裝包、更新清單和校驗檔案。再透過本網站試下載。</li></ol>
+<p>檢視 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整編譯命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">簽名與釋出配置</a>。</p>
+</article>
+<div class="pager"><a class="link" id="prev" hidden></a><a class="link" id="next" hidden></a></div>
+</div>
+</main>
+<footer><div class="wrap"><span>頻航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下載中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反饋問題 ↗</a></div></footer>
+</body></html>

@@ -15,6 +15,7 @@
         "shadow": false,
         "preventOverflow": true,
         "resizable": true,
+        "zoomHotkeysEnabled": false,
         "center": true,
         "title": "频航 WavePilot",
         "width": 1440,

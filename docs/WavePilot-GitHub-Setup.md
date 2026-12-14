@@ -45,13 +45,13 @@ git push -u origin main
 
 如果看不到 **Run workflow**，先确认工作流已放在默认分支的正确目录，仓库启用了 Actions，操作账号有写入权限。
 
-### 可选 · 在 Actions 配置高德地图
+### 地图服务和卫星影像
 
-在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 将高德 **Web 服务** 类型的 Key 填入 `AMAP_KEY`，确保已开通静态地图 API 和逆地理编码 API。只用这一项即可，`AMAP_SECURITY_CODE` 留空，无须设置 `AMAP_WEB_SERVICE_KEY`。重新运行打包工作流后生效。
+编辑根目录 `map-build.json`。`provider` 支持 `tianditu`、`amap`、`both`，`satellite` 还支持 `none`。默认仅天地图，支持标准图和卫星影像。双地图版默认高德。
 
-在配置步骤核对 AMap Web Service (AMAP_KEY)。参阅[地图配置](MAP-LAYERS.md)。
+在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 添加 `TIANDITU_KEY`。如需高德标准图可沿用 `AMAP_KEY`，高德卫星另配 `AMAP_JS_KEY` 和 `AMAP_SECURITY_CODE`。详见[地图配置与验证](MAP-LAYERS.md)。启用的密钥会进入安装包，请设置用量限制。
 
-安装包需向高德发送客户端凭据，使用者仍有可能从包内资源、调试环境或网络请求中获取这些值。请按高德平台支持的范围设置配额、来源限制与用量提醒，注意自定义 WebView 来源与普通网页域名可能不同。若凭据已暴露，请及时在高德控制台轮换或停用，并更新 Secrets 后重新发版。
+安装包需向所选地图服务发送客户端凭据，使用者仍有可能从包内资源、调试环境或网络请求中获取这些值。请按高德平台支持的范围设置配额、来源限制与用量提醒，注意自定义 WebView 来源与普通网页域名可能不同。若凭据已暴露，请及时在供应商控制台轮换或停用，并更新 Secrets 后重新发版。
 
 ## 二、安装包与系统范围
 

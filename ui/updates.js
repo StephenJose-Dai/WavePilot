@@ -94,7 +94,7 @@ const wavePilotUpdates=(()=>{
       if(result==='ready'&&action==='install'){
         hint.textContent='验证通过，正在保存通联记录并安装…';
         await disconnectLink('软件更新');
-        if(micStream)stopMic();
+        endCapture();
         await storage.flush();
         await invoke('install_app_update',{version});
         status('已启动安装程序');

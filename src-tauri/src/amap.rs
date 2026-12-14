@@ -20,6 +20,7 @@ fn request(
     lon: f64,
     lat: f64,
 ) -> Result<reqwest::RequestBuilder, String> {
+    if !cfg!(wp_amap) {return Err("disabled".into());}
     if !(-180.0..=180.0).contains(&lon)
         || !(-90.0..=90.0).contains(&lat)
         || key.is_empty()
@@ -104,4 +105,49 @@ pub async fn amap_static(
     Err(reason(
         &serde_json::from_slice(&image).unwrap_or(Value::Null),
     ))
+}
+
+#[tauri::command]
+pub async fn amap_registered(key: String, address: String) -> Result<[f64; 2], String> {
+    if !cfg!(wp_amap) {return Err("disabled".into());}
+    let q = address.trim();
+    if q.is_empty() || q.len() > 384 || key.is_empty() || key.len() > 256 {
+        return Err("empty".into());
+    }
+    let data: Value = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| "service")?
+        .get("https://restapi.amap.com/v3/geocode/geo")
+        .query(&[("key", key.as_str()), ("address", q)])
+        .send()
+        .await
+        .map_err(failure)?
+        .json()
+        .await
+        .map_err(failure)?;
+    if data["status"] != "1" {
+        return Err(reason(&data));
+    }
+    let list = data["geocodes"].as_array().ok_or("empty")?;
+    if list.len() != 1
+        || matches!(
+            list[0]["level"].as_str(),
+            Some("国家" | "省" | "未知") | None
+        )
+    {
+        return Err("ambiguous".into());
+    }
+    let (x, y) = list[0]["location"]
+        .as_str()
+        .and_then(|s| s.split_once(','))
+        .ok_or("empty")?;
+    let lon = x.parse::<f64>().map_err(|_| "empty")?;
+    let lat = y.parse::<f64>().map_err(|_| "empty")?;
+    if !cfg!(wp_amap) {return Err("disabled".into());}
+    if !(-180.0..=180.0).contains(&lon) || !(-90.0..=90.0).contains(&lat) {
+        return Err("empty".into());
+    }
+    Ok([lon, lat])
 }

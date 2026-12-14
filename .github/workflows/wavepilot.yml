@@ -144,11 +144,16 @@ jobs:
         env:
           APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
         run: python scripts/ci/release.py configure desktop
-      - name: Configure AMap for the app only
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Configure selected maps
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
-          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
-          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Windows NSIS
         if: runner.os == 'Windows'
@@ -247,11 +252,16 @@ jobs:
           npm run tauri -- android init --ci --skip-targets-install
           npm run tauri -- icon WaveTrail-App-Icon.png
           python scripts/ci/mobile.py android-init
-      - name: Configure AMap for the app only
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Configure selected maps
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
-          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
-          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build four ABI packages and universal APK
         run: |
@@ -324,11 +334,16 @@ jobs:
           npm run tauri -- ios init --ci
           npm run tauri -- icon WaveTrail-App-Icon.png
           python scripts/ci/mobile.py apple-init "$DEVICE"
-      - name: Configure AMap for the app only
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Configure selected maps
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
-          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
-          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Export Ad Hoc IPA
         if: env.IOS_SIGNED == 'true'
@@ -376,11 +391,16 @@ jobs:
         with:
           node-version: 24
       - run: python3 scripts/ci/release.py configure desktop
-      - name: Configure AMap
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Configure selected maps
         env:
-          AMAP_KEY: ${{ secrets.AMAP_KEY }}
-          AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
-          AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build and inspect Linux packages
         run: mkdir -p out && docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh ${{ matrix.cpu }}

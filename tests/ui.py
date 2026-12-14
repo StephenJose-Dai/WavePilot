@@ -62,10 +62,16 @@ def permissions(b):
     p.add_init_script('('+stub+')({ready:true,login:false,auto:true});'+"""
         window.__WavePilotPreview=true;window.__WavePilotDemoMode=true;
         localStorage.setItem('wp-preview-entry','1');
-        navigator.permissions.query=async({name})=>({state:name==='microphone'?'denied':'granted'});
+        navigator.permissions.query=async({name})=>({state:name==='geolocation'?'denied':'granted'});
     """)
     p.goto(app_url)
     p.wait_for_selector('#permissionErrorDetail')
+    p.wait_for_timeout(3300)
+    check(p.evaluate('''()=>{
+        document.querySelector('.nav-item[data-page=servers]').click();
+        events['tray-command']({payload:'servers'});
+        return !quitting&&currentPage!=='servers'&&document.querySelector('.app-shell').inert;
+    }'''),'denied location blocks menu and tray without a forced exit')
     check(p.evaluate("""$('gpsGate').classList.contains('visible') && !launchAttempted &&
         !connected && !ops.some(o=>o[0]==='start_link') && typeof enterDemoMode==='undefined' &&
         !document.querySelector('#enterDemoMode,#demoEntryPanel,#simulateGroupQso')"""),'denied permission stays gated even with obsolete flags')
@@ -75,7 +81,7 @@ def permissions(b):
     p.goto(app_url)
     wait_ui(p,"pinReady")
     check(p.evaluate("""$('gpsGate').classList.contains('visible') &&
-        Array.from($('gpsGate').querySelectorAll('button')).map(x=>x.id).join(',')==='allowGps,exitWithoutGps' &&
+        Array.from($('gpsGate').querySelectorAll('button:not([hidden])')).map(x=>x.id).join(',')==='allowGps,exitWithoutGps' &&
         !qsoRecords.length && !qsoSegments.length && !selectedHost() && !mapOwnPosition"""),
           'clean install only offers permission check and exit, without sample sessions')
     p.click('#winClose')
@@ -259,6 +265,12 @@ stub="""({ready,login,auto,desktop=true})=>{
       if(window.pinIgnored)return !p.enabled;
       return p.enabled;
     }
+    if(name==='tdt_region')return ['福建省','厦门市','思明区'];
+    if(name==='tdt_registered')return [118.1,24.5];
+    if(name==='tdt_tile'){
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+      return Uint8Array.from(atob(canvas.toDataURL().split(',')[1]),ch=>ch.charCodeAt(0)).buffer;
+    }
     if(name==='amap_region'){
       if(p.key==='test-key')throw 'restType';
       return ['福建省','泉州市','测试区'];
@@ -290,9 +302,10 @@ def amap_credentials(b):
           if(event==='error' && window.rejectKey)setTimeout(()=>fn({info:'INVALID_USER_SCODE test-code test-key'}),5);
           if(event==='complete' && !window.noComplete && !window.rejectKey)setTimeout(fn,10)
         }
+        setLayers(layers){window.layerNames=layers.map(l=>l.name)}
         clearMap(){} add(items){window.pins=items.length} resize(){} setZoomAndCenter(){} setFitView(){} destroy(){}
         getZoom(){return 11} setZoom(z){window.newZoom=z}
-      },Marker:class {},Pixel:class {},Polyline:class {},
+      },TileLayer:{Satellite:class{constructor(){this.name='sat'}},RoadNet:class{constructor(){this.name='road'}}},Marker:class {},Pixel:class {},Polyline:class {},
       Geocoder:class {getAddress(xy,cb){window.geocoded=xy;window.geoCount=(window.geoCount||0)+1;if(window.geoFail){cb('error',window.geoKey?{info:'INVALID_USER_KEY'}:{});return;}setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'福建省',city:'泉州市',district:'测试区'}}}),20)}}
     };if(window.geoLate){const Geo=AMap.Geocoder;delete AMap.Geocoder;AMap.plugin=(name,done)=>setTimeout(()=>{AMap.Geocoder=Geo;done()},50)}
     window.wavePilotAmapReady();"""
@@ -315,6 +328,8 @@ def amap_credentials(b):
                 route.abort()
             else:
                 route.fulfill(content_type='application/javascript',body='window.geoLate='+dumps(mode=='paired')+';window.geoFail='+dumps(mode in ('geo-fail','geo-key','geo-rest'))+';window.geoKey='+dumps(mode in ('geo-key','geo-rest'))+';window.noComplete='+dumps(mode=='timeout')+';window.rejectKey='+dumps(mode=='bad-code')+';'+sdk)
+        if mode=='paired':
+            p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body="window.WAVEPILOT_MAP_CONFIG={provider:'amap',satellite:'amap'};"))
         p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
         p.route('https://webapi.amap.com/maps?*',intercept)
         p.goto(app_url)
@@ -370,6 +385,12 @@ def amap_credentials(b):
         p.frame(url='http://wpmap.localhost/map').wait_for_function("window.newZoom===12")
         check(not p.evaluate("document.body.innerText.includes('test-key')||document.body.innerText.includes('test-code')"),
               'no credential shown: '+mode)
+        if mode=='paired':
+            p.click('#mapSatellite')
+            wait_ui(p,"amapComplete&&satelliteOn")
+            check(p.frame(url='http://wpmap.localhost/map').evaluate("layerNames.join(',')==='sat,road'"),'AMap satellite and road labels')
+            p.click('#mapSatellite')
+            wait_ui(p,"amapComplete&&!satelliteOn")
         p.close()
 
 
@@ -565,7 +586,7 @@ def storage_and_about(b):
            !Object.hasOwn(conf,'gpsLat')&&!Object.hasOwn(conf,'gpsLon')&&
            db.imported&&!localStorage.getItem('wavepilot-app-full')&&list.length&&segments.length&&
            !/test-secret|test-token|test-bm-api/.test(JSON.stringify([localStorage,db,list,segments]));
-    }"""),'database IPC for preferences, QSOs and segments excludes typed credentials and exact position')
+    }"""),'preferences exclude exact position, typed secrets excluded from logs')
     p.close()
 
 def permission_routes(b):
@@ -585,6 +606,38 @@ def permission_routes(b):
         check(p.url==app_url and len(p.context.pages)==1 and p.evaluate("!ops.some(o=>o[0].includes('open_url'))"),'QR images stay in app '+str(width))
         p.close()
 
+def map_policy(b):
+    for mode in ('amap','tianditu','both'):
+      for sat in ('none','amap','tianditu','both'):
+        p=new(b,393 if sat=='both' else 1360,820)
+        p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
+        conf=dict(provider=mode,satellite=sat)
+        if mode!='amap':conf['tdtKey']='tdt-fixture'
+        if mode!='tianditu':conf['amapKey']='amap-fixture'
+        p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body='window.WAVEPILOT_MAP_CONFIG=Object.freeze('+json.dumps(conf)+');'))
+        p.goto(app_url);p.click('#allowGps')
+        wait_ui(p,'launchAttempted')
+        assert p.locator('#mapProvider').is_visible()==(mode=='both')
+        if mode!='tianditu':
+            wait_ui(p,'amapComplete')
+            assert p.locator('#mapSatellite').is_visible()==(sat in ('both','amap'))
+            assert p.evaluate("activeMap==='amap'&&!ops.some(([n])=>n.startsWith('tdt_'))")
+        if mode=='both':p.select_option('#mapProvider','tianditu')
+        if mode!='amap':
+            wait_ui(p,"mapOwnPosition.region.includes('思明区')&&tiles.size&&[...tiles.values()].every(t=>t.loaded)")
+            assert p.evaluate("['vec','cva'].every(l=>ops.some(([n,a])=>n==='tdt_tile'&&a.layer===l))")
+            assert p.locator('#mapSatellite').is_visible()==(sat in ('both','tianditu'))
+            if sat in ('both','tianditu'):
+                p.click('#mapSatellite')
+                wait_ui(p,"['img','cia'].every(l=>ops.some(([n,a])=>n==='tdt_tile'&&a.layer===l))")
+            if mode=='tianditu':
+                p.evaluate("""async()=>{connected=true;displayedStation='test';await showRegistered({key:'test',registeredQth:'厦门市'});}""")
+                assert p.evaluate("mapRemotePosition.lon===118.1&&!ops.some(([n])=>n.startsWith('amap_'))&&!amapFrame")
+            else:
+                p.select_option('#mapProvider','amap');wait_ui(p,"amapComplete&&tiles.size===0")
+        check(True,'map selection '+mode+' satellite '+sat)
+        p.close()
+
 def single_key_map(b):
     p=new(b)
     p.add_init_script('('+stub+')({ready:false,login:false,auto:false})')
@@ -596,6 +649,19 @@ def single_key_map(b):
          ['amap_region','amap_static'].every(n=>ops.some(([cmd,a])=>cmd===n&&a.key==='web-service-only'))"""),'single Web Service key for AMap raster and reverse geocoding')
     p.evaluate("$('stationMapZoomIn').click()")
     wait_ui(p,"amapComplete&&ops.some(([n,a])=>n==='amap_static'&&a.zoom===12)")
+    check(p.evaluate("$('stationMapStatus').hidden"),'no loaded overlay')
+    p.locator('#stationMap').scroll_into_view_if_needed()
+    box=p.locator('#stationMap').bounding_box()
+    x,y=box['x']+70,box['y']+60
+    p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+45,y+23,steps=6)
+    wait_ui(p,"stationMapState.dragging&&document.querySelector('.rest-map')?.style.transform.includes('translate3d')")
+    p.mouse.up()
+    wait_ui(p,"amapComplete&&!stationMapState.dragging")
+    p.click('#gridView')
+    check(p.evaluate("""!amapFrame&&!document.querySelector('.rest-map')&&
+        $('stationMap').classList.contains('grid-only')&&!!document.querySelector('.station-map-marker.own')"""),'standalone position view without map imagery')
+    p.click('#gridView')
+    wait_ui(p,"amapComplete&&!!document.querySelector('.rest-map')")
     p.evaluate("navigate('accounts')")
     check(p.evaluate("$('profileDescription').value==='WavePilot'&&!document.querySelector('.qr-grid a,.qr-grid [data-external-url]')"),'fixed description and inert QR images')
     check(p.evaluate("weatherCodeText['zh-CN'][51]==='轻微细雨'&&Object.keys(weatherCodeText.en).length===28"),'complete weather vocabulary')
@@ -618,9 +684,11 @@ def tray_panel(b):
     wait_ui(p,"currentPage==='permissions'&&$('accessResults').childElementCount>=8")
     check(p.evaluate("$('accessResults').textContent.includes('麦克风')"),'permissions via tray')
     p.evaluate("dmrReady=true;paintDmr();hearDmr('rx',{sourceId:4613253,destinationId:$('tgidInput').value,callsign:'T3STB'})")
-    check(p.evaluate("$('pttButton').disabled&&$('tgRecentCount').textContent==='1'&&$('tgLiveCount').textContent==='1'"),'DMR deduplication and half duplex')
+    check(p.evaluate("!$('pttButton').disabled&&$('tgRecentCount').textContent==='1'&&$('tgLiveCount').textContent==='1'"),'PTT remains available during RX')
     p.evaluate("closeQsoSegment('end');paintDmr();hearDmr('end',{sourceId:4613253,destinationId:$('tgidInput').value})")
     check(p.evaluate("!$('pttButton').disabled&&$('tgLiveCount').textContent==='0'"),'DMR ready after RX ends')
+    p.keyboard.press("F1");p.keyboard.press("F2")
+    check(p.evaluate("currentPage==='permissions'&&!document.querySelector('kbd,.nav-count,.nav-item .live-dot')"),'no menu shortcuts or badges')
     p.click('#accessLan')
     check(p.evaluate("$('accessHelp').textContent.includes('防火墙')"),'manual LAN help')
     p.check('#accessIp')
@@ -639,6 +707,26 @@ def tray_panel(b):
     p.click('#pttButton')
     wait_ui(p,"!capture&&!transmitting&&ops.some(([n,a])=>n==='dmr_pcm'&&!a.pcm.length)")
     p.evaluate("fakeMic.close()")
+    p.evaluate("""async()=>{
+        const old=window.__TAURI__.core.invoke;
+        window.__TAURI__.core.invoke=async(n,a)=>{
+          if(n==='record_pcm'){window.wav=a;return 'Recordings/'+a.name+'.wav'}
+          if(n==='amap_registered')return [118.21,25.17];
+          return old(n,a);
+        };
+        window.WAVEPILOT_MAP_CONFIG={amapKey:'test'};
+        $('recordToggle').checked=true;$('recordDownlink').checked=true;
+        const send=(event,data)=>handleLink({token:linkToken,event,data});
+        send('rx',{sourceId:12345,destinationId:46001,streamId:'voice',callsign:'TEST1',registeredQth:'Test City'});
+        await new Promise(r=>setTimeout(r,10));
+        window.usedFallback=mapRemotePosition?.source==='登记地估算';
+        send('position',{sourceId:12345,streamId:'voice',lat:25.25,lon:118.5,accuracyMeters:20,deviceModel:'TestRig',liveQth:'GPS'});
+        send('pcm',{samples:Array(480).fill(23)});
+        send('end',{sourceId:12345,streamId:'voice'});
+        await writing;
+    }""")
+    check(p.evaluate("usedFallback&&mapRemotePosition.lat===25.25&&qsoSegments[0].remoteFix.includes('纬度 25.250000')&&qsoSegments[0].localFix.includes('经度')&&qsoSegments[0].device==='TestRig'"),'registered map fallback, live override and labelled coordinates')
+    check(p.evaluate("wav.finish&&wav.pcm.length===480&&wav.name.includes('RX-TEST1')&&qsoSegments[0].recordingStatus.endsWith('.wav')"),'RX WAV flush and contact path')
     panel=p.context.new_page()
     panel.route('http://tauri.localhost/**',app_asset)
     panel.add_init_script("window.__TAURI__={core:{invoke:async(n,p)=>window.last=p.action}}")
@@ -793,9 +881,15 @@ def updates(b):
     p.close()
 
 def mobile_native(b):
-    for variant in ('iphone','ipad','android'):
-        p=new(b,393 if variant!='ipad' else 1024,852)
+    for variant in ('iphone','ipad','android','androidpad'):
+        p=new(b,393 if 'pad' not in variant else 1024,852)
         p.add_init_script('('+stub+')({ready:false,login:false,auto:false});'+"""
+        window.calls=0;
+        navigator.mediaDevices.getUserMedia=async()=>{calls++;throw Error('no capture allowed')};
+        window.WaveAccess={postMessage:data=>{
+          if(data==='mic')WaveAccess.onmessage({data:'granted'});
+        }};
+        navigator.geolocation.getCurrentPosition=(ok,no,opt)=>opt.enableHighAccuracy?no({code:3}):ok({coords:{latitude:25,longitude:118,accuracy:2500}});
         const invokeMobile=window.__TAURI__.core.invoke;
         window.__TAURI__.core.invoke=async(name,args)=>{
           if(name==='shell_state')return {desktop:false,tray:false};
@@ -806,10 +900,20 @@ def mobile_native(b):
         navigator.mediaDevices.enumerateDevices=async()=>[{kind:'audioinput'}];
         window.testFlavor='"""+variant+"';")
         p.goto(app_url)
+        if 'android' in variant:
+            p.click('#grantAudio')
+            check(p.evaluate("calls===0&&$('grantAudio').hidden&&document.querySelector('.app-shell').inert"),'optional Android permission without capture')
         p.click('#allowGps')
         wait_ui(p,"launchAttempted")
         check(p.evaluate("!shell.desktop&&$('windowBar').hidden&&!$('gpsGate').classList.contains('visible')"),variant+' mobile startup with input-only audio enumeration')
-        if variant!='android':
+        check(p.evaluate('''()=>{
+            applySize(true);
+            const wheel=new WheelEvent('wheel',{ctrlKey:true,cancelable:true});
+            window.dispatchEvent(wheel);
+            return wheel.defaultPrevented&&calls===0&&gpsAccuracy===2500&&
+              document.querySelector('.sidebar').getBoundingClientRect().width>0;
+        }'''),variant+' no startup capture, coarse fix, page zoom blocked, menu present')
+        if 'android' not in variant:
             p.wait_for_selector('#appUpdateDialog[open]')
             check('重新签名' in p.inner_text('#appUpdateHint'),variant+' personal signing notice')
         p.close()
@@ -818,7 +922,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        permission_routes(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

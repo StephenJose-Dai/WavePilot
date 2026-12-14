@@ -31,6 +31,7 @@
    const stem='WavePilot-'+(current==='HarmonyOS'?(abi==='pad'?'AndroidPad':'Android')+'-universal':
      current==='Linux'?'Linux-'+abi.split('-')[0]:(current==='Portable'?'Windows-Portable':current)+'-'+abi);
    let pkg=assets.get(stem+'-'+version+'.'+(ext==='AppImage'?ext:ext.toLowerCase()));
+   if(current==='HarmonyOS')pkg=assets.get('WavePilot-HarmonyOS-APKCompat-'+(abi==='pad'?'Pad':'Phone')+'-'+version+'.apk')||pkg;
    const unsigned=ext==='IPA'?assets.get(stem+'-Unsigned-'+version+'.ipa'):null;
    if(unsigned)pkg=unsigned;
    $('system').textContent=name;

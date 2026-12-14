@@ -11,7 +11,7 @@
 <a class="brand" href="index.html"><img width="36" height="36" src="web/icon.png" alt="">频航 <strong>WavePilot</strong></a>
 <a href="index.html">下载中心</a><a href="manual.html" aria-current="page">使用手册</a>
 <a href="https://github.com/StephenJose-Dai/WavePilot" class="git"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
-</nav></header>
+<select class="locale" aria-label="Language"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></nav></header>
 <main class="wrap handbook">
 <aside>
 <div class="overline">WAVEPILOT GUIDE</div><h1>使用手册</h1>
@@ -31,7 +31,7 @@
 <figure><a href="web/console.png" target="_blank" rel="noopener"><img src="web/console.png" alt="频航数字电台控制台"></a><figcaption>桌面客户端截图，使用示例数据。点击图片可查看原图。</figcaption></figure>
 <h3>第一次使用</h3>
 <ol><li>到 <a href="index.html#downloads">下载中心</a> 选择设备和架构。若尚无公开版本，可在 GitHub Actions 自行编译。</li><li>使用安装版时完成权限检查，再按 <a href="#connect">连接第一个节点</a> 配置自己的身份。手机端部分页面位于底栏的「更多」。</li></ol>
-<div class="callout"><b>测试范围</b>原生端可测试 DMR 登录、心跳、来话帧信息和会话记录。DMR 语音收发处于实验阶段，尚未完成实网验证。通联录音暂未开放。</div>
+<div class="callout"><b>测试范围</b>原生端可测试 DMR 登录、心跳、来话帧信息和会话记录。DMR 语音收发处于实验阶段，尚未完成实网验证。可按发言分段录制 DMR 音频。</div>
 </article>
 <article id="windows">
 <h2>安装 Windows 版</h2>
@@ -107,12 +107,17 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <h3>RadioID 个人令牌（可选）</h3>
 <p>单条公开查询目前允许匿名使用。登录 <a href="https://radioid.net/api/">RadioID</a>，选择 <a href="https://radioid.net/account/account/api_keys?use=personal">Personal access</a>，按账户提示申请个人密钥。免费个人下载密钥的 API 权限取决于订阅。请在「账户与身份」中粘贴并保存，不要与 BrandMeister 密钥混用。</p>
 <figure><img loading="lazy" src="web/radioid.png" alt="从 Personal access 到保存令牌的三个步骤" style="max-width:510px;width:100%"><figcaption>操作示意。请以登录后显示的申请选项为准。</figcaption></figure>
+<h3>高级参数中的模块有什么用？</h3>
+<p>模块是反射器内的独立通话房间。M17、XRF、DCS 使用该选项。按节点目录选择 A、B 等字母，双方选择同一反射器的同一模块才能进入同一房间。各节点自行定义房间用途。</p>
+<p>DMR 不使用模块。Slot 选择时隙，CC 指色码，TGID 指通话组，私有呼叫时填写对方数字 ID。SWTX 控制麦克风发射，SWRX 控制语音播放，AGC 请求麦克风自动增益。接收期间可点发射，可能中断收听，节点决定能否转发。</p>
 <h3>3　确认登录</h3>
 <p>出现 RPTL 拒绝时检查 DMR ID、ESSID 及节点。RPTK 对应密码校验，在 BrandMeister 使用 Hotspot Security。RPTC 表示已进入终端配置阶段，请保留节点名、时间和错误阶段供节点管理员核对。不要公开密码或密钥。</p>
 <p>返回电台控制台，核对协议、节点和 TGID 后点击连接。收到节点确认才显示已连接。若已登录但无来话，请核对通话组订阅、节点路由以及当前是否有人发言。登录成功本身不会产生语音。</p>
 </article>
 <article id="log">
 <h2>实时字段与通联记录</h2>
+<h3>查找录音</h3><p>在「音频与设备」开启自动录音，选择 TX 本机发射、RX 对方接收或两者。每次发言生成独立 WAV 文件（单声道 8 kHz、16 位），文件名包含日期时间、目标 ID、方向、呼号、台站 ID、序号和会话编号后缀。呼号尚未解析时以 ID 区分。可在通联详情及 CSV 中查看路径。</p>
+<p>默认保存到桌面程序旁的 Recordings，无法写入时回退到应用数据目录。手机和平板使用应用私有目录。录音及导出文件未经加密，录制前请取得必要同意。</p>
 <p class="lead">一段连接可以有多位台站轮流发言。主记录概括整次会话，时间轴保留每一段发言及当时的标识。</p>
 <table><thead><tr><th>字段</th><th>如何理解</th></tr></thead><tbody><tr><td>Callsign</td><td>呼号，可能在收到源 ID 后补全。</td></tr><tr><td>SrcID</td><td>当前发言台站的源 ID。</td></tr><tr><td>DestID</td><td>本段目标 ID，可能是通话组或个人。</td></tr><tr><td>GWID</td><td>该帧报告的网关 ID，可能与发言者不同。</td></tr><tr><td>Info</td><td>例如 Slot2 Group 33 表示时隙 2、组呼、十六进制帧序号 33。组号看 DestID。</td></tr></tbody></table>
 <p>在控制台查看实时字段。无上报时显示空值或破折号。DMR 帧序号随发言变化，结束时保留最后一次有效值。</p>
@@ -124,14 +129,14 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <article id="location">
 <h2>定位、地图与隐私</h2>
 <p>在「电台控制台」或「位置与地图」查看双方位置。两页共用视图，拖动或缩放后切换页面仍保留当前范围。选择「显示双方」恢复自动取景，选择「地图定位到本机」只看自己。</p>
-<ul><li>对方没有上报位置时，界面会等待有效 GPS。登记地址与实时位置是两个不同的字段。</li><li>桌面设备没有 GNSS 时可明确同意 IP 区域估算。估算结果无法代表精确位置。</li><li>底图与天气需要联网。没有加载出底图时，先检查网络再点重新加载。</li><li>通联记录在本机保存，历史位置保留行政区文本。呼号查询、天气、地图和区域解析可能使用外部服务。</li></ul>
-<p>两页的地图及本机坐标的行政区查询均直连高德。12 秒内未完成加载会显示提示，检查网络后可点击「重新加载」。缺少 Key 或密钥不匹配时，需由打包者修正配置并重新构建。加载失败时仍可查看已有的位置标记和直线距离。</p>
+<ul><li>对方上报的有效定位优先。缺少定位时采用 RadioID 登记地，能解析到明确地区时显示估算点。设备型号仅在对方提供时显示。</li><li>桌面设备没有 GNSS 时可明确同意 IP 区域估算。估算结果无法代表精确位置。</li><li>底图与天气需要联网。没有加载出底图时，先检查网络再点重新加载。</li><li>通联记录在本机保存，系统和通联日志保留经度、纬度及已知的水平精度。DMR 位置共享默认关闭，在「位置与地图」确认开启后，发射时会发送本机 GPS。其他人可能保存这些信息，节点也可能过滤它们。呼号查询、天气、地图和区域解析可能使用外部服务。</li></ul>
+<p>在双地图版的地图工具栏选择高德或天地图，启动时默认高德。单地图版没有选择框。支持卫星的地图显示「卫星影像」，再次点击可返回标准图。加载失败时请检查网络和密钥，再点「重新加载」。</p>
 <p>「设备状态」显示本机的公网出口 IPv4 和 IPv6，可点「刷新」重新检测。查询通过 HTTPS 请求 ipify，失败时尝试 icanhazip。只有一种地址时仅显示该项，都无法获取时显示「暂不可用」。使用代理或 VPN 时，结果可能是代理或 VPN 的出口。</p>
 <p>分享日志前，请移除公网 IP、精确坐标、真实账户、密码和令牌。</p>
 <h3>系统日志与清屏</h3>
 <p>打开「系统日志」，选择系统运行、服务器连接、插件下载或错误与警告。点击「清屏」仅隐藏该分类已有的日志。新日志照常显示，其他分类不受影响。点「恢复显示」或重启即可再次查看。导出日志仍包含隐藏的记录，保留策略会独立清理到期的数据。</p>
 <h3>Windows 本机数据</h3>
-<p>安装目录中的 DLL、帮助和许可文件由安装程序维护。按 Win + R，输入默认数据目录路径 <code>%LOCALAPPDATA%\roc.tw\.wavepilot</code> 并回车。</p>
+<p>安装目录中的 DLL、帮助和许可文件由安装程序维护。按 Win + R，输入默认数据目录路径 <code>%LOCALAPPDATA%\roc.tw.wavepilot</code> 并回车。</p>
 <p>进入 <code>Data</code> 文件夹。<code>config.sqlite3</code> 存放配置及凭据，<code>logs.sqlite3</code> 存放通联、发言明细及日志。两者都用 SQLCipher 加密。覆盖安装后首次启动会导入原配置及历史，请等待完成。数据库解锁失败时，请确认原系统用户的凭据仍在，切勿删除主密钥。备份前请从托盘退出程序。换机前先导出需要的记录并妥善保管明文导出文件，复制数据库不能迁移解锁密钥。</p>
 </article>
 <article id="desktop">
@@ -139,6 +144,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p>Windows 和 macOS 左键单击托盘图标打开主窗口，右键查看节点及连接状态。可直接连接、断开、切换置顶或打开常用页面。按 Esc 或点外部收起。</p>
 <figure><img loading="lazy" src="web/tray.png" alt="桌面托盘快捷操作示例" style="max-width:330px;width:100%"></figure>
 <p>桌面和宽屏平板点击左侧「权限查看」，手机和窄屏平板进入「更多 → 权限查看」。也可在「设备状态」中点击「查看应用权限」。系统不支持查询时显示本次使用结果或未提供状态。查看页面不会申请新权限。</p>
+<p>首次启动请允许定位。超时或拒绝后，在系统的应用权限中打开位置，返回后重新检查。Android 手机和平板可选「仅授权麦克风」，不会采音。旧版系统组件没有这个按钮时，在首次发射时授权。只有点击「开始发射」才采音，停止发射会释放麦克风。网络、扬声器和应用私有存储通常无需单独授权。选择「简洁定位图」可查看不带底图的双方位置与距离。</p>
 <figure><img loading="lazy" src="web/permissions.png" alt="权限状态示例"></figure>
 <ul><li><b>置顶</b>　点击桌面标题栏右侧的图钉。再次点击解除，成功应用后会记住选择。</li><li><b>关闭窗口</b>　点击 X 后选「是」退出程序，选「否」隐藏到托盘并继续运行。要恢复界面，请从系统托盘或菜单栏图标选择打开。没有托盘时请按弹窗提示操作。</li><li><b>开机自启</b>　在「电台控制台 → 快速设置」打开开机自启。设置在当前用户登录时生效。</li><li><b>自动连接</b>　独立开关默认开启。已保存节点、身份和凭据，权限与网络就绪后会尝试登录。关闭自动连接仍可手动登录。</li></ul>
 <p>手机和平板不显示桌面标题栏。移动系统切到后台后可能暂停网络，不保证后台持续接收。</p>
@@ -166,8 +172,8 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <pre><code>npm ci --ignore-scripts
 npm run dev</code></pre>
 <p>桌面本地发布包使用 <code>npm run build</code>。</p>
-<h3>配置高德地图</h3>
-<p>使用高德 Web 服务类型的 Key，开通静态地图和逆地理编码，填写到 Actions Secrets 的 <code>AMAP_KEY</code>，其余高德配置留空。重新编译即可。底图和地名均直连高德。客户端凭据可被提取，请限制用量。</p>
+<h3>配置地图服务</h3>
+<p>修改根目录 map-build.json。provider 选择 amap、tianditu 或 both，satellite 还可设为 none。天地图使用 TIANDITU_KEY，高德 Web 服务使用 AMAP_KEY，高德卫星另配 AMAP_JS_KEY 和 AMAP_SECURITY_CODE。密钥填写到 Actions Secrets。</p>
 <h3>第一次公开发布</h3>
 <ol><li>安装 JDK，运行 <code>python scripts/setup-android.py</code>，按说明配置四个 Android Secrets，备份密钥和密码。</li><li>输入递增版本号，勾选发布。默认 iPhone 和 iPad 均生成需用户个人重签的 IPA。没有 Apple 付费证书时请保持 Ad Hoc 关闭。</li><li>检查 Release 中的源码、安装包、更新清单和校验文件。再通过本网站试下载。</li></ol>
 <p>查看 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整编译命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布配置</a>。</p>

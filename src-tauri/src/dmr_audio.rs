@@ -7,6 +7,7 @@ use blip25_vocoder::{
 use std::{collections::VecDeque, sync::Mutex};
 #[derive(Default)]
 pub struct Input {
+    pub position: Option<[f64; 3]>,
     queue: VecDeque<Vec<i16>>,
     pub slot: u8,
     pub private: bool,
@@ -176,7 +177,75 @@ fn embedded(lc: &[u8]) -> Vec<u8> {
     }
     (0..128).map(|i| table[i % 8 * 16 + i / 8]).collect()
 }
+// ETSI TS 102 361-2 GPS Info LC. One complete block per superframe.
+fn gps_lc([lat, lon, accuracy]: [f64; 3]) -> Option<[u8; 9]> {
+    if !(-90.0..90.0).contains(&lat)
+        || !(-180.0..180.0).contains(&lon)
+        || !(accuracy > 0. && accuracy <= 1000.)
+    {
+        return None;
+    }
+    let scale = 16777216. / 180.;
+    let x = ((lon * scale) as i32 as u64) & 0x1ffffff;
+    let y = ((lat * scale) as i32 as u64) & 0xffffff;
+    let error = [2., 20., 200., 2000.].iter().position(|&v| accuracy < v)? as u64;
+    let mut lc = [0u8; 9];
+    lc[0] = 8;
+    lc[1..].copy_from_slice(&((error << 49) | (x << 24) | y).to_be_bytes());
+    Some(lc)
+}
+#[derive(Default)]
+pub struct GpsReader {
+    key: Vec<u8>,
+    parts: Vec<u8>,
+}
+impl GpsReader {
+    pub fn read(&mut self, b: &[u8]) -> Option<Value> {
+        if b.len() < 53 || !b.starts_with(b"DMRD") {
+            return None;
+        }
+        let n = (b[15] & 63) as usize;
+        if n == 1 {
+            self.key = [&b[5..15], &b[16..20]].concat();
+            self.parts.clear();
+        }
+        if !(1..=4).contains(&n)
+            || self.parts.len() != (n - 1) * 32
+            || !self.key.starts_with(&b[5..15])
+            || !self.key.ends_with(&b[16..20])
+        {
+            return None;
+        }
+        self.parts.extend_from_slice(&unpack(&b[20..53])[116..148]);
+        if n != 4 {
+            return None;
+        }
+        let mut raw: Vec<u8> = (0..7)
+            .flat_map(|row| (0..11).map(move |col| row + col * 8))
+            .map(|i| self.parts[i])
+            .collect();
+        for i in (0..5).rev() {
+            raw.remove(32 + i * 11);
+        }
+        let lc = bytes(&raw);
+        if lc[0] != 8 || lc[1] != 0 || embedded(&lc) != self.parts {
+            return None;
+        }
+        let d = u64::from_be_bytes(lc[1..].try_into().ok()?);
+        let scale = 180. / 16777216.;
+        let lon = (((d << 15) as i64) >> 39) as f64 * scale;
+        let lat = (((d << 40) as i64) >> 40) as f64 * scale;
+        let acc = [2, 20, 200, 2000, 20000, 200000]
+            .get(((d >> 49) & 7) as usize)
+            .copied();
+        Some(
+            json!({"sourceId":id24(&b[5..8]),"streamId":u32::from_be_bytes(b[16..20].try_into().ok()?).to_string(),"lat":lat,"lon":lon,"accuracyMeters":acc,"liveQth":"对方 DMR 定位"}),
+        )
+    }
+}
 struct Stream {
+    position: Option<[u8; 9]>,
+    cycle: u8,
     header: [u8; 20],
     lc: [u8; 9],
     cc: u8,
@@ -203,6 +272,8 @@ impl Stream {
         lc[6..].copy_from_slice(&header[5..8]);
         Self {
             header,
+            position: None,
+            cycle: 0,
             lc,
             cc: c.cc,
             seq: 0,
@@ -240,7 +311,7 @@ impl Stream {
                 ),
                 16,
             );
-            let mut frag = embedded(&self.lc);
+            let mut frag = embedded(self.position.as_ref().unwrap_or(&self.lc));
             frag.resize(160, 0);
             [&qr[..8], &frag[32 * (n - 1)..32 * n], &qr[8..]].concat()
         };
@@ -296,8 +367,18 @@ impl Audio {
             emit("tx", voice("DMR", &h).unwrap().0);
         } else if Instant::now() >= self.next {
             if let Some(pcm) = guard.queue.pop_front() {
-                let pkt = self.tx.as_mut().unwrap().speech(&pcm)?;
+                let tx = self.tx.as_mut().unwrap();
+                if tx.phase == 0 {
+                    tx.position = if tx.cycle == 1 {
+                        guard.position.and_then(gps_lc)
+                    } else {
+                        None
+                    };
+                    tx.cycle = (tx.cycle + 1) % 8;
+                }
+                let pkt = tx.speech(&pcm)?;
                 send(s, &pkt)?;
+                emit("tx-pcm",json!({"samples":pcm}));
                 self.next = (self.next + Duration::from_millis(60))
                     .max(Instant::now() + Duration::from_millis(45));
             }
@@ -325,6 +406,25 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn embedded_gps() {
+        let (_, c) = super::super::tests::setup("DMR");
+        let mut stream = Stream::new(&c, 2, false);
+        stream.position = gps_lc([25.128, -118.5, 12.]);
+        let mut reader = GpsReader::default();
+        for n in 0..5 {
+            let packet = stream.speech(&[0; 480]).unwrap();
+            let p = reader.read(&packet);
+            if n == 4 {
+                let p = p.unwrap();
+                assert!((p["lat"].as_f64().unwrap() - 25.128).abs() < 0.00002);
+                assert!((p["lon"].as_f64().unwrap() + 118.5).abs() < 0.00002);
+                assert_eq!(p["accuracyMeters"], 20);
+            } else {
+                assert!(p.is_none());
+            }
+        }
+    }
     #[test]
     fn voice_loopback() {
         let (server, c) = super::super::tests::setup("DMR");

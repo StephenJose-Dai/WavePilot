@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/><meta content="width=device-width,initial-scale=1" name="viewport"/>
+<meta content="#0b1c2d" name="theme-color"/>
+<title>WavePilot downloads</title>
+<meta content="WavePilot index" name="description"/>
+<link href="../web/icon.png" rel="icon"/><link href="../web/site.css" rel="stylesheet"/>
+<script defer="" src="../web/site.js"></script><script defer="" src="download.js"></script></head>
+<body>
+<header><nav aria-label="Site navigation" class="wrap">
+<a class="brand" href="index.html"><img alt="" height="36" src="../web/icon.png" width="36"/> <strong>WavePilot</strong></a>
+<a aria-current="page" href="index.html">Downloads</a><a href="manual.html">Manual</a>
+<a class="git" href="https://github.com/StephenJose-Dai/WavePilot"><i data-icon="github"></i><span>GitHub</span><i data-icon="external"></i></a>
+<select aria-label="Language" class="locale"><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option><option value="en">English</option></select></nav></header>
+<main>
+<section class="hero">
+<div class="wrap hero-layout">
+<div class="intro">
+<div class="eyebrow"><i data-icon="signal"></i>Digital amateur radio client</div>
+<h1> <em>WavePilot</em></h1>
+<p>Connect to a node and see who is speaking.<br/>Review each transmission on a shared timeline.</p>
+<div class="actions"><a class="btn" href="#downloads"><i data-icon="download"></i>Choose a package</a><a class="btn ghost" href="manual.html#connect"><i data-icon="list"></i>First connection</a></div>
+<div class="note">Beta with DMR voice, recordings and contact history.</div>
+</div>
+<a aria-label="View console" class="preview" href="../web/live.png" rel="noopener" target="_blank">
+<img alt="WavePilot index" class="desktop" src="../web/live.png"/>
+<img alt="WavePilot index" class="phone" src="../web/iphone.png"/>
+</a>
+</div></section>
+<section class="wrap" id="downloads">
+<div class="heading"><div><div class="overline">DOWNLOADS</div><h2>Download WavePilot</h2></div>
+<a class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases" id="allReleases">All releases <i data-icon="external"></i></a></div>
+<div class="chooser">
+<div aria-label="Select platform" id="platforms" role="group">
+<button aria-pressed="true" data-device="Windows"><i data-icon="windows"></i>Windows</button>
+<button data-device="Portable"><i data-icon="windows"></i>Portable</button>
+<button data-device="Linux">Linux</button>
+<button data-device="HarmonyOS">HarmonyOS</button>
+<button data-device="macOS"><i data-icon="apple"></i>macOS</button>
+<button data-device="iPhone"><i data-icon="phone"></i>iPhone</button>
+<button data-device="iPad"><i data-icon="tablet"></i>iPad</button>
+<button data-device="Android"><i data-icon="android"></i>Android</button>
+<button data-device="AndroidPad"><i data-icon="pad"></i>Android tablet</button>
+</div>
+<div class="package">
+<div class="summary"><div class="package-head"><h3 id="system">Windows</h3><span hidden="" id="version"></span></div>
+<p id="requires">Windows 10 / 11 · EXE installer</p>
+<a class="link" href="manual.html#windows" id="howto">Installation guide <i data-icon="arrow"></i></a></div>
+<div class="pick"><label for="arch">Architecture</label>
+<select disabled="" id="arch"><option>Loading…</option></select></div>
+<a aria-disabled="true" class="btn solid" id="download"><i data-icon="download"></i><span>Download EXE</span></a>
+</div>
+<div class="release-bar"><span id="state" role="status">Checking GitHub Releases…</span><button class="link" hidden="" id="retry">Retry</button><a class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases/latest" id="release">GitHub Releases <i data-icon="external"></i></a></div>
+<noscript>Enable JavaScript or download directly from GitHub Releases.</noscript>
+</div>
+<p class="notice" id="caution"></p>
+<div hidden="" id="extras"><a class="link" hidden="" id="checksum">Package SHA-256</a><a class="link" hidden="" id="source">Source code</a><a class="link" hidden="" id="hashes">SHA-256 list</a><a class="link" href="https://github.com/StephenJose-Dai/WavePilot/releases/latest" id="changelog">Release notes</a></div>
+</section>
+<section class="wrap guides">
+<div class="heading"><div><div class="overline">QUICK START</div><h2>Start here</h2></div><a class="link" href="manual.html">Full manual <i data-icon="arrow"></i></a></div>
+<div class="shortcuts">
+<a href="manual.html#connect"><i data-icon="signal"></i><h3>Connect to a node</h3><p>Set your callsign, DMR ID and server. Confirm login.</p><b>Connect <i data-icon="arrow"></i></b></a>
+<a href="manual.html#log"><i data-icon="list"></i><h3>Read your log</h3><p>Identify speakers, groups and gateways, then export the timeline to CSV.</p><b>View fields <i data-icon="arrow"></i></b></a>
+<a href="manual.html#updates"><i data-icon="refresh"></i><h3>Stay up to date</h3><p>Check for updates and select the right package for your device.</p><b>Update guide <i data-icon="arrow"></i></b></a>
+</div>
+</section></main>
+<footer><div class="wrap"><span>WavePilot · Daidai Linux</span><a href="manual.html#build">Build guide</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">Report an issue ↗</a></div></footer>
+</body></html>

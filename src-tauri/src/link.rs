@@ -177,6 +177,7 @@ pub fn dmr_pcm(
     state: State<'_, Session>,
     token: String,
     pcm: Vec<i16>,
+    position: Option<[f64; 3]>,
     slot: u8,
     private: bool,
 ) -> Result<(), String> {
@@ -190,6 +191,7 @@ pub fn dmr_pcm(
         .input
         .clone();
     let mut writer = input.lock().map_err(|_| "音频队列不可用")?;
+    writer.position = position;
     writer.push(pcm, slot, private)
 }
 #[tauri::command]
