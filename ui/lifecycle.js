@@ -97,6 +97,7 @@ function askToClose(){
   if(!shell.desktop||$('exitBox').open||quitting)return;
   $('exitQuestion').textContent='是否退出软件？';
   $('exitExplanation').textContent='选择“是”将断开连接并退出软件。选择“否”仅关闭窗口，软件继续在后台运行，可从系统托盘重新打开。';
+  if(shell.os==='linux')$('exitExplanation').textContent+=' 如桌面不支持托盘点击，请再次启动程序恢复窗口。';
   $('exitNo').textContent='否，关闭窗口';
   $('exitYes').textContent='是，退出软件';
   $('exitBox').showModal();
@@ -333,8 +334,10 @@ async function disconnectLink(reason='已断开连接'){
   finally{stopping=false;}
 }
 async function startAccessCheck(){
+  $('recordPath').readOnly=!shell.desktop;
+  if(!shell.desktop)$('recordPath').value='Recordings/';
   const allowed=await initGpsGate();
-  if(!nativeApp||!allowed||(!$('autoConnect').checked&&storage.getItem('wp-access-completed')!=='1')||(!state.callsign&&!state.identityLookupQuery))return;
+  if(!nativeApp||!allowed||storage.getItem('wp-access-completed')!=='2'||(!state.callsign&&!state.identityLookupQuery))return;
   const ready=()=>{
     if(!$('allowGps').disabled&&$('gpsGate').classList.contains('visible')&&!quitting)requestGps();
   };
@@ -358,9 +361,9 @@ function init(){
     $('identityLookupQuery').value=state.callsign;
     updateOperatorCards();
   }
-  bootReady=Promise.all([bindShell(),bindNetworkEvents(),loadHistoryData(),cached?null:autoSyncRadioIdentity()]);
+  const platformReady=bindShell();bootReady=Promise.all([platformReady,bindNetworkEvents(),loadHistoryData(),cached?null:autoSyncRadioIdentity()]);
   if(cached)bootReady.then(()=>refreshSavedIdentity());
-  wavePilotUpdates.init();startAccessCheck();autoCheckPluginsOnStartup();
+  wavePilotUpdates.init();platformReady.then(startAccessCheck);autoCheckPluginsOnStartup();
 }
 async function bootStorage(){
   const gate=$('vaultGate');

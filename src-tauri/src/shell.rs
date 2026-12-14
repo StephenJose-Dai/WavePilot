@@ -46,7 +46,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("wavepilot")
         .tooltip("频航 WavePilot")
         .show_menu_on_left_click(false)
-        .show_menu_on_right_click(cfg!(target_os = "linux"))
+        .show_menu_on_right_click(false)
         .on_tray_icon_event(move |icon, event| {
             if let TrayIconEvent::Click {
                 button,
@@ -56,12 +56,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
             } = event
             {
                 let app = icon.app_handle();
-                if button == MouseButton::Left {
-                    let _ = panel.hide();
-                    restore(app);
-                    return;
-                }
-                if button != MouseButton::Right {
+                if button != MouseButton::Left {
                     return;
                 }
                 if let Ok(Some(m)) = app.monitor_from_point(position.x, position.y) {
@@ -84,30 +79,6 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-    #[cfg(target_os = "linux")]
-    {
-        use tauri::menu::{Menu, MenuItem};
-        let open = MenuItem::with_id(app, "wp-open", "打开主界面", true, None::<&str>)?;
-        let menu = MenuItem::with_id(app, "wp-panel", "快捷操作", true, None::<&str>)?;
-        let quit = MenuItem::with_id(app, "wp-quit", "退出软件", true, None::<&str>)?;
-        builder = builder
-            .menu(&Menu::with_items(app, &[&open, &menu, &quit])?)
-            .on_menu_event(|app, e| match e.id().as_ref() {
-                "wp-open" => restore(app),
-                "wp-quit" => {
-                    let _ = app.emit_to("main", "shell-quit", ());
-                }
-                "wp-panel" => {
-                    if let Some(p) = app.get_webview_window("tray-panel") {
-                        let _ = p.center();
-                        let _ = p.show();
-                        let _ = p.set_focus();
-                        let _ = app.emit_to("main", "tray-refresh", ());
-                    }
-                }
-                _ => {}
-            });
-    }
     let icon = builder.build(app)?;
     app.manage(icon);
     let _ = app.emit_to("main", "tray-refresh", ());
@@ -118,7 +89,10 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            // A second launch must not reopen a window deliberately hidden to the tray.
+            // Some Linux shells do not forward tray clicks without a native menu.
+            #[cfg(target_os = "linux")]
+            restore(app);
+            #[cfg(not(target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
                 if window.is_visible().unwrap_or(false) {
                     restore(app);
@@ -131,8 +105,16 @@ pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry
                 .build(),
         )
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            let _ = app.remove_menu();
             if let Err(e) = tray(app) {
                 eprintln!("无法创建托盘图标: {e}");
+            }
+            #[cfg(windows)]
+            for window in app.webview_windows().values() {
+                let _ = window.with_webview(|wv| {
+                    let _ = crate::access_windows::browser_settings(&wv.controller());
+                });
             }
             Ok(())
         })
@@ -152,6 +134,7 @@ pub fn shell_state(app: AppHandle) -> serde_json::Value {
     #[cfg(desktop)]
     return serde_json::json!({
         "desktop": true,
+        "os": std::env::consts::OS,
         "tray": app.try_state::<tauri::tray::TrayIcon>().is_some(),
         "autostart": app.autolaunch().is_enabled().ok(),
         "login": std::env::args_os().any(|a| a == "--autostart"),
@@ -161,7 +144,7 @@ pub fn shell_state(app: AppHandle) -> serde_json::Value {
     #[cfg(mobile)]
     {
         let _ = app;
-        serde_json::json!({"desktop":false,"tray":false})
+        serde_json::json!({"desktop":false,"tray":false,"os":std::env::consts::OS})
     }
 }
 

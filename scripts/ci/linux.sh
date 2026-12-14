@@ -45,6 +45,12 @@ if [[ -n "$root" ]]; then
   printf 'extern int dbus_threads_init_default(void); int main(void){return !dbus_threads_init_default();}\n' |
     "$trip-gcc" --sysroot="$root" -L"$root/usr/lib/$multi" -Wl,-rpath-link,"$root/lib/$multi:$root/usr/lib/$multi" -x c - -ldbus-1 -o /tmp/dbus-probe
   readelf -d /tmp/dbus-probe | grep -F 'Shared library: [libdbus-1.so.3]'
+  if [[ "$deb" == i386 ]]; then
+    bash scripts/ci/math-sysroot.sh "$root" "$multi"
+    printf 'extern float expf(float); extern float powf(float,float); volatile float x=1; int main(void){return expf(x)==powf(x,x);}\n' |
+      "$trip-gcc" --sysroot="$root" -fno-builtin -L"$root/usr/lib/$multi" -x c - -lm -o /tmp/math-probe
+    readelf -d /tmp/math-probe | grep -F 'Shared library: [libm.so.6]'
+  fi
   # Check that absolute paths in glibc linker scripts resolve inside the sysroot.
   printf 'int main(void){return 0;}\n' | "$trip-gcc" --sysroot="$root" -L"$root/usr/lib/$multi" -x c - -o /tmp/target-probe
   file /tmp/target-probe

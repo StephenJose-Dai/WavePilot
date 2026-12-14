@@ -1,3 +1,42 @@
+#[cfg(windows)]
+mod access_windows;
+#[cfg(target_vendor = "apple")]
+mod access_apple;
+
+#[tauri::command]
+async fn device_access(app: tauri::AppHandle, kind: String, request: bool) -> Result<serde_json::Value, String> {
+    #[cfg(windows)]
+    if kind == "mic-settings" && request {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().open_url("ms-settings:privacy-microphone".to_string(),None::<&str>)
+            .map_err(|_|"unavailable")?;
+        return Ok(serde_json::Value::Null);
+    }
+    if !matches!(kind.as_str(), "mic" | "location") {return Err("unsupported".into());}
+    #[cfg(windows)]
+    {
+        let (send, recv) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {let _=send.send(access_windows::begin(&kind,request));})
+            .map_err(|_| "unavailable")?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let pending=recv.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "unavailable")?;
+            access_windows::finish(pending)
+        }).await.map_err(|_| "unavailable")?;
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        if kind!="mic" {return Err("unsupported".into());}
+        let (send,recv)=std::sync::mpsc::channel();
+        app.run_on_main_thread(move || access_apple::microphone(request,send)).map_err(|_|"unavailable")?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            recv.recv_timeout(std::time::Duration::from_secs(90)).map(serde_json::Value::from)
+                .map_err(|_|"timeout".to_owned())
+        }).await.map_err(|_|"unavailable")?;
+    }
+    #[cfg(not(any(windows,target_vendor="apple")))]
+    {let _=(app,request); Err("unsupported".into())}
+}
+
 mod recordings;
 mod plugins;
 mod storage;
@@ -508,7 +547,7 @@ pub fn run() {
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
             updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
             tianditu::tdt_tile,tianditu::tdt_region,tianditu::tdt_registered,
-            recordings::record_pcm,amap::amap_registered,sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
+            device_access,recordings::check_storage,recordings::record_pcm,amap::amap_registered,sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             plugins::plugin_backup,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret

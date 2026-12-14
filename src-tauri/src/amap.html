@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <!-- The SDK compiles parts of its renderer at runtime. This separate origin has no app IPC. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; upgrade-insecure-requests; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://webapi.amap.com https://restapi.amap.com https://jsapi.amap.com https://vdata.amap.com; style-src 'unsafe-inline' https://*.amap.com; worker-src blob: https://webapi.amap.com;; child-src blob:; frame-src 'self' about:; connect-src blob: data: https://*.amap.com https://*.autonavi.com; img-src data: blob: https://*.amap.com https://*.autonavi.com; font-src data: https://*.amap.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; upgrade-insecure-requests; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline' 'unsafe-eval' https://webapi.amap.com https://restapi.amap.com https://jsapi.amap.com https://vdata.amap.com; style-src 'unsafe-inline' https://*.amap.com; worker-src blob: https://webapi.amap.com; child-src blob:; frame-src 'self' about:; connect-src blob: data: https://*.amap.com https://*.autonavi.com; img-src data: blob: https://*.amap.com https://*.autonavi.com; font-src data: https://*.amap.com">
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no">
 <style>
-html,body,#map{height:100%;width:100%;margin:0;overflow:hidden}
+html,body,#map{-webkit-touch-callout:none;height:100%;width:100%;margin:0;overflow:hidden}
 body{background:#142535;font:12px system-ui,sans-serif}
 .tag{position:relative;display:flex;align-items:center;flex-direction:column;white-space:nowrap;max-width:185px;padding:7px 11px;color:#fff;background:#112637;border:1px solid var(--color);border-radius:10px;box-shadow:0 3px 12px #091a2955}
 .tag b{color:var(--color)}.tag small{max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
@@ -16,6 +16,18 @@ body{background:#142535;font:12px system-ui,sans-serif}
 <body><div id="map"></div>
 <script>
 'use strict';
+function blockWindowShortcuts(){
+  const cancel=e=>{e.preventDefault();e.stopImmediatePropagation();};
+  window.addEventListener('contextmenu',cancel,true);
+  window.addEventListener('keydown',e=>{
+    if(e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&['c','v'].includes(e.key.toLowerCase()))return;
+    if(e.altKey||e.metaKey||e.ctrlKey||/^F([1-9]|1[0-9]|2[0-4])$/.test(e.key)||
+       ['ContextMenu','BrowserBack','BrowserForward','BrowserRefresh','BrowserHome'].includes(e.key)||
+       (e.shiftKey&&['Insert','Delete'].includes(e.key)))cancel(e);
+  },true);
+}
+blockWindowShortcuts();
+
 let port, map, latest, initialized=false, geocoded='', drawn=false;
 const send=(type,data={})=>port.postMessage({type,...data});
 const fail=reason=>send('failed',{reason});
@@ -105,11 +117,10 @@ function create(){
   initialized=true;
   send('sdk');
   try{
-    // Select the actual first layer before starting the renderer. Never load a
-    // styled vector map behind the imagery or replace layers during its first paint.
+    // Wait for imagery alone. A missing road tile must not hold the satellite view.
     const options={viewMode:'2D',zoom:latest.zoom,center:latest.center,
       resizeEnable:true,dragEnable:true,zoomEnable:true,animateEnable:false};
-    if(latest.satellite)options.layers=[new AMap.TileLayer.Satellite(),new AMap.TileLayer.RoadNet()];
+    if(latest.satellite)options.layers=[new AMap.TileLayer.Satellite()];
     map=new AMap.Map('map',options);
     const view=()=>{
       const center=map.getCenter();
@@ -117,19 +128,37 @@ function create(){
     };
     map.on('dragstart',()=>send('moved'));
     map.on('dragend',view);map.on('zoomend',view);
-    map.on('complete',()=>{if(!drawn)draw();if(drawn)send('complete');});
-    map.on('error',e=>fail(reasonFor(e)||'init'));
+    let completed=false;
+    map.on('complete',()=>{
+      if(completed)return;
+      completed=true;
+      draw();
+      if(!drawn)return;
+      send('complete');
+      if(latest.satellite){
+        try{
+          const roads=new AMap.TileLayer.RoadNet();
+          roads.on?.('error',()=>send('road-error'));
+          if(typeof map.addLayer==='function')map.addLayer(roads);
+          else roads.setMap(map);
+        }catch{send('road-error');}
+      }
+    });
+    map.on('error',e=>{
+      if(!completed)fail(reasonFor(e)||'init');
+      else if(latest.satellite)send('road-error');
+    });
     geocode(latest.own);
     window.addEventListener('resize',()=>map.resize?.());
   }catch{fail('init');}
 }
-function load({key,code}){
+function load({key,code,compat}){
   if(code)window._AMapSecurityConfig={securityJsCode:code};
   window.wavePilotAmapReady=()=>setTimeout(create,0);
   const s=document.createElement('script');
   s.async=true;
   s.src='https://webapi.amap.com/maps?'+new URLSearchParams({
-    v:'2.0',key,callback:'wavePilotAmapReady',plugin:'AMap.Geocoder'
+    v:compat&&latest.satellite?'1.4.15':'2.0',key,callback:'wavePilotAmapReady',plugin:'AMap.Geocoder'
   });
   s.onerror=()=>fail('script');
   window.addEventListener('error',e=>{
@@ -137,6 +166,10 @@ function load({key,code}){
     if(reason&&!drawn)fail(reason);
   });
   s.onload=()=>{if(window.AMap?.Map)setTimeout(create,0);};
+  document.addEventListener('securitypolicyviolation',e=>{
+    if(!drawn&&['img-src','connect-src','worker-src','script-src','script-src-elem'].includes(e.effectiveDirective))
+      send('diagnostic',{reason:'policy'});
+  });
   document.head.append(s);
 }
 function start(e){

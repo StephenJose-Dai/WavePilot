@@ -1287,3 +1287,5 @@ html,body{touch-action:pan-x pan-y}
 #stationMapStatus:not([hidden]){bottom:30px;max-width:calc(100% - 32px);white-space:normal;overflow-wrap:anywhere}
 #stationMapSdk .tdt-note{max-width:100%;font-size:10px}
 #mapProvider{color:var(--text);background-color:var(--panel);border:1px solid var(--line);border-radius:10px}
+
+*{-webkit-touch-callout:none}

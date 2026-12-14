@@ -42,10 +42,13 @@ def raster(page, name, url, params, size):
         report(name, '网络或图片解码失败')
 
 
-def sdk(browser, cfg, satellite):
-    name = '高德 JS ' + ('卫星及路网' if satellite else '标准图')
+def sdk(browser, cfg, satellite, compat=False):
+    name = '高德 JS ' + (('兼容卫星图' if compat else '卫星底图') if satellite else '标准图')
     page = browser.new_page()
+    status='error'
     try:
+        statuses=set()
+        page.on('response',lambda r: statuses.add(r.status) if r.status>=400 and r.request.resource_type in ['image','xhr','fetch'] else None)
         page.route('http://tauri.localhost/check', lambda r: r.fulfill(
             content_type='text/html', body='<iframe width="512" height="384" sandbox="allow-scripts allow-same-origin" src="http://wpmap.localhost/map"></iframe>'))
         page.route('http://wpmap.localhost/map', lambda r: r.fulfill(
@@ -59,15 +62,33 @@ def sdk(browser, cfg, satellite):
           };
           setTimeout(()=>resolve('timeout'),12000);
           frames[0].postMessage(payload,'http://wpmap.localhost',[ch.port2]);
-        })""", dict(type='wp-map', key=cfg['amapKey'], code=cfg.get('amapSecurityCode',''),
+        })""", dict(type='wp-map', compat=compat, key=cfg['amapKey'], code=cfg.get('amapSecurityCode',''),
                     view=dict(center=[LON,LAT],zoom=11,fontScale=100,fit=True,satellite=satellite)))
-        report(name, {'complete':'通过','timeout':'底图超时','origin':'来源受限','auth':'鉴权失败',
+        if status=='complete':
+            page.wait_for_timeout(500)
+            image=page.screenshot(clip=dict(x=52,y=50,width=402,height=270),timeout=3000)
+            visible=page.evaluate("""async data=>{
+              const bytes=Uint8Array.from(atob(data), c=>c.charCodeAt(0));
+              const img=await createImageBitmap(new Blob([bytes]));
+              const c=document.createElement('canvas').getContext('2d');
+              c.drawImage(img,0,0,128,96);
+              const rgba=c.getImageData(0,0,128,96).data;
+              const colors=new Set();
+              for(let i=0;i<rgba.length;i+=4)colors.add((rgba[i]<<16)|(rgba[i+1]<<8)|rgba[i+2]);
+              return colors.size>12;
+            }""",base64.b64encode(image).decode())
+            if not visible:status='blank'
+        if status!='complete' and statuses:
+            report(name+' 图层请求','HTTP '+','.join(map(str,sorted(statuses))))
+        report(name, {'complete':'通过','blank':'地图区域空白','timeout':'底图超时','origin':'来源受限','auth':'鉴权失败',
                       'platform':'Key 类型不符','code':'安全密钥不匹配','quota':'配额不足',
                       'script':'脚本加载失败'}.get(status,'渲染失败'))
     except Exception:
         report(name, '浏览器检查失败')
     finally:
         page.close()
+    if satellite and not compat and status in ('timeout','blank','init','script','draw'):
+        sdk(browser,cfg,True,True)
 
 
 def probe(browser,cfg):

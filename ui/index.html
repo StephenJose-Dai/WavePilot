@@ -248,8 +248,9 @@
         <div id="accessResults" aria-live="polite"></div>
         <div class="access-tools">
 <label class="check-field" id="accessIpRow"><input type="checkbox" id="accessIp"><span>电脑定位失败时允许 IP 区域估算</span></label>
-<button class="secondary-button" id="accessMic">麦克风授权说明</button>
+<button class="secondary-button" id="accessMic">申请麦克风权限</button>
 <button class="secondary-button" id="accessGeo">申请定位</button>
+<button class="secondary-button" id="accessStorage">检测存储和录音目录</button>
 <button class="secondary-button" id="accessStartup">开启开机自启</button>
 <button class="secondary-button" id="accessLan">局域网设置说明</button>
 </div><p class="credential-note" id="accessHelp" role="status">IP 区域估算是可选功能。启用后仅在电脑定位源不可用时向 ipwho.is 查询公网 IP 所在地区。系统明确拒绝定位时不会使用此功能。</p>
@@ -434,7 +435,7 @@
         <div class="section-title"><div><span class="eyebrow">CALL RECORDING</span><h3>通话录音</h3></div><span class="default-off">默认关闭</span></div>
         <div class="recording-master"><div><b>自动录音</b><small>开启后，按通联方向分别保存录音文件。</small></div><label class="switch"><input id="recordingEnabled" type="checkbox"><i></i></label></div>
         <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat" disabled><option>WAV · PCM 16-bit</option></select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" disabled></label></div>
-        <div class="recording-note"><span id="recordHint">DMR 逐段保存为 WAV，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
+        <div class="recording-note"><button class="secondary-button" id="verifyWav">检查录音目录</button><span id="recordHint">DMR 逐段保存为 WAV，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
       </div>
       <div class="card hardware-card">
         <div class="section-title"><div><span class="eyebrow">RADIO MODEM</span><h3>调制解调器 / MMDVM</h3></div><span class="subtle-tag">硬件参数</span></div>
@@ -656,23 +657,25 @@
     <label class="check-field" id="desktopLocation"><input id="ipFallbackConsent" type="checkbox"><span>电脑无可用定位时，允许通过 IP 估算所在区域</span></label>
     <div class="permission-list" id="permissionStatusRows">
       <div class="permission-row" data-permission="location"><span class="permission-symbol">⌖</span><span><b>系统定位服务</b><small>手机和平板建议开启精确位置；无 GPS 的电脑可使用系统网络辅助或经同意的 IP 区域估算</small></span><em>待检查</em></div>
-      <div class="permission-row" data-permission="microphone"><span class="permission-symbol">🎙</span><span><b>麦克风</b><small>首次发射时可授权，监听无需开启麦克风</small></span><em>待检查</em></div>
-      <div class="permission-row" data-permission="recording"><span class="permission-symbol">◉</span><span><b>录音与文件写入</b><small>保存至应用可写目录，录音默认关闭</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="microphone"><span class="permission-symbol">🎙</span><span><b>麦克风</b><small>启动时申请授权，只有点击发射时才采集声音</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="recording"><span class="permission-symbol">◉</span><span><b>录音与文件写入</b><small>在实际录音目录验证 WAV 读写，自动录音默认关闭</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="network"><span class="permission-symbol">⌁</span><span><b>网络连接</b><small>连接电台、同步目录并通过外部服务检测公网出口 IP</small></span><em>待检查</em></div>
       <div class="permission-row" data-permission="wifi"><span class="permission-symbol">◔</span><span><b>Wi-Fi / 局域网</b><small>按系统权限检查；使用有线网络时不强制打开 Wi-Fi</small></span><em>系统检查</em></div>
-      <div class="permission-row" data-permission="storage"><span class="permission-symbol">▣</span><span><b>本地文件访问</b><small>保存录音、日志和导出文件</small></span><em>待检查</em></div>
-      <div class="permission-row" data-permission="speaker"><span class="permission-symbol">◖</span><span><b>扬声器输出</b><small>检测系统输出设备；多数系统不单独弹出权限</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="storage"><span class="permission-symbol">▣</span><span><b>本地文件访问</b><small>应用私有目录通常无需系统弹窗。实际检查写入、回读和删除</small></span><em>待检查</em></div>
+      <div class="permission-row" data-permission="speaker"><span class="permission-symbol">◖</span><span><b>扬声器输出</b><small>由系统管理输出设备，通常无需单独授权</small></span><em>待检查</em></div>
     </div>
     <div id="micPending" hidden>
       <p id="micAdvice"></p>
-      <label class="check-field"><input type="checkbox" id="acceptMicPending"><span>我知道麦克风尚未确认授权，先接收，点击发射时再申请</span></label>
+
     </div>
     <label class="check-field" id="coarseOption" hidden><input type="checkbox" id="acceptCoarse"><span>本次允许使用大致位置，继续等待更准确的定位</span></label>
     <p role="alert" id="permissionErrorDetail" hidden></p>
     <div class="modal-actions vertical-actions">
       <button id="grantAudio" class="secondary-button" hidden>申请麦克风权限（不采音）</button>
       <button id="appSettings" class="secondary-button" hidden>打开系统应用设置</button>
-      <button class="primary-button full-button" id="allowGps">检查权限并继续</button>
+      <button id="useDefaultFolder" class="secondary-button" hidden>恢复默认录音目录并重试</button>
+      <p class="credential-note" id="accessConsent">继续即允许 WavePilot 定位、在发射时使用麦克风，并在应用目录和录音目录写入测试文件后删除。系统可能另行询问。</p>
+      <button class="primary-button full-button" id="allowGps">允许并检查权限</button>
       <button class="text-button" id="exitWithoutGps">退出</button></div>
     </div>
 </div>
@@ -701,6 +704,7 @@
 <script src="storage.js"></script>
 <script src="viewport.js"></script>
 <script src="maps.js"></script>
+<script src="access.js"></script>
 <script src="app.js"></script>
 <script src="updates.js"></script>
 <script src="tracks.js"></script>

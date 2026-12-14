@@ -8,7 +8,7 @@ function recordAudio(dir,samples){
   if(!track)track={seg,session:activeQsoSession,folder:$('recordPath').value.trim(),pcm:[],id:makeHistoryId('audio')};
   if(track.failed)return;
   track.pcm.push(...samples);
-  if(track.pcm.length>=7680)flushTrack(false);
+  if(track.pcm.length>=3840)flushTrack(false);
 }
 function flushTrack(finish){
   const t=track;if(!t)return;
@@ -29,24 +29,32 @@ function flushTrack(finish){
       if(first||finish){
         seg.recording=true;seg.recordingStatus=path;session.recording=true;
         $('recordHint').textContent=(finish?'已保存 · ':'录音中 · ')+path;
-        if(finish)addSystem('录音已保存 · '+path);
-        await persistHistoryRecord('qso-segment',seg);
-        await persistHistoryRecord('qso',session);
+        if(finish)addSystem(seg.direction+' 录音已保存 · '+path);
+        $('recordState').textContent=finish?'已保存 · '+seg.direction:'录音中 · '+seg.direction;
+        try{
+          await persistHistoryRecord('qso-segment',seg);
+          await persistHistoryRecord('qso',session);
+        }catch{toast('录音文件已写入，通联记录更新失败','error');}
+        if(currentPage==='qso')refreshQsoViews();
       }
     }catch(e){
-      t.failed=true;seg.recordingStatus='录音失败 · '+errorText(e);
+      t.failed=true;seg.recording=false;$('recordState').textContent='录音失败';seg.recordingStatus='录音失败 · '+errorText(e);
       $('recordHint').textContent=seg.recordingStatus;addSystem(seg.recordingStatus,'WARN');toast(seg.recordingStatus,'error');
       await persistHistoryRecord('qso-segment',seg).catch(console.warn);
     }
   });
 }
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&track?.pcm.length)flushTrack(false);
+});
+window.addEventListener('pagehide',()=>flushTrack(true));
 function coordinates(p,source,accuracy){
   if(p?.lat==null||p.lon==null||!String(p.lat).trim()||!String(p.lon).trim()||!(Math.abs(+p.lat)<=90&&Math.abs(+p.lon)<=180))return '';
   const radius=Number(accuracy);
   return source+' · 经度 '+Number(p.lon).toFixed(6)+'° · 纬度 '+Number(p.lat).toFixed(6)+'° · 水平精度 '+(Number.isFinite(radius)&&radius>0?Math.ceil(radius)+' 米':'未知');
 }
 function localCoordinates(){
-  return coordinates(mapOwnPosition,state.gpsMode==='ip'?'IP 估算':'系统定位 WGS84',state.gpsMode==='ip'?null:gpsAccuracy);
+  return coordinates(mapOwnPosition,state.gpsMode==='ip'?'IP 估算':fixProvider+' WGS84',state.gpsMode==='ip'?null:gpsAccuracy);
 }
 function noteStation(seg,m){
   if(!seg||seg.direction!=='RX')return;

@@ -9,6 +9,7 @@
 
   override fun onWebViewCreate(webView: android.webkit.WebView) {
     super.onWebViewCreate(webView)
+    webView.setOnLongClickListener { true }
     webView.settings.apply {
       setSupportZoom(false)
       builtInZoomControls = false

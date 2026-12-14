@@ -90,6 +90,8 @@ jobs:
         run: |
           node --test tests/map-config.test.mjs
           python tests/release_test.py
+          rustc --edition=2021 --test src-tauri/src/wav.rs -o "$RUNNER_TEMP/wav-test"
+          "$RUNNER_TEMP/wav-test"
           cargo test --locked --manifest-path tests/radio/Cargo.toml
           cargo test --locked --manifest-path tests/feed/Cargo.toml
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
@@ -243,6 +245,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            package-lock.json
+            src-tauri/Cargo.lock
+            scripts/ci/kotlin-mirror.gradle
+      - name: Configure Kotlin dependency resolution for Gradle and buildSrc
+        run: |
+          initdir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$initdir"
+          cp scripts/ci/kotlin-mirror.gradle "$initdir/wavepilot.gradle"
       - name: Install Android SDK, NDK and Rust targets
         run: |
           rustup toolchain install stable --profile minimal
@@ -294,6 +306,9 @@ jobs:
             local log="$RUNNER_TEMP/gradle-attempt.log"
             for delay in 0 30 90 180; do
               sleep "$delay"
+              if [[ "$delay" != 0 ]]; then
+                export WP_MAVEN_RETRY=1
+              fi
               if npm run tauri -- android build --ci --apk "$@" 2>&1 | tee "$log"; then return 0; fi
               grep -Eqi '429|Too Many Requests|timed out|Connection reset|status code 50[0234]' "$log" || return 1
             done

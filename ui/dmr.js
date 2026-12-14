@@ -87,7 +87,7 @@ async function toggleDmr(){
         if(pcm.length===480){
           if(pending>4){stopTransmit();toast('音频队列拥堵，发射已停止','error');return;}
           pending++;
-          invoke('dmr_pcm',{...c.args,pcm,position:$('locationBroadcastToggle').checked&&state.gpsMode==='system'&&gpsAccuracy>0&&gpsAccuracy<=500?[state.gpsLat,state.gpsLon,gpsAccuracy]:null}).catch(e=>{
+          invoke('dmr_pcm',{...c.args,pcm,position:$('locationBroadcastToggle').checked&&state.gpsMode==='system'&&gpsAccuracy>0&&!coarseFix()?[state.gpsLat,state.gpsLon,gpsAccuracy]:null}).catch(e=>{
             if(c===capture){stopTransmit();toast(errorText(e),'error');}
           }).finally(()=>pending--);
           pcm=[];

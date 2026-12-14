@@ -1,0 +1,24 @@
+// Gradle's plugin portal redirects Kotlin transitive dependencies to Central.
+// Register before each settings script, including the separate buildSrc build.
+def kotlinRepos = { repos ->
+    def central = 'https://repo.maven.apache.org/maven2/'
+    def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    def sources = System.getenv('WP_MAVEN_RETRY') == '1' ? [central, mirror] : [mirror, central]
+    sources.each { source ->
+        repos.maven {
+            url = source
+            content { includeGroupByRegex('org[.]jetbrains([.].*)?') }
+        }
+    }
+}
+gradle.beforeSettings { settings ->
+    def repos = settings.pluginManagement.repositories
+    kotlinRepos(repos)
+    repos.gradlePluginPortal()
+}
+gradle.beforeProject { project ->
+    kotlinRepos(project.buildscript.repositories)
+    if (project.rootProject.name == 'buildSrc' || project.rootDir.name == 'buildSrc') {
+        kotlinRepos(project.repositories)
+    }
+}

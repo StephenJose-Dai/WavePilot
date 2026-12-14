@@ -30,7 +30,9 @@ function initMapOptions(){
   };
   $('mapSatellite').onclick=()=>{
     if(!hasSatellite())return;
+    const preview=!isTdt()&&!satelliteOn&&$('stationMapSdk').querySelector('.rest-map');
     satelliteOn=!satelliteOn;paintMapOptions();resetMap();
+    if(preview)satellitePreview=preview;
     if(isTdt())renderStationMap();else fitStationMap();
   };
 }

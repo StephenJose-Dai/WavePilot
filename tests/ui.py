@@ -72,9 +72,8 @@ def check_access_and_maps(b):
         p.wait_for_selector('#micPending')
         p.click('#allowGps')
         check(p.evaluate("!launchAttempted&&!micCalls&&document.querySelector('.app-shell').inert"),'mic '+result+' holds startup')
-        if result=='denied':
-            p.evaluate("window.micResult='granted'")
-        else:p.check('#acceptMicPending')
+        assert not p.locator('#acceptMicPending').count()
+        p.evaluate("window.micResult='granted'")
         p.click('#allowGps')
         wait_ui(p,'launchAttempted&&!micCalls')
         check(p.evaluate("""()=>{
@@ -300,6 +299,7 @@ def map_and_ip(b):
 # Mock only the OS and the network edge. Load the same files as the packaged app.
 stub="""({ready,login,auto,desktop=true})=>{
   const handlers={};window.ops=[];window.events=handlers;
+  if(ready&&auto&&!sessionStorage.getItem('test.vault'))localStorage.setItem('wp-access-completed','2');
   const node={name:'BM_MOCK',address:'127.0.0.1',port:62031};
   if(!sessionStorage.getItem('test.vault')&&!localStorage.getItem('wavepilot-app-full'))localStorage.setItem('wavepilot-app-full',JSON.stringify({
     callsign:ready?'T3STE':'',dmrid:ready?'1234567':'',essid:'02',tgid:'46001',autoConnect:auto,
@@ -340,6 +340,7 @@ stub="""({ready,login,auto,desktop=true})=>{
       commit();return;
     }
     window.ops.push([name,p]);
+    if(name==='check_storage')return {data:true,recording:true,directory:'Recordings/'};
     if(name==='shell_state')return {desktop,tray:false,autostart:localStorage.getItem('test.os.start')==='1',maximized:false,pinned:false,login};
     if(name==='set_window_pinned'){
       if(window.pinError)throw new Error('pin rejected');
@@ -384,6 +385,7 @@ def amap_credentials(b):
           if(event==='complete' && !window.noComplete && !window.rejectKey)setTimeout(fn,10)
         }
         setLayers(layers){window.layerNames=layers.map(l=>l.name)}
+        addLayer(layer){if(!window.pins)throw Error('road before imagery');window.layerNames.push(layer.name)}
         clearMap(){} add(items){window.pins=items.length} resize(){} setZoomAndCenter(){} setFitView(){} destroy(){}
         getZoom(){return 11} setZoom(z){window.newZoom=z}
       },TileLayer:{Satellite:class{constructor(){this.name='sat'}},RoadNet:class{constructor(){this.name='road'}}},Marker:class {},Pixel:class {},Polyline:class {},
@@ -475,6 +477,31 @@ def amap_credentials(b):
             wait_ui(p,"amapComplete&&!satelliteOn")
         p.close()
 
+
+    # V2 imagery stalls. Only the compatibility imagery loads. No road overlay can invalidate it.
+    p=new(b)
+    p.add_init_script("if(window===top){("+stub+")({ready:false,login:false,auto:false})}")
+    p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body="window.WAVEPILOT_MAP_CONFIG={provider:'amap',satellite:'amap',amapServiceKey:'rest',amapKey:'js',amapJs:true}"))
+    p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
+    versions=[]
+    def satellite(route):
+        v=parse_qs(urlsplit(route.request.url).query)['v'][0]
+        versions.append(v)
+        code='window.noComplete='+dumps(v=='2.0')+';'+sdk.replace('window.layerNames.push(layer.name)',"throw Error('road unavailable')")
+        route.fulfill(content_type='application/javascript',body=code)
+    p.route('https://webapi.amap.com/maps?*',satellite)
+    p.goto(app_url)
+    p.click('#allowGps')
+    wait_ui(p,'amapComplete')
+    p.evaluate("""()=>{
+      const set=window.setTimeout;
+      window.setTimeout=(cb,ms,...args)=>set(cb,ms===12000?750:ms,...args);
+    }""")
+    p.click('#mapSatellite')
+    wait_ui(p,"satelliteOn&&satellitePreview&&satellitePreview.naturalWidth>0")
+    wait_ui(p,"satelliteOn&&amapComplete&&roadWarning")
+    check(versions==['2.0','1.4.15'] and p.evaluate("!satellitePreview&&amapFrame.style.opacity==='1'"),'AMap satellite timeout retries imagery, road failure leaves imagery visible')
+    p.close()
 
 def client_fixes(b):
     p=new(b,1340,810)
@@ -976,7 +1003,8 @@ def mobile_native(b):
         navigator.geolocation.getCurrentPosition=(ok,no,opt)=>opt.enableHighAccuracy?no({code:3}):ok({coords:{latitude:25,longitude:118,accuracy:2500}});
         const invokeMobile=window.__TAURI__.core.invoke;
         window.__TAURI__.core.invoke=async(name,args)=>{
-          if(name==='shell_state')return {desktop:false,tray:false};
+          if(name==='check_storage')return {data:true,recording:true,directory:'Recordings/'};
+    if(name==='shell_state')return {desktop:false,tray:false};
           if(name==='check_app_update')return {status:'new',latest:'27.01.01.0101',version:'27.101.101',
            action:'release',platform:window.testFlavor+'-arm64',appleSigning:'unsigned'};
           return invokeMobile(name,args);
@@ -984,11 +1012,9 @@ def mobile_native(b):
         navigator.mediaDevices.enumerateDevices=async()=>[{kind:'audioinput'}];
         window.testFlavor='"""+variant+"';")
         p.goto(app_url)
-        if 'android' in variant:
-            p.click('#grantAudio')
-            check(p.evaluate("calls===0&&$('grantAudio').hidden&&document.querySelector('.app-shell').inert"),'optional Android permission without capture')
         p.click('#allowGps')
         p.wait_for_selector('#coarseOption')
+        if 'android' in variant:check(p.evaluate("granted&&calls===0&&$('grantAudio').hidden&&document.querySelector('.app-shell').inert"),'Android requests mic permission without capture')
         check(p.evaluate("!launchAttempted&&calls===0"),'no silent downgrade to coarse fix')
         p.check('#acceptCoarse')
         p.click('#allowGps')

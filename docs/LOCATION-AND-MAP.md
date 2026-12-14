@@ -5,8 +5,8 @@
 正式 Windows 适配层优先使用 `Windows.Devices.Geolocation.Geolocator` / Windows Location Service：
 
 1. 每次启动时调用 `Geolocator.RequestAccessAsync()` 检查系统位置访问状态。
-2. 申请高精度位置，并通过 `PositionChanged` 持续接收更新。
-3. 读取 `Geocoordinate.Accuracy`、`Timestamp`、`PositionSource`，并在有数据时读取 `SatelliteData` 的 DOP。
+2. 请求一次高精度新位置，最长等待 12 秒。前台每 30 秒刷新一次，窗口重新获得焦点时也会复核。
+3. 读取水平精度、时间戳和系统报告的来源。超过 30 秒的旧坐标不作为新定位使用。
 4. `PositionSource` 为 `Satellite` 时标记卫星定位；为 `WiFi` / `Cellular` 时标记系统辅助定位；为 `IPAddress` 时只显示区域级估算。
 5. 系统定位服务会按可用性、成本、准确度和可靠性选择来源并切换；应用不应把 IP 区域估算标为精准 GPS。
 
@@ -25,7 +25,7 @@ Windows Location Service 可综合 GNSS、Wi-Fi、蜂窝网络、IP 地址及用
 - 控制台和位置页使用编译时选定的地图服务。未配置、初始化失败或超时都会显示提示，详见[地图配置与验证](MAP-LAYERS.md)。
 - 支持拖动、滚轮缩放、触控平移、按钮缩放、双方标记和自动取景。当前地图服务不可用时保留本地位置标记和直线距离。
 - 距离：使用 Haversine 大圆距离，明确标注“直线距离”，不是道路行驶里程。
-- 坐标：距离按 WGS-84 坐标计算。在中国大陆地图上显示时转换为 GCJ-02。
+- 坐标：距离按 WGS-84 坐标计算。在中国大陆高德底图上显示时转换为 GCJ-02，天地图使用未经此转换的坐标。
 
 ## 行政区文字
 
@@ -33,4 +33,4 @@ Windows Location Service 可综合 GNSS、Wi-Fi、蜂窝网络、IP 地址及用
 
 ## 当前交付边界
 
-本次已实现交互地图、双点标记、直线距离、平移和缩放。当前地图服务地图需要设备联网。当前 Tauri Rust 工程尚未实现 Windows Geolocator、Android GNSS constellation callback、Apple Core Location / CLGeocoder 原生适配，也未接入真实协议远端 GPS 解码。
+Windows 客户端优先使用原生 Geolocator。系统只提供粗略结果时可对比 WebView 的新定位。超过 500 米误差或 Windows 标记为 IP 来源的位置需要本次明确确认，不能用于精确测距或位置上报。Windows 拒绝定位后会停止本次请求。系统给出的精度取决于实际设备及可用定位来源。

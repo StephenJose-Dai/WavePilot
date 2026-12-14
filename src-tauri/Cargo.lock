@@ -5223,6 +5223,7 @@ name = "wavepilot"
 version = "26.1213.3"
 dependencies = [
  "blip25-vocoder",
+ "block2",
  "jni 0.21.1",
  "keyring",
  "libc",
@@ -5242,6 +5243,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "wavepilot-vault",
+ "webview2-com",
+ "windows 0.62.2",
  "winreg 0.52.0",
 ]
 

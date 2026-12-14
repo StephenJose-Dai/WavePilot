@@ -8,5 +8,10 @@
       "cache": "$CACHE/roc.tw/.wavepilot",
       "log": "$LOCALDATA/roc.tw/.wavepilot/Logs"
     }
+  },
+  "bundle": {
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    }
   }
 }
