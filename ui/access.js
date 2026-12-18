@@ -71,13 +71,72 @@ async function authorizeMicrophone(){
     return status;
   }finally{$('grantAudio').disabled=$('allowGps').disabled;}
 }
-async function probeStorage(){
+const androidTree=()=>/^android/i.test(shell.os)||!!window.WaveFolders;
+let treeSerial=0,treePicking=false;
+const treeTasks=new Map();
+function treeOperation(cmd,path){
+  if(!window.WaveFolders)return Promise.reject(Error('请更新 Android 系统 WebView 和客户端后重新授权文件夹'));
+  const id=++treeSerial;
+  WaveFolders.onmessage=({data})=>{
+    let r;
+    try{r=JSON.parse(data);}catch{return;}
+    treeTasks.get(r.id)?.(r);
+  };
+  return bounded(new Promise((resolve,reject)=>{
+    treeTasks.set(id,r=>r.ok?resolve(r.value):reject(Error(r.value)));
+    WaveFolders.postMessage(JSON.stringify({id,cmd,path}));
+  }),cmd==='choose'?300000:cmd==='save'?120000:15000).finally(()=>treeTasks.delete(id));
+}
+async function pickRecordingTree(){
+  if(treePicking||track||$('allowGps').disabled)return toast('当前操作完成后可更换目录','warn');
+  treePicking=true;
+  try{
+    await writing;
+    await treeOperation('choose');
+    const proof=await probeStorage();
+    $('accessHelp').textContent=$('recordHint').textContent=storageReport(proof);
+    if(!proof.recording)throw Error(proof.error);
+    if($('gpsGate').classList.contains('visible'))$('permissionErrorDetail').hidden=true;
+    if(currentPage==='permissions')refreshAccess();
+    toast('录音目录 · '+proof.directory);
+  }catch(e){
+    if($('gpsGate').classList.contains('visible'))showPermissionGateError(errorText(e));
+    else toast(errorText(e),'error');
+  }finally{treePicking=false;}
+}
+function initFolders(){
+  for(const id of ['pickTree','changeTree','recordTree']){
+    $(id).hidden=!androidTree();$(id).onclick=pickRecordingTree;
+  }
+  if(androidTree()){
+    document.querySelector('[data-permission=recording] small').textContent='请选择录音文件夹，点击“使用此文件夹”并允许。授权后会检查读写。';
+    $('accessConsent').textContent='继续将申请麦克风、录音目录和定位权限。推荐在“文档”中创建 WavePilot 录音文件夹。配置和日志仍保存在应用私有目录。';
+  }
+}
+async function probeStorage(requestTree=false){
   const folder=$('recordPath').value.trim();
   let value;
   try{value=await bounded(invoke('check_storage',{folder}),12000);}
   catch(e){value={error:errorText(e)};}
   storageProof={data:storage.ready&&value?.data===true,recording:value?.recording===true&&!!value.directory,
     directory:value?.directory||'',error:value?.error||''};
+  if(androidTree()&&storageProof.recording){
+    try{
+      let path;
+      try{path=await treeOperation('check');}
+      catch(e){
+        if(!requestTree||!window.WaveFolders)throw e;
+        path=await treeOperation('choose');
+      }
+      storageProof.directory=path;
+      $('recordPath').value=path;
+      $('pickTree').textContent='更换录音文件夹';
+    }catch(e){
+      storageProof.recording=false;storageProof.error=errorText(e);
+      storageProof.directory='';$('recordPath').value='';
+      $('pickTree').textContent='授权录音文件夹';
+    }
+  }
   setPermissionRow('storage',storageProof.data?'可用':'不可用','应用目录写入、回读、删除');
   setPermissionRow('recording',storageProof.recording?'可用':'不可用',storageProof.directory||storageProof.error);
   return storageProof;
@@ -86,30 +145,53 @@ function storageReport(s){
   if(!s.data||!s.recording)return (s.data?'录音目录':'本地存储')+'读写检查失败 · '+(s.error||'请检查目录和剩余空间');
   return 'WAV 写入、同步、回读、删除已通过 · '+s.directory;
 }
+// Authorization and freshness are independent. Discard stale callbacks.
+let waitingForFix=false;
+async function freshWebFix(precise){
+  const first=await webLocate(precise);
+  if(validFix(first))return first;
+  const geo=navigator.geolocation;
+  let handle,timeout;
+  try{
+    return await new Promise((resolve,reject)=>{
+      const accept=v=>{if(validFix(v))resolve(v);};
+      const rejectDenied=e=>{if(e?.code===1)reject(e);};
+      timeout=setTimeout(()=>reject(Object.assign(Error('正在等候新的定位数据'),{stale:true})),5500);
+      if(geo.watchPosition)handle=geo.watchPosition(accept,rejectDenied,{enableHighAccuracy:true,maximumAge:0,timeout:5000});
+      webLocate(true).then(accept,rejectDenied);
+    });
+  }finally{clearTimeout(timeout);if(handle!=null)geo.clearWatch(handle);}
+}
 async function locate(precise,request=true){
   if(shell.os==='windows'){
     try{
       const fix=await bounded(invoke('device_access',{kind:'location',request}),request?45000:14500);
+      if(fix?.coords&&!validFix(fix)){
+        try{return await freshWebFix(true);}
+        catch(e){if(e.code===1)throw e;throw Object.assign(Error('已授权，等待新坐标'),{stale:true});}
+      }
       if(validFix(fix)){
         if(!coarseFix(fix)||!navigator.geolocation||!precise)return fix;
         // Compare fresh system positions. Never replace a precise point with an IP centroid.
         try{
-          const other=await webLocate(true);
+          const other=await bounded(freshWebFix(true),6500);
           if(validFix(other)){
             const sameCentroid=fix.source==='Windows IP'&&
               haversineMeters(fix.coords.latitude,fix.coords.longitude,other.coords.latitude,other.coords.longitude)<1;
             if(!sameCentroid&&other.coords.accuracy<fix.coords.accuracy)return other;
           }
         }catch(e){if(e.code===1)throw e;}
+        if(!validFix(fix))throw Object.assign(Error('等待更新系统坐标'),{stale:true});
         return fix;
       }
     }catch(e){
+      if(e.stale)throw e;
       if(e.code===1||String(e)==='denied')throw Object.assign(Error('Windows 已拒绝定位'),{code:1});
       if(mapReason(e)==='timeout')throw Object.assign(Error('定位超时'),{code:3});
     }
   }
   if(!navigator.geolocation)throw Error('系统定位接口不可用');
-  return webLocate(precise);
+  return freshWebFix(precise);
 }
 async function checkStartupPermissionStates(){
   setPermissionRow('network',navigator.onLine?'在线':'离线');
@@ -125,9 +207,9 @@ async function checkStartupPermissionStates(){
   if(shell.os!=='windows'){
     try{
       const geo=await bounded(navigator.permissions.query({name:'geolocation'}),1200);
-      geo.onchange=()=>{if(geo.state==='denied'&&state.gpsMode==='system')forceGpsExit('定位权限已被系统撤销');};
+      geo.onchange=()=>{if(geo.state==='denied'&&(state.gpsMode==='system'||waitingForFix))forceGpsExit('定位权限已被系统撤销');};
       if(geo.state==='denied'){
-        if(state.gpsMode==='system')forceGpsExit('定位权限已被系统撤销');
+        if(state.gpsMode==='system'||waitingForFix)forceGpsExit('定位权限已被系统撤销');
         else showPermissionGateError('定位权限未授权');
         setPermissionRow('location','已拒绝');return false;
       }
@@ -141,12 +223,12 @@ async function checkStartupPermissionStates(){
   return allowed&&micAllowed(mic)&&storage.ready&&navigator.onLine;
 }
 function initGpsGate(){
-  renderPermissionDefaults();lockGate(true);return checkStartupPermissionStates();
+  initFolders();renderPermissionDefaults();lockGate(true);return checkStartupPermissionStates();
 }
 function recheckOnResume(){
   if(!document.hidden&&storage.ready&&!$('allowGps').disabled&&!$('grantAudio').disabled&&!quitting){
     checkStartupPermissionStates();
-    if(shell.os==='windows'&&state.gpsMode==='system'&&!$('gpsGate').classList.contains('visible')){
+    if(shell.os==='windows'&&(state.gpsMode==='system'||waitingForFix)&&!$('gpsGate').classList.contains('visible')){
       const epoch=watchEpoch;
       locate(true,false).then(p=>{if(epoch===watchEpoch)applyFix(p);})
         .catch(e=>{if(epoch===watchEpoch&&e.code===1)forceGpsExit('定位权限已撤销');});

@@ -126,6 +126,18 @@ class ReleaseTests(unittest.TestCase):
                 for key,enabled in [('iphone',iphone),('ipad',ipad)]:
                     self.assertEqual(key+'-arm64' in files,enabled)
                     if enabled:self.assertEqual('Unsigned' in files[key+'-arm64'],not adhoc)
+    def test_apple_linker_flags(self):
+        project='buildSettings = {\n PRODUCT_NAME = Test;\n};\n'
+        for flags in ('','"$(inherited)"','(\n "$(inherited)", "-lc++",\n )'):
+            extra=f' OTHER_LDFLAGS = {flags};\n' if flags else ''
+            project+='buildSettings = {\n PRODUCT_BUNDLE_IDENTIFIER = test;\n'+extra+'};\n'
+        linked=mobile.link_avfoundation(project)
+        self.assertEqual(linked.count('AVFoundation'),3)
+        self.assertEqual(linked.count('$(inherited)'),3)
+        self.assertIn('"-lc++"',linked)
+        self.assertEqual(mobile.link_avfoundation(linked),linked)
+        with self.assertRaises(ValueError):
+            mobile.link_avfoundation('buildSettings = {\n};')
     def test_collect_ipa(self):
         app=self.tmp/'apple'
         (app/'build').mkdir(parents=True)
@@ -135,10 +147,11 @@ class ReleaseTests(unittest.TestCase):
         info.parent.mkdir()
         with patch.object(mobile,'APPLE',app),patch.object(mobile,'OUT',self.out):
             for key,num in [('iphone',1),('ipad',2)]:
-                pb.write_text(' TARGETED_DEVICE_FAMILY = "1,2";\n PRODUCT_BUNDLE_IDENTIFIER = example;\n')
+                pb.write_text(' buildSettings = {\n TARGETED_DEVICE_FAMILY = "1,2";\n PRODUCT_BUNDLE_IDENTIFIER = example;\n };\n')
                 info.write_bytes(plistlib.dumps({}))
                 mobile.apple_init(key)
                 self.assertIn(f'TARGETED_DEVICE_FAMILY = {num};',pb.read_text())
+                self.assertIn('"-framework", "AVFoundation"',pb.read_text())
                 meta=plistlib.loads(info.read_bytes())
                 self.assertEqual(meta['CFBundleDisplayName'],'频航WavePilot')
                 meta.update(UIDeviceFamily=[num],CFBundleIdentifier=r.read_json(r.NATIVE/'tauri.conf.json')['identifier'],

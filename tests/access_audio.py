@@ -13,6 +13,10 @@ def exercise(browser,platform,width,tmp,writer):
         if(s==='mic'){systemMic=true;requests++}
         WaveAccess.onmessage({data:systemMic?'granted':'prompt'})
     }};
+    if(variant.startsWith('android'))window.WaveFolders={postMessage(raw){
+        const {id,cmd,path}=JSON.parse(raw);
+        this.onmessage({data:JSON.stringify({id,ok:true,value:cmd==='save'?path:'primary:Documents/WavePilot'})});
+    }};
     if(variant==='linux')navigator.permissions.query=async({name})=>({state:name==='geolocation'?'granted':'prompt'});
     window.__TAURI__.core.invoke=async(n,a)=>{
         if(n==='shell_state')return {desktop:['linux','windows','macos'].includes(variant),os:variant.startsWith('android')?'android':variant.startsWith('i')?'ios':variant};

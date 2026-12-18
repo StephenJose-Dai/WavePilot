@@ -2,9 +2,12 @@ use windows::{
     core::HSTRING,
     Devices::{
         Enumeration::{DeviceAccessInformation, DeviceAccessStatus, DeviceClass},
-        Geolocation::{GeolocationAccessStatus, Geolocator, PositionAccuracy, PositionSource},
+        Geolocation::{
+            Geocoordinate, GeolocationAccessStatus, Geolocator, PositionAccuracy,
+            PositionChangedEventArgs, PositionSource,
+        },
     },
-    Foundation::TimeSpan,
+    Foundation::{IReference, PropertyValue, TimeSpan, TypedEventHandler},
     Security::Authorization::AppCapabilityAccess::{
         AppCapability, AppCapabilityAccessStatus as Access,
     },
@@ -71,15 +74,72 @@ fn classify(e: windows::core::Error) -> String {
 fn position() -> windows::core::Result<serde_json::Value> {
     let locator = Geolocator::new()?;
     locator.SetDesiredAccuracy(PositionAccuracy::High)?;
-    let fix = locator
-        .GetGeopositionAsyncWithAgeAndTimeout(
-            TimeSpan { Duration: 0 },
-            TimeSpan {
-                Duration: 120_000_000,
-            },
-        )?
-        .join()?
-        .Coordinate()?;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use windows::core::Interface;
+    if let Ok(meters) = PropertyValue::CreateUInt32(30).and_then(|v| v.cast::<IReference<u32>>()) {
+        let _ = locator.SetDesiredAccuracyInMeters(&meters);
+    }
+    let _ = locator.SetReportInterval(1000);
+    let (tx, rx) = std::sync::mpsc::sync_channel(16);
+    let handler = TypedEventHandler::<Geolocator, PositionChangedEventArgs>::new(move |_, args| {
+        let _ = tx.try_send(snapshot(args.ok()?.Position()?.Coordinate()?)?);
+        Ok(())
+    });
+    let subscription = locator.PositionChanged(&handler).ok();
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let first = (|| {
+        snapshot(
+            locator
+                .GetGeopositionAsyncWithAgeAndTimeout(
+                    TimeSpan { Duration: 0 },
+                    TimeSpan {
+                        Duration: 120_000_000,
+                    },
+                )?
+                .join()?
+                .Coordinate()?,
+        )
+    })();
+    let result = (|| {
+        if first
+            .as_ref()
+            .is_err_and(|e| e.code().0 as u32 == 0x80070005)
+        {
+            return first;
+        }
+        let rank = |v: &serde_json::Value| {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as i64;
+            let age = now.saturating_sub(v["timestamp"].as_i64().unwrap_or_default());
+            let meters = v["coords"]["accuracy"].as_f64().unwrap_or_default();
+            if !(-5000..=30000).contains(&age) || meters <= 0. {
+                f64::INFINITY
+            } else if v["source"] == "Windows IP" {
+                1e8 + meters
+            } else {
+                meters
+            }
+        };
+        let mut best = first;
+        let until = deadline.min(Instant::now() + Duration::from_secs(7));
+        while subscription.is_some() && best.as_ref().map(&rank).unwrap_or(f64::INFINITY) > 50.0 {
+            let Ok(v) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) else {
+                break;
+            };
+            if rank(&v) < best.as_ref().map(&rank).unwrap_or(f64::INFINITY) {
+                best = Ok(v);
+            }
+        }
+        best
+    })();
+    if let Some(cookie) = subscription {
+        let _ = locator.RemovePositionChanged(cookie);
+    }
+    result
+}
+fn snapshot(fix: Geocoordinate) -> windows::core::Result<serde_json::Value> {
     let point = fix.Point()?.Position()?;
     let source = match fix.PositionSource()? {
         PositionSource::WiFi => "Windows Wi-Fi",

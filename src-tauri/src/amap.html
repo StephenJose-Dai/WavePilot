@@ -92,20 +92,20 @@ function update(){
   const {own,remote,fit,zoom,center}=latest;
   document.body.style.fontSize=(12*latest.fontScale/100)+'px';
   const objects=[];
-  for(const p of [own,remote].filter(Boolean)){
+  for(const p of [own,...(latest.stations||[remote])].filter(Boolean)){
     const content=document.createElement('div');
     content.className='tag';
-    content.style.setProperty('--color',p===own?'#73ead0':'#8ecbff');
+    content.style.setProperty('--color',p===own?'#73ead0':p.current?'#ffcf70':'#8ecbff');
     const title=document.createElement('b'),area=document.createElement('small');
     title.textContent=p.name;area.textContent=p.area;content.append(title,area);
-    objects.push(new AMap.Marker({position:p.xy,content,anchor:'bottom-center',offset:new AMap.Pixel(0,-8),title:p.name}));
+    objects.push(new AMap.Marker({position:p.xy,content,zIndex:p.current?130:p===own?120:110,anchor:'bottom-center',offset:new AMap.Pixel(0,-8),title:p.name}));
   }
   if(own&&remote)objects.push(new AMap.Polyline({path:[own.xy,remote.xy],strokeColor:'#20ab91',strokeWeight:3,strokeStyle:'dashed'}));
   map.clearMap();
   if(objects.length)map.add(objects);
   map.resize?.();
-  if(fit&&own&&remote)map.setFitView(objects,true,[70,54,52,54]);
-  else if(fit||!drawn)map.setZoomAndCenter(zoom,center,true);
+  if(fit&&objects.length>1)map.setFitView(objects,false,[70,54,52,54]);
+  else if(fit||!drawn)map.setZoomAndCenter(zoom,center,false);
   drawn=true;
   geocode(own);
 }
@@ -119,7 +119,7 @@ function create(){
   try{
     // Wait for imagery alone. A missing road tile must not hold the satellite view.
     const options={viewMode:'2D',zoom:latest.zoom,center:latest.center,
-      resizeEnable:true,dragEnable:true,zoomEnable:true,animateEnable:false};
+      resizeEnable:true,dragEnable:true,zoomEnable:true,animateEnable:true,zoomAnimation:true};
     if(latest.satellite)options.layers=[new AMap.TileLayer.Satellite()];
     map=new AMap.Map('map',options);
     const view=()=>{
@@ -127,6 +127,7 @@ function create(){
       send('view',{center:[center.getLng(),center.getLat()],zoom:map.getZoom()});
     };
     map.on('dragstart',()=>send('moved'));
+    document.getElementById('map').addEventListener('wheel',()=>send('moved'),{passive:true});
     map.on('dragend',view);map.on('zoomend',view);
     let completed=false;
     map.on('complete',()=>{
@@ -167,8 +168,15 @@ function load({key,code,compat}){
   });
   s.onload=()=>{if(window.AMap?.Map)setTimeout(create,0);};
   document.addEventListener('securitypolicyviolation',e=>{
-    if(!drawn&&['img-src','connect-src','worker-src','script-src','script-src-elem'].includes(e.effectiveDirective))
-      send('diagnostic',{reason:'policy'});
+    if(drawn||e.disposition==='report')return;
+    let category='other';
+    try{
+      const u=new URL(e.blockedURI);
+      if(['blob:','data:'].includes(u.protocol))category=u.protocol.slice(0,-1);
+      for(const name of ['amap','autonavi'])if(u.hostname.endsWith('.'+name+'.com'))category=name;
+    }catch{}
+    if(['img-src','connect-src','worker-src','script-src','script-src-elem'].includes(e.effectiveDirective))
+      send('diagnostic',{reason:'policy',directive:e.effectiveDirective,category});
   });
   document.head.append(s);
 }
@@ -182,8 +190,8 @@ function start(e){
       if(drawn)draw();
       else if(map)geocode(latest.own);
     }
-    if(data.type==='zoom'&&map)map.setZoom(Math.max(2,Math.min(18,map.getZoom()+data.delta)),true);
-    if(data.type==='locate'&&map)map.setZoomAndCenter(12,data.xy,true);
+    if(data.type==='zoom'&&map)map.setZoom(Math.max(2,Math.min(18,map.getZoom()+data.delta)),false);
+    if(data.type==='locate'&&map)map.setZoomAndCenter(12,data.xy,false);
     if(data.type==='resize'&&map)map.resize?.();
   };
   load(e.data);

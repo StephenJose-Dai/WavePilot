@@ -541,6 +541,20 @@ pub fn run_audio(
     }
     let mut audio = dmr_audio::Audio::new();
     let mut gps=dmr_audio::GpsReader::default();
+    let mut playout = dmr_audio::Playout::default();
+    macro_rules! drain_speech {
+        ($finish:expr) => {{
+            while let Some(packet) = playout.pop(Instant::now(), $finish) {
+                if let Some(info) = gps.read(&packet) { emit("position", info); }
+                if let Some(pcm) = audio.listen(&packet) { emit("pcm", json!({"samples":pcm})); }
+            }
+            if $finish {
+                playout = dmr_audio::Playout::default();
+                gps = dmr_audio::GpsReader::default();
+                audio.reset_rx();
+            }
+        }};
+    }
     emit("online", json!({"dmrAudio":live}));
     let mut buf = [0; 2048];
     let mut last = Instant::now();
@@ -562,7 +576,9 @@ pub fn run_audio(
             }
             let n = receive(&s, &mut buf)?;
             let b = &buf[..n];
+            if live { drain_speech!(false); }
             if active.is_some() && heard.elapsed() > Duration::from_millis(1500) {
+                drain_speech!(true);
                 emit("end", active.take().unwrap());
             }
             if n == 0 {
@@ -598,11 +614,13 @@ pub fn run_audio(
                 });
                 if end {
                     if same {
+                        drain_speech!(true);
                         // Keep the last speech frame, not the sequence of the terminator.
                         emit("end", active.take().unwrap());
                     }
                 } else {
                     if !same {
+                        drain_speech!(true);
                         if let Some(old) = active.take() {
                             emit("end", old);
                         }
@@ -613,8 +631,8 @@ pub fn run_audio(
                         active = Some(meta);
                     }
                     if play {
-                        if let Some(info)=gps.read(b){emit("position",info);}
-                        if let Some(pcm)=audio.listen(b){emit("pcm",json!({"samples":pcm}));}
+                        playout.push(b, Instant::now());
+                        drain_speech!(false);
                     }
                     heard = last;
                 }

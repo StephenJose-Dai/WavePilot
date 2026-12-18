@@ -1,5 +1,56 @@
 // ETSI TS 102 361: group/private voice, 3 x 20 ms frames per DMRD packet.
 use super::*;
+
+// Restore order before decoding: the vocoder carries state across DMR bursts.
+#[derive(Default)]
+pub struct Playout {
+    next: Option<u8>,
+    pending: Vec<(Instant, Vec<u8>)>,
+}
+impl Playout {
+    pub fn push(&mut self, packet: &[u8], now: Instant) {
+        if packet.len() < 53 || packet[15] & 32 != 0 { return; }
+        let seq = packet[4];
+        if seq.wrapping_sub(*self.next.get_or_insert(seq)) < 128
+            && !self.pending.iter().any(|(_, p)| p[4] == seq)
+        {
+            self.pending.push((now, packet.to_vec()));
+        }
+    }
+    pub fn pop(&mut self, now: Instant, flush: bool) -> Option<Vec<u8>> {
+        let next = self.next?;
+        let (index, (_, packet)) = self.pending.iter().enumerate()
+            .min_by_key(|(_, (_, p))| p[4].wrapping_sub(next))?;
+        if !flush && packet[4] != next && self.pending.len() < 3
+            && self.pending.iter().all(|(ts, _)| now.duration_since(*ts) < Duration::from_millis(85))
+        {
+            return None;
+        }
+        self.next = Some(packet[4].wrapping_add(1));
+        Some(self.pending.swap_remove(index).1)
+    }
+}
+#[test]
+fn reorder_wrap_loss_and_end() {
+    let mut q = Playout::default();
+    let packet = |seq| {let mut b=[0u8;55];b[4]=seq;b};
+    let now = Instant::now();
+    q.push(&packet(254), now);
+    assert_eq!(q.pop(now, false).unwrap()[4], 254);
+    q.push(&packet(0), now);
+    q.push(&packet(0), now);
+    assert!(q.pop(now, false).is_none());
+    q.push(&packet(255), now);
+    assert_eq!(q.pop(now, false).unwrap()[4], 255);
+    assert_eq!(q.pop(now, false).unwrap()[4], 0);
+    q.push(&packet(0), now);
+    q.push(&packet(2), now);
+    assert!(q.pop(now, false).is_none());
+    assert_eq!(q.pop(now + Duration::from_millis(86), false).unwrap()[4], 2);
+    q.push(&packet(4), now);
+    assert_eq!(q.pop(now, true).unwrap()[4], 4);
+    assert!(q.pop(now, true).is_none());
+}
 use blip25_vocoder::{
     halfrate::frame::{decode_code_vectors, encode_code_vectors},
     vocoder::{FrameStatus, Rate, Vocoder},
@@ -384,6 +435,9 @@ impl Audio {
             }
         }
         Ok(())
+    }
+    pub fn reset_rx(&mut self) {
+        self.rx = None;
     }
     pub fn listen(&mut self, b: &[u8]) -> Option<Vec<i16>> {
         if b.len() < 53 || !b.starts_with(b"DMRD") || b[15] & 32 != 0 || self.tx.is_some() {

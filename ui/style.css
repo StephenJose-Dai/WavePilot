@@ -1289,3 +1289,12 @@ html,body{touch-action:pan-x pan-y}
 #mapProvider{color:var(--text);background-color:var(--panel);border:1px solid var(--line);border-radius:10px}
 
 *{-webkit-touch-callout:none}
+
+#stationRoster:not([hidden]){display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;max-height:112px;overflow:auto}
+#stationRoster span{padding:5px 10px;border:1px solid #75a4ce55;background:#75a4ce10;border-radius:20px;font-size:.78rem;overflow-wrap:anywhere}
+#stationRoster .speaking,.station-map-marker.speaking{border-color:#e6aa43;background:#46381e;color:#ffe9b4;z-index:5}
+.station-map-marker.speaking b{color:#ffdb84}
+.station-map-marker.recent{padding:5px 8px;min-width:0;width:auto;max-width:130px;opacity:.9;z-index:0}
+.station-map-marker.recent small{display:none}
+.station-map-marker.own{z-index:3}
+.station-map-marker.selected{z-index:2}

@@ -24,8 +24,10 @@ function initMapOptions(){
     paintMapOptions();
     if(mapOwnPosition&&state.gpsMode==='system')mapOwnPosition.region='行政区信息待解析';
     if(mapRemotePosition?.source==='登记地估算')mapRemotePosition=null;
-    const participant=activeQsoSession?.participants?.find(x=>x.key===displayedStation);
-    if(participant&&!mapRemotePosition)showRegistered(participant);
+    for(const rec of recentStations.values()){
+      if(rec.point?.source==='登记地估算')rec.point=null;
+      if(!rec.point)showRegistered(rec.person);
+    }
     fitStationMap();renderLocationStatus();refreshWeatherSummary();
   };
   $('mapSatellite').onclick=()=>{
@@ -144,7 +146,10 @@ function drainTiles(){
     if(reason){tile.failed=true;tile.reason=reason;continue;}
     tileLoad(tile);
   }
-  const list=[...tiles.values()];
+  const list=[...tiles.values()].filter(t=>!t.backdrop);
+  if(list.some(t=>t.base)&&list.every(t=>!t.base||t.loaded)){
+    for(const t of tiles.values())if(t.backdrop)dropTile(t);
+  }
   for(const tile of list)if(tile.loaded)tile.img.style.visibility='visible';
   const bad=list.find(t=>t.failed&&t.base)||list.find(t=>t.failed);
   if(bad&&satelliteOn&&!tileBlocked.has('*')&&list.some(t=>t.base)&&list.filter(t=>t.base).every(t=>t.failed)){
@@ -173,6 +178,16 @@ async function tdtResolve(){
   const region=tdtArea=composeAdminRegion(parts)||'已定位 · 天地图未返回行政区';
   if(mapOwnPosition.region!==region){mapOwnPosition.region=region;renderLocationStatus();refreshWeatherSummary();}
 }
+function positionTile(tile,view,w,h){
+  const {x,y,k}=cameraDelta(tile.view,view);
+  const tx=w/2+x+tile.dx*k,ty=h/2+y+tile.dy*k;
+  tile.img.style.transformOrigin='0 0';
+  tile.img.style.transform='translate3d('+tx+'px,'+ty+'px,0) scale('+k+')';
+}
+function previewTiles(view){
+  const map=$('stationMap'),w=map.clientWidth,h=map.clientHeight;
+  for(const tile of tiles.values())positionTile(tile,view,w,h);
+}
 function renderTdt(){
   if(!isTdt()||mapMode==='amap')return;
   const sdk=$('stationMapSdk'),map=$('stationMap');
@@ -184,7 +199,7 @@ function renderTdt(){
     const note=document.createElement('span');note.className='tdt-note';note.textContent='国家地理信息公共服务平台 · 天地图';sdk.append(note);
   }
   tdtResolve();
-  const s=stationMapState,z=s.zoom,count=2**z;
+  const s=stationMapState,z=s.zoom,count=2**z,view=camera();
   const center=mercatorProject(s.centerLat,s.centerLon,z);
   const left=center.x-map.clientWidth/2,top=center.y-map.clientHeight/2;
   const keep=new Set(),layers=satelliteOn&&hasSatellite()?['img','cia']:['vec','cva'];
@@ -201,7 +216,9 @@ function renderTdt(){
           tile={id,img,base,args:{layer,x:((col%count)+count)%count,y:row,z}};
           tiles.set(id,tile);
         }
-        tile.img.style.transform='translate3d('+Math.round(col*256-left)+'px,'+Math.round(row*256-top)+'px,0)';
+        tile.backdrop=false;tile.img.style.zIndex=tile.base?'1':'2';
+        tile.view=view;tile.dx=col*256-center.x;tile.dy=row*256-center.y;
+        positionTile(tile,view,map.clientWidth,map.clientHeight);
         if(!tile.started){
           tile.distance=Math.hypot(col*256+128-center.x,row*256+128-center.y);
           tileQueue.push(tile);
@@ -209,7 +226,15 @@ function renderTdt(){
       }
     }
   }
-  for(const tile of tiles.values())if(!keep.has(tile.id))dropTile(tile);
+  // Keep only one previous base layer until the replacement tiles are decoded.
+  const prior=[...tiles.values()].find(t=>!t.backdrop&&t.base&&t.loaded&&t.args.z!==z)?.args.z
+    ??[...tiles.values()].find(t=>t.backdrop)?.args.z;
+  for(const tile of tiles.values())if(!keep.has(tile.id)){
+    if(tile.loaded&&tile.base&&tile.args.z===prior&&prior!==z){
+      tile.backdrop=true;tile.img.style.zIndex='0';
+      positionTile(tile,view,map.clientWidth,map.clientHeight);
+    }else dropTile(tile);
+  }
   tileQueue.sort((a,b)=>Number(b.base)-Number(a.base)||a.distance-b.distance);
   drainTiles();
 }

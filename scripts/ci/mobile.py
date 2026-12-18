@@ -108,6 +108,25 @@ def android_sign(variant):
                 device='Pad' if variant=='androidpad' else 'Phone'
                 shutil.copyfile(dest,OUT/f"WavePilot-HarmonyOS-APKCompat-{device}-{v['display']}.apk")
 
+def link_avfoundation(text):
+    # Rust builds a static archive. The application target must link the framework.
+    def config(m):
+        body=m[0]
+        if 'PRODUCT_BUNDLE_IDENTIFIER =' not in body or 'AVFoundation' in body:
+            return body
+        existing=r'(?m)^([ \t]*OTHER_LDFLAGS\s*=\s*)'
+        if re.search(existing,body):
+            if re.search(existing+r'\(',body):
+                return re.sub(existing+r'\(',r'\1("-framework", "AVFoundation", ',body,count=1)
+            return re.sub(existing+r'([^;]+);',r'\1(\2, "-framework", "AVFoundation");',body,count=1)
+        return body.replace('PRODUCT_BUNDLE_IDENTIFIER =',
+            'OTHER_LDFLAGS = ("$(inherited)", "-framework", "AVFoundation");\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER =',1)
+    pattern=r'(?ms)^\s*buildSettings = \{.*?^\s*\};'
+    result=re.sub(pattern,config,text)
+    targets=[x for x in re.findall(pattern,result) if 'PRODUCT_BUNDLE_IDENTIFIER =' in x]
+    require(targets and all('AVFoundation' in x for x in targets),'AVFoundation missing from iOS target')
+    return result
+
 def apple_init(device):
     family={'iphone':1,'ipad':2}[device]
     projects=list(APPLE.glob('*.xcodeproj/project.pbxproj'))
@@ -117,7 +136,7 @@ def apple_init(device):
     text=re.sub(r'(?m)^\s*TARGETED_DEVICE_FAMILY = [^;]+;\s*$','',text)
     text,n=re.subn(r'(?m)^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = ',rf'\1TARGETED_DEVICE_FAMILY = {family};\n\1PRODUCT_BUNDLE_IDENTIFIER = ',text)
     require(n>0,'No Apple device target found')
-    project.write_text(text)
+    project.write_text(link_avfoundation(text))
     infos=list(APPLE.glob('*_iOS/Info.plist'))
     require(len(infos)==1,'No generated iOS plist')
     info=plistlib.loads(infos[0].read_bytes())

@@ -293,7 +293,11 @@ function handleLink({token,event,data={}}){
   if(event==='frame'){
     const seg=activeQsoSegment;
     if(seg?.direction!=='RX'||seg.streamId!==String(data.streamId)||seg.sourceId!==String(data.sourceId)
-      ||seg.destinationId!==String(data.destinationId)||seg.gatewayId!==String(data.gatewayId)||!data.info)return;
+      ||seg.destinationId!==String(data.destinationId)||seg.gatewayId!==String(data.gatewayId))return;
+    const rec=recentStations.get(seg.participantKey);
+    if(rec)rec.last=Date.now();
+    if(data.lat!=null&&data.lon!=null)updateParticipantMetadata(data);
+    if(!data.info)return;
     // Update the live counter without a database write or a new log entry per packet.
     seg.info=String(data.info);
     if($('liveFields').dataset.segment===seg.id)$('remoteInfo').textContent=seg.info;
@@ -301,7 +305,7 @@ function handleLink({token,event,data={}}){
       handleLink.lastPaint=Date.now();refreshQsoViews();
     }
   }
-  if(event==='end'){endRxTalkspurt(data);paintDmr();}
+  if(event==='end'){enqueueRx('end');endRxTalkspurt(data);paintDmr();}
 }
 const callerCache=new Map();
 async function resolveCaller(id,token){
@@ -327,7 +331,7 @@ async function disconnectLink(reason='已断开连接'){
   $('remoteCallsignDisplay').textContent='等待对方呼号';$('remoteSpeakerState').textContent='已结束';
   $('remoteAddressDisplay').textContent='等待接收';$('remoteGpsDisplay').textContent='等待对方上报';
   $('remoteIpDisplay').textContent='协议未提供';
-  displayedStation=remoteLabel='';$('peerModel').textContent='未上报';mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
+  clearStations();$('peerModel').textContent='未上报';mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
   updateConnectionUI();renderTgActivity();renderSessionParticipants();
   addServerLog(reason);showLinkHint(reason);
   try{if(nativeApp)await invoke('stop_link');}catch(e){addError(errorText(e));}

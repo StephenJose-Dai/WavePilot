@@ -88,7 +88,8 @@ jobs:
           node-version: 24
       - name: Check packaging logic
         run: |
-          node --test tests/map-config.test.mjs
+          node --test tests/map-config.test.mjs tests/playout.test.mjs
+          bash -n scripts/ci/linglong-build.sh
           python tests/release_test.py
           rustc --edition=2021 --test src-tauri/src/wav.rs -o "$RUNNER_TEMP/wav-test"
           "$RUNNER_TEMP/wav-test"
@@ -374,6 +375,12 @@ jobs:
           npm run tauri -- ios init --ci
           npm run tauri -- icon WaveTrail-App-Icon.png
           python scripts/ci/mobile.py apple-init "$DEVICE"
+          plutil -lint src-tauri/gen/apple/*.xcodeproj/project.pbxproj
+          xcrun --sdk iphoneos clang -target arm64-apple-ios14.0 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -x objective-c - -framework AVFoundation -framework Foundation -o "$RUNNER_TEMP/avcheck" <<'OBJC'
+          #import <AVFoundation/AVFoundation.h>
+          int main(void) { return AVMediaTypeAudio == nil; }
+          OBJC
       - name: Select map providers
         id: map_policy
         run: node scripts/prepare-map-config.mjs --policy
@@ -486,10 +493,7 @@ jobs:
       - name: Build distribution UAB on native CPU
         run: |
           image="registry.cn-hangzhou.aliyuncs.com/linyaps/builder:1.13.8_${{ matrix.arch }}"
-          docker pull "$image"
-          sudo chown -R "$(docker run --rm --entrypoint id "$image" -u)" ll-project
-          docker run --rm --privileged -v "$PWD/ll-project:/work" -w /work --entrypoint /bin/bash "$image" -ec 'll-builder build && ll-builder export'
-          sudo chown -R "$(id -u):$(id -g)" ll-project
+          bash scripts/ci/linglong-build.sh "$image"
           python3 scripts/ci/linux_extra.py collect ${{ matrix.cpu }}
           python3 scripts/ci/release.py hashes
       - uses: actions/upload-artifact@v7

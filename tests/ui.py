@@ -288,7 +288,7 @@ def map_and_ip(b):
     p.evaluate("$('mapFitBoth').click()")
     check(p.evaluate("mapAutoFit && stationMapState.zoom===window.prevZoom"),'fit both from location page')
     p.evaluate("WavePilotRadioEvents.onRxStart({callsign:'OTHER',sourceId:7777})")
-    check(p.evaluate("!mapRemotePosition && document.querySelectorAll('.station-map-marker').length===1 && $('mapRemoteCall').textContent==='' && $('stationMapLink').style.display==='none'"),'no stale position when speaker changes')
+    check(p.evaluate("!mapRemotePosition && document.querySelectorAll('.station-map-marker').length===2 && document.querySelector('.station-map-marker.recent').textContent.includes('TEST') && $('mapRemoteCall').textContent==='' && $('stationMapLink').style.display==='none'"),'previous marker retained separately, no stale position attributed to new speaker')
     p.reload()
     receive_first(p)
     check(p.evaluate("!$('ipv6Toggle').checked && !$('ipv6Audio').checked"),'manual IPv6 opt-out persists')
