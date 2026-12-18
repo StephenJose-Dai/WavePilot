@@ -19,7 +19,7 @@ function denyAccess(reason){
 const approvedDevice=()=>storage.getItem('wp-device-consent')==='1';
 async function requestDevicePermissions(){
   const permissions=[
-    ['系统定位','读取运行本软件的设备位置，用于地图、天气、距离和通联日志。位置广播由单独的开关控制。'],
+    ['系统定位','读取运行本软件的设备位置，用于地图、天气、距离和通联日志。每次启动默认在 DMR 发射时共享有效的本机坐标，其他电台和网络节点可能留存。可在发射按钮旁关闭。'],
     ['麦克风','启动时只核验授权。仅在点击开始发射后采集语音，停止发射即释放。'],
     ['扬声器','播放接收的语音，输出设备由系统管理。'],
     ['应用数据存储','在应用私有目录保存加密设置、凭据和日志，并核验读写能力。'],
@@ -123,7 +123,7 @@ async function getMic(request){
       WaveAccess.postMessage(request?'mic':'status');
     }),request?90000:3000);
   }
-  if(['macos','ios'].includes(shell.os)){
+  if(['macos','ios','harmony'].includes(shell.os)){
     const result=await bounded(invoke('device_access',{kind:'mic',request}),request?95000:4000);
     if(result!=='unknown')return result;
   }
@@ -223,13 +223,29 @@ function initFolders(){
     $('accessConsent').textContent='继续将申请麦克风、录音目录和定位权限。推荐在“文档”中创建 WavePilot 录音文件夹。配置和日志仍保存在应用私有目录。';
   }
 }
+// Persist the preference, not the resolved default. A portable installation
+// may move to another drive between launches.
+let resolvedFolder='',folderPreference='Recordings/',storageSerial=0;
+function requestedRecordingFolder(){
+  if(!shell.desktop)return 'Recordings/';
+  const value=$('recordPath').value.trim();
+  return value&&value===resolvedFolder?folderPreference:value||'Recordings/';
+}
 async function probeStorage(requestTree=false){
-  const folder=$('recordPath').value.trim();
+  const folder=requestedRecordingFolder(),serial=++storageSerial;
+  const format=$('recordFormat').value||'wav';
   let value;
-  try{value=await bounded(invoke('check_storage',{folder}),12000);}
+  try{value=await bounded(invoke('check_storage',{folder,format}),12000);}
   catch(e){value={error:errorText(e)};}
-  storageProof={data:storage.ready&&value?.data===true,recording:value?.recording===true&&!!value.directory,
+  if(serial!==storageSerial||folder!==requestedRecordingFolder())return storageProof||{error:'目录已更改，请重新检查'};
+  storageProof={fallback:value?.fallback===true,format,data:storage.ready&&value?.data===true,recording:value?.recording===true&&!!value.directory,
     directory:value?.directory||'',error:value?.error||''};
+  if(!androidTree()&&storageProof.recording){
+    folderPreference=folder;
+    resolvedFolder=storageProof.directory;
+    $('recordPath').value=$('recordPath').title=resolvedFolder;
+    $('recordHint').textContent=(storageProof.fallback?'安装目录不可写，改存至 ':'录音将保存至 ')+resolvedFolder+' · 录音文件不加密';
+  }
   if(androidTree()&&storageProof.recording){
     try{
       let path;
@@ -253,7 +269,7 @@ async function probeStorage(requestTree=false){
 }
 function storageReport(s){
   if(!s.data||!s.recording)return (s.data?'录音目录':'本地存储')+'读写检查失败 · '+(s.error||'请检查目录和剩余空间');
-  return 'WAV 写入、同步、回读、删除已通过 · '+s.directory;
+  return (s.fallback?'安装目录不可写，使用应用数据目录 · ':'')+s.format.toUpperCase()+' 写入、同步、回读、删除已通过 · '+s.directory;
 }
 // Authorization and freshness are independent. Discard stale callbacks.
 let waitingForFix=false;
@@ -300,7 +316,6 @@ function hostWarning(reason){
     window.removeEventListener('online',refreshIpFallback);
     state.gpsLat=state.gpsLon=gpsAccuracy=gpsUpdatedAt=mapOwnPosition=lastGpsBroadcast=null;
     state.gpsMode='';fixTimestamp=0;mapAutoFit=true;clearAddress();resetMap();
-    $('locationBroadcastToggle').checked=false;
   }
   if(reason)verifiedHostSource='';
   hostStatus=reason;

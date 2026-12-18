@@ -150,6 +150,19 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(mobile.link_avfoundation(linked),linked)
         with self.assertRaises(ValueError):
             mobile.link_avfoundation('buildSettings = {\n};')
+    def test_adhoc_profile(self):
+        from datetime import datetime, timezone, timedelta
+        now=datetime(2026,12,18,tzinfo=timezone.utc)
+        profile=dict(ProvisionedDevices=['test'],TeamIdentifier=['TEAM'],ApplicationIdentifierPrefix=['PREFIX'],
+                     ExpirationDate=datetime(2027,1,1),
+                     Entitlements={'application-identifier':'PREFIX.app.test','get-task-allow':False})
+        self.assertGreater(mobile.check_adhoc(profile,'app.test','TEAM',now),now)
+        for change in [dict(ProvisionedDevices=[]),dict(TeamIdentifier=['OTHER']),dict(ProvisionsAllDevices=True),
+                       dict(ExpirationDate=now-timedelta(days=1)),dict(Entitlements={'get-task-allow':True}),
+                       dict(ApplicationIdentifierPrefix=['OTHER'])]:
+            with self.assertRaises(ValueError):
+                mobile.check_adhoc({**profile,**change},'app.test','TEAM',now)
+
     def test_collect_ipa(self):
         app=self.tmp/'apple'
         (app/'build').mkdir(parents=True)

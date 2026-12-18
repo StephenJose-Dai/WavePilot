@@ -1310,3 +1310,60 @@ html,body{touch-action:pan-x pan-y}
 
 #deviceConsent .update-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 #deviceConsent .update-actions button{min-height:44px;justify-content:center;text-align:center;line-height:1.4;padding:9px 8px;font-size:.875rem;white-space:normal}
+
+/* Address text is independent of the coordinate source. */
+#stationMapMarkers .station-map-marker.remote{max-width:min(68%,255px);width:max-content}
+#stationMapMarkers .station-map-marker.remote small,#mapRemoteRegion,#stationRoster span{
+  display:block;overflow:visible;white-space:normal;text-overflow:clip;overflow-wrap:anywhere;line-height:1.4
+}
+#stationMapMarkers .station-map-marker.remote small{font-size:.625rem}
+.tx-gps{display:flex;gap:.35rem;align-items:center;justify-content:center;font-size:.7rem;cursor:pointer;color:var(--muted)}
+.tx-gps input{accent-color:var(--mint);margin:0}
+#modalContent:has(.qso-detail-modal){
+  width:min(1080px,100%);height:90vh;height:90dvh;max-height:calc(100% - 12px);padding:clamp(12px,2vw,24px);overflow:auto
+}
+#modalContent .qso-detail-modal{display:flex;flex-direction:column;gap:12px;height:100%;max-height:none;min-height:205px;overflow:visible}
+.timeline-title,.timeline-toolbar,.timeline-toolbar nav{display:flex;align-items:center;gap:8px}
+.timeline-title{justify-content:space-between}
+#qsoDetailTitle{margin:0;font-size:1.06rem;overflow-wrap:anywhere}
+.timeline-title button{flex-shrink:0}
+#qsoOverview{flex:none;max-height:35%;overflow:auto;border-block:1px solid var(--line);font-size:.79rem}
+#qsoOverview summary{cursor:pointer;padding:10px 0}
+#qsoDetailParticipantCount,#qsoDetailSegmentCount{font-size:.74rem;color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
+.timeline-toolbar{flex-wrap:wrap;font-size:.85rem}
+.timeline-toolbar nav{margin-left:auto;gap:5px}
+.timeline-toolbar button{border:1px solid var(--line);border-radius:9px;padding:7px 12px;background:var(--panel3);color:inherit;cursor:pointer;font-size:.76rem}
+.timeline-toolbar button:disabled{opacity:.45;cursor:default}
+.timeline-toolbar button:not(:disabled):hover{border-color:var(--mint)}
+#qsoOverview{scrollbar-width:auto;scrollbar-color:#578a98 var(--panel3);scrollbar-gutter:stable;overscroll-behavior:contain;touch-action:pan-y}
+#qsoOverview::-webkit-scrollbar{display:block;width:12px}
+#qsoOverview::-webkit-scrollbar-thumb{border:2px solid var(--panel3);border-radius:9px;background:#578a98}
+/* System scrollbars can disappear on touch and overlay-scrollbar desktops.
+   The range uses the same pixel offsets as wheel, trackpad and touch input. */
+.timeline-body{display:flex;flex:1;min-height:70px;gap:3px}
+#talkScroll{writing-mode:vertical-lr;direction:ltr;appearance:none;-webkit-appearance:none;display:block;cursor:grab;background:var(--panel3);width:12px;height:100%;border:1px solid var(--line);border-radius:8px;margin:0;padding:0;touch-action:none}
+#talkScroll:active{cursor:grabbing}
+#talkScroll:disabled{opacity:0;cursor:auto}
+#talkScroll::-webkit-slider-runnable-track{background:none;height:100%;width:100%}
+#talkScroll::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;margin:0;width:10px;height:var(--thumb,35px);border:none;border-radius:7px;background:#6195a1}
+#talkScroll:hover::-webkit-slider-thumb{background:var(--mint)}
+#talkScroll::-moz-range-thumb{width:10px;height:var(--thumb,35px);border:none;border-radius:7px;background:#6195a1}
+#qsoTalkTimeline{display:block;flex:1;min-width:0;position:relative;touch-action:pan-y;overscroll-behavior:contain;min-height:70px;max-height:none;overflow-y:auto;overflow-x:hidden;padding:0 6px 0 0}
+#qsoTalkTimeline .qso-talk-item{display:block;margin-bottom:4px;padding:0 12px;border-radius:9px}
+#qsoTalkTimeline .qso-talk-item-top{display:grid;grid-template-columns:3.1em 2.5em minmax(0,1fr) 12em 8em 5em 1em;min-height:38px;font-size:.78rem;cursor:pointer;list-style:none;font-variant-numeric:tabular-nums}
+#qsoTalkTimeline .qso-talk-item-top :is(b,span){font-size:.73rem}
+#qsoTalkTimeline .qso-talk-item-top :is(strong,time,span){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#qsoTalkTimeline .qso-talk-item-top:after{content:'›';display:block;font-size:1.1rem;text-align:center}
+#qsoTalkTimeline [open] summary:after{transform:rotate(90deg)}
+#qsoTalkTimeline .qso-talk-item[open]>small{display:block;padding:2px 0 5px}
+@media(max-width:860px){
+  #qsoTalkTimeline .qso-talk-item-top{grid-template-columns:3em 2em 1fr 5em 1em;gap:5px;padding:6px 0}
+  #qsoTalkTimeline .qso-talk-item-top time{grid-column:3 / span 2;grid-row:2;font-size:.69rem}
+  #qsoTalkTimeline .qso-talk-item-top span:nth-child(5){display:none}
+  .timeline-toolbar nav{margin:0;flex:1 0 100%}
+  .timeline-toolbar button{flex:1;padding:8px 4px;white-space:nowrap}
+}
+
+.recording-card .recording-note{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.recording-card #recordHint{font-size:.72rem;line-height:1.5;color:var(--muted);flex:1 1 240px;min-width:0}
+.recording-card .field{min-width:0}

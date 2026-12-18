@@ -209,7 +209,9 @@ def host_only(b):
     }""")
     wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
     check(p.evaluate("""!mapOwnPosition&&mapRemotePosition.lat>45&&mapRemotePosition.lat<46&&
-        $('mapRemoteRegion').textContent.includes('哈尔滨')&&$('remoteGpsDisplay').textContent==='未收到实时位置'&&
+        $('mapRemoteRegion').textContent.includes('哈尔滨')&&
+        $('mapRemoteRegion').textContent.includes('Harbin Heilongjiang · Heilongjiang Jilin Liaoning · China')&&
+        !$('stationRoster').textContent.includes('估算')&&!$('stationMapMarkers').textContent.includes('城市估算')&&$('remoteGpsDisplay').textContent==='未收到实时位置'&&
         $('stationMapMarkers').childElementCount===1&&qsoSegments[0].remoteFix.includes('WGS84')"""),
           'Harbin registered after RX end appears with no host fix and no GPS mislabelling')
     check(p.evaluate("""registeredQuery('Fuzhou · Zhejiang Fujian Jiangxi · China').ambiguous&&

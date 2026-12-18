@@ -12,14 +12,14 @@ const defaultState = {
   fontScale:100,
   mode:'DMR',host:'',module:'A',slot:'2',cc:'0',tgid:'91',privateCall:false,can:'0',m17Rate:'Voice Full',ysfMode:'VW',ysfRate:'Voice Full',p25Target:'31153',nxdnTarget:'10',nxdnRan:'0',iaxNode:'',
   callsign:'',dmrid:'',essid:'02',mycall:'',urcall:'CQCQCQ',rptr1:'',rptr2:'',userText:'',profileLat:'0',profileLon:'0',profileLocation:'',profileDescription:'WavePilot',profileUrl:'https://www.qrz.com',softwareId:'20261213',packageId:'MMDVM_WavePilot',dmrOptions:'',
-  micGain:50,outputVolume:105,agc:true,swtx:true,swrx:true,noiseSuppression:true,echoCancellation:true,recording:false,recordUplink:true,recordDownlink:true,recordFormat:'WAV · PCM 16-bit',recordPath:'Recordings/',captureDevice:'系统默认麦克风',playbackDevice:'系统默认扬声器',modemType:'None',modemBaud:'115200',ipv6:true,mmdvmDirect:false,language:'zh-CN',theme:'dark',
+  micGain:50,outputVolume:105,agc:true,swtx:true,swrx:true,noiseSuppression:true,echoCancellation:true,recording:false,recordUplink:true,recordDownlink:true,recordFormat:'wav',recordPath:'Recordings/',captureDevice:'系统默认麦克风',playbackDevice:'系统默认扬声器',modemType:'None',modemBaud:'115200',ipv6:true,mmdvmDirect:false,language:'zh-CN',theme:'dark',
   serverSource:'official',customServer:'',syncPolicy:'启动时检查 + 手动同步',pluginSource:'pizzanbeer',pluginUrl:'',pluginArch:'Windows x64',logRetentionYears:2,logRetentionDays:0,logRetentionHours:0,logRetentionMinutes:0,logRetentionSeconds:0,
   autoConnect:true,credentialScope:'auto',savedNodes:{},selectedHosts:{},manualHosts:{},gpsMode:'',gpsLat:null,gpsLon:null
 };
 let state={...defaultState},initialSelection='',manualHosts={};
 function applyFontScale(value){
   const n=Number(value);
-  const size=Number.isFinite(n)&&n>=85&&n<=150?Math.round(n/5)*5:100;
+  const size=Number.isFinite(n)&&n>=85&&n<=150?Math.round(n/5)*5:defaultState.fontScale;
   state.fontScale=size;
   document.documentElement.style.fontSize=size+'%';
   document.documentElement.classList.toggle('large-text',size>110);
@@ -39,6 +39,8 @@ if(oldDescription&&oldDescription!=='WavePilot'){
   storage.setItem('wavepilot-app-full',JSON.stringify(old)).catch(()=>{});
 }
 applyFontScale(state.fontScale);
+if(!['wav','flac','aiff','mulaw'].includes(state.recordFormat))state.recordFormat='wav';
+$('locationBroadcastToggle').checked=$('txGps').checked=true;
 if(state.callsign==='N0CALL'){state.callsign='';if(state.mycall==='N0CALL')state.mycall='';}
 if(!state.pluginSource||state.pluginSource==='builtin')state.pluginSource='pizzanbeer';
 // TX is permanently click-to-toggle; discard any former time-limit and press/hold preferences.
@@ -193,7 +195,7 @@ function scheduleAddressRetry(id){
   addressAnchor.retried=true;
   addressRetry=setTimeout(()=>{
     if(!mapOwnPosition||addressAnchor?.id!==id||usableAddress(mapOwnPosition.region)||state.gpsMode!=='system')return;
-    addressAnchor.id='host-'+(++addressSerial);
+    addressAnchor.id='host-'+(++addressSerial);addressAnchor.resolving=false;
     renderStationMap();
   },8000);
 }
@@ -221,7 +223,7 @@ function persist(){
   state.mode=$('modeSelect').value;state.host=$('radioHost').value;state.module=$('moduleSelect').value;state.slot=$('slotSelect').value;state.cc=$('ccSelect').value;state.tgid=$('tgidInput').value;state.privateCall=$('privateCall').checked;state.can=$('canSelect').value;state.m17Rate=$('m17Rate').value;state.ysfMode=$('ysfMode').value;state.ysfRate=$('ysfRate').value;state.p25Target=$('p25Target').value;state.nxdnTarget=$('nxdnTarget').value;state.nxdnRan=$('nxdnRan').value;state.iaxNode=$('iaxNode').value;state.iaxUser=$('iaxUser').value;
   state.callsign=$('accountCallsign').value.toUpperCase();state.dmrid=$('accountDmrId').value;state.essid=$('accountEssid').value;state.mycall=$('mycall').value.toUpperCase();state.urcall=$('urcall').value.toUpperCase();state.rptr1=$('rptr1').value.toUpperCase();state.rptr2=$('rptr2').value.toUpperCase();state.userText=$('userText').value;
   state.profileLat=$('profileLat').value;state.profileLon=$('profileLon').value;state.profileLocation=$('profileLocation').value;state.profileDescription=$('profileDescription').value;state.identityLookupQuery=$('identityLookupQuery')?.value.trim()||state.identityLookupQuery||'';state.profileUrl=$('profileUrl').value;state.softwareId=$('softwareId').value;state.packageId=$('packageId').value;state.dmrOptions=$('dmrOptions').value;state.swtx=$('swtxToggle').checked;state.swrx=$('swrxToggle').checked;state.logRetentionYears=Number($('logRetentionYears').value);state.logRetentionDays=Number($('logRetentionDays').value);state.logRetentionHours=Number($('logRetentionHours').value);state.logRetentionMinutes=Number($('logRetentionMinutes').value);state.logRetentionSeconds=Number($('logRetentionSeconds').value);
-  state.micGain=Number($('micGain').value);state.outputVolume=Number($('outputVolume').value);state.agc=$('agcToggle').checked;state.noiseSuppression=$('noiseSuppression').checked;state.echoCancellation=$('echoCancellation').checked;state.recording=$('recordToggle').checked;state.recordUplink=$('recordUplink').checked;state.recordDownlink=$('recordDownlink').checked;state.recordFormat=$('recordFormat').value;state.recordPath=$('recordPath').value;
+  state.micGain=Number($('micGain').value);state.outputVolume=Number($('outputVolume').value);state.agc=$('agcToggle').checked;state.noiseSuppression=$('noiseSuppression').checked;state.echoCancellation=$('echoCancellation').checked;state.recording=$('recordToggle').checked;state.recordUplink=$('recordUplink').checked;state.recordDownlink=$('recordDownlink').checked;state.recordFormat=$('recordFormat').value;state.recordPath=requestedRecordingFolder();
   if($('captureDevice').selectedIndex>=0)state.captureDevice=$('captureDevice').value;state.playbackDevice=$('playbackDevice').value;state.modemType=$('modemType').value;state.modemBaud=$('modemBaud').value;state.ipv6=$('ipv6Toggle').checked;state.mmdvmDirect=$('mmdvmDirect').checked;state.language=$('languageSelect')?.value||state.language||'zh-CN';state.theme=$('themeSelect')?.value||state.theme||'dark';
   state.serverSource=$('serverSource').value;state.customServer=$('customServer').value;state.syncPolicy=$('syncPolicy').value;state.pluginSource=$('pluginSource').value;state.pluginUrl=$('pluginUrl').value;state.pluginArch=$('pluginArch').value;state.manualHosts=Object.fromEntries(Object.entries(manualHosts).map(([mode,hosts])=>[mode,hosts.map(({user,...host})=>host)]));
   const safeState={...state};delete safeState.profileDescription;delete safeState.gpsMode;delete safeState.gpsLat;delete safeState.gpsLon;delete safeState.profileLat;delete safeState.profileLon;delete safeState.profileLocation;return storage.setItem('wavepilot-app-full',JSON.stringify(safeState));
@@ -313,8 +315,14 @@ function showRadioFields(seg){
 function refreshQsoViews(){
   if(currentPage==='qso')renderQso();
   if($('modalBackdrop').classList.contains('visible')&&$('qsoDetailTitle')&&activeQsoSession?.id===$('qsoDetailTitle').dataset.session){
-    const scroll=$('qsoTalkTimeline').scrollTop,top=$('modalContent').scrollTop;
-    showQsoDetail(activeQsoSession);$('qsoTalkTimeline').scrollTop=scroll;$('modalContent').scrollTop=top;
+    const scroll=$('qsoTalkTimeline').scrollTop,top=$('qsoOverview').scrollTop;
+    const overview=$('qsoOverview').open;
+    const expanded=new Set([...$('qsoTalkTimeline').querySelectorAll('details[open]')].map(x=>x.dataset.seq));
+    showQsoDetail(activeQsoSession);
+    $('qsoOverview').open=overview;$('qsoOverview').scrollTop=top;
+    for(const row of $('qsoTalkTimeline').querySelectorAll('details'))row.open=expanded.has(row.dataset.seq);
+    $('qsoTalkTimeline').scrollTop=scroll;
+    updateTimelineRange();
   }
 }
 function groupSegments(){
@@ -869,7 +877,7 @@ function deleteManualNode(mode,node){
 }
 function addManualServer(){if(connected||connecting){toast('请先断开当前连接','warn');return;}const mode=$('serverProtocolTabs').querySelector('.selected')?.dataset.mode||$('modeSelect').value;const name=$('newHostName').value.trim(),address=$('newHostAddress').value.trim(),port=Number($('newHostPort').value),user=$('newHostUser').value.trim();if(!name||!address||/\s|\/|@/.test(address)||!Number.isInteger(port)||port<1||port>65535){toast('请填写有效的名称、主机地址和 1–65535 端口','warn');return;}manualHosts[mode]=[...(manualHosts[mode]||[]).filter(h=>h.name!==name),{name,address,port,network:'自定义节点',user}];state.selectedHosts[mode]=name;$('modeSelect').value=mode;state.mode=mode;syncModeUI();persist();$('newHostName').value='';$('newHostAddress').value='';$('newHostPort').value='';$('newHostUser').value='';renderServers();fillRadioHosts();addServerLog(`手动添加 ${mode} 节点：${name} ${address}:${port}`);toast(`已添加 ${name}`);}
 function syncGainLabels(){const mg=Number($('micGain').value),vol=Number($('outputVolume').value);$('micValue').textContent=`${mg}%`;$('volumeValue').textContent=`${vol}%`;$('audioMicValue').textContent=`${mg}%`;$('audioVolumeValue').textContent=`${vol}%`;}
-function syncRecordingUI(){if(!$('recordToggle').checked)flushTrack(true);const on=$('recordToggle').checked;$('recordingEnabled').checked=on;$('recordUplink').disabled=!on;$('recordDownlink').disabled=!on;$('recordFormat').disabled=!on;$('recordPath').disabled=!on;$('recordState').textContent=on?'已启用（分轨）':'已关闭';$('recordingTracks').style.opacity=on?'1':'.48';}
+function syncRecordingUI(){if(!$('recordToggle').checked)flushTrack(true);const on=$('recordToggle').checked;$('recordingEnabled').checked=on;$('recordUplink').disabled=!on;$('recordDownlink').disabled=!on;$('recordState').textContent=on?'已启用（分轨）':'已关闭';}
 function syncPluginSource(){
   const source=$('pluginSource')?.value||'pizzanbeer';
   $('pluginUrlWrap')?.classList.toggle('hidden',source!=='custom');
@@ -964,7 +972,7 @@ async function refreshAccess(){
   if(serial!==accessSerial)return;
   const list=[
     ['系统定位',geo],[shell.os==='windows'?'麦克风（系统及应用）':'麦克风',mic],
-    ['录音目录',storageProof?.recording?(androidTree()?'已授权 · 读写通过':'WAV 读写通过'):storageProof?'不可写':'待检测'],
+    ['录音目录',storageProof?.recording?(androidTree()?'已授权 · 读写通过':'目录读写通过'):storageProof?'不可写':'待检测'],
     ['应用数据存储',storageProof?.data?'应用目录可读写':storageProof?'不可写':'待检测'],
     ['网络连接',navigator.onLine?'在线':'离线'],
     ['局域网访问',approvedDevice()?(shell.os==='windows'?'应用已允许 · 防火墙管理':'应用已允许 · 系统管理'):'待授权'],
@@ -1011,13 +1019,17 @@ $('accessMic').onclick=async()=>{
 };
 $('accessGeo').onclick=refreshFix;
 $('grantAudio').onclick=authorizeMicrophone;
+$('restoreFolder').onclick=async()=>{
+  flushTrack(true);resolvedFolder='';$('recordPath').value='Recordings/';persist();
+  $('recordHint').textContent=storageReport(await probeStorage());
+};
 $('accessStorage').onclick=$('verifyWav').onclick=async()=>{
   const result=await probeStorage();
   $('accessHelp').textContent=$('recordHint').textContent=storageReport(result);
   if(currentPage==='permissions')refreshAccess();
 };
 $('useDefaultFolder').onclick=()=>{
-  $('recordPath').value='Recordings/';persist();requestGps();
+  resolvedFolder='';$('recordPath').value='Recordings/';persist();requestGps();
 };
 window.addEventListener('focus',()=>{if(currentPage==='permissions')refreshAccess();});
 function setPermissionRow(name,status,detail=''){const row=document.querySelector(`[data-permission="${name}"]`);if(!row)return;const em=row.querySelector('em');if(em){em.textContent=status;em.title=detail;em.className=status==='已授权'||status==='可用'?'permission-ok':status==='不可用'||status==='已拒绝'?'permission-bad':'permission-pending';}}
@@ -1672,6 +1684,21 @@ function renderStationMap(){
   map.classList.toggle('grid-only',grid);
   map.setAttribute('aria-label',grid?'双方相对位置示意图':(isTdt()?'天地图':'高德地图')+'上的本机与对方电台位置');
   if(grid){
+    if(shell.os==='harmony'&&mapOwnPosition&&state.gpsMode==='system'&&!usableAddress(mapOwnPosition.region)){
+      const {lat,lon}=mapOwnPosition,id=addressId(mapOwnPosition);
+      if(!addressAnchor.resolving){
+        addressAnchor.resolving=true;
+        invoke('host_region',{lat,lon}).then(parts=>{
+          if(!parts?.some(Boolean))throw Error('empty');
+          mapMessage({type:'region',parts,id,service:true});
+        }).catch(()=>{
+          if(mapOwnPosition&&addressAnchor?.id===id&&!usableAddress(mapOwnPosition.region)){
+            mapOwnPosition.region='已定位 · 系统地址不可用';
+            scheduleAddressRetry(id);renderLocationStatus();
+          }
+        });
+      }
+    }
     $('stationMapMarkers').style.display='';$('stationMapOverlay').style.display='';
     renderStationMarkers();mapNotice('');return;
   }
@@ -1918,9 +1945,22 @@ function renderQso(){
   if($('qsoRecordings'))$('qsoRecordings').textContent=qsoRecords.filter(r=>r.recording).length;
   $('qsoDuration').textContent=formatDuration(qsoRecords.reduce((sum,r)=>sum+parseDuration(r.duration||'00:00:00'),0));
 }
+window.addEventListener('resize',updateTimelineRange);
 function showQsoDetail(record){
   const r=normalizeQsoSession(record),segments=qsoSegments.filter(x=>x.sessionId===r.id).sort((a,b)=>(a.startAtMs||a.timestampMs)-(b.startAtMs||b.timestampMs));
-  showModal(`<div class="qso-detail-modal"><span class="eyebrow">QSO SESSION DETAIL</span><h2 id="qsoDetailTitle"></h2><div class="qso-detail-grid" id="qsoDetailGrid"></div><section class="qso-detail-section"><div class="qso-detail-section-head"><b>参与台站</b><span id="qsoDetailParticipantCount"></span></div><div class="qso-detail-participants" id="qsoDetailParticipants"></div></section><section class="qso-detail-section"><div class="qso-detail-section-head"><b>发言时间轴</b><span id="qsoDetailSegmentCount"></span></div><div class="qso-talk-timeline" id="qsoTalkTimeline"></div></section><div class="modal-actions"><button class="primary-button" id="closeComponent">关闭</button></div></div>`);
+  showModal(`<div class="qso-detail-modal">
+    <header class="timeline-title"><h2 id="qsoDetailTitle"></h2><button class="secondary-button" id="closeComponent">关闭</button></header>
+    <details id="qsoOverview"><summary>会话资料与参与台站 <span id="qsoDetailParticipantCount"></span></summary>
+      <div class="qso-detail-grid" id="qsoDetailGrid"></div><div class="qso-detail-participants" id="qsoDetailParticipants"></div>
+    </details>
+    <div class="timeline-toolbar"><b>发言时间轴</b><span id="qsoDetailSegmentCount"></span>
+      <nav aria-label="时间轴翻页"><button id="talkFirst">最早</button><button id="talkPrev">上一页</button><button id="talkNext">下一页</button><button id="talkLast">最新</button></nav>
+    </div>
+    <div class="timeline-body">
+      <div class="qso-talk-timeline" id="qsoTalkTimeline" tabindex="0" aria-label="发言时间轴，点击每条展开详情"></div>
+      <input id="talkScroll" type="range" min="0" max="1" step="1" value="0" aria-label="滚动发言时间轴" aria-orientation="vertical">
+    </div>
+  </div>`);
   $('qsoDetailTitle').dataset.session=r.id;
   $('qsoDetailTitle').textContent=`${r.localCall||'—'} · ${r.mode} · ${r.target}`;
   const fields=[['会话开始',r.time],['会话结束',r.endTime|| (r.endAtMs?new Date(r.endAtMs).toLocaleString('zh-CN',{hour12:false}):'进行中')],['服务器',r.host],['协议 / 目标',`${r.mode} / ${r.target}`],['本机呼号 / DMR ID',`${r.localCall||'—'} / ${r.localDmrId||'未提供'}`],['本机坐标',r.localFix||'未记录'],['本机 QTH',r.localQth||'未记录'],['参与台站',`${r.participants.length} 位`],['发言明细',`${segments.length} 段`],['通联时长',r.duration||'进行中'],['本机 IP（通联时）',r.localIp||'未提供'],['对方终端 IP',r.remoteIp||'协议未提供'],['服务器 IP',r.serverIp||'未解析'],['录音',r.recording?'已启用 TX / RX 分轨':'未录音（默认关闭）'],['结果',r.result||r.status||'未知']];
@@ -1929,7 +1969,57 @@ function showQsoDetail(record){
   for(const p of r.participants){const card=document.createElement('article');card.className='qso-detail-participant';const head=document.createElement('div');head.className='qso-detail-participant-head';const name=document.createElement('b');name.textContent=p.callsign||'未知台';const count=document.createElement('span');count.textContent=`${p.talkspurtCount||0} 次发言`;head.append(name,count);const meta=document.createElement('small');meta.textContent=`SrcID / DMR ID：${p.sourceId||'—'} / ${p.dmrId||'—'}`;const qth=document.createElement('small');qth.textContent=`登记 QTH：${p.registeredQth||'未收录'}；实时 QTH：${p.liveQth||'未收到'}`;card.append(head,meta,qth);$('qsoDetailParticipants').append(card);}
   $('qsoDetailSegmentCount').textContent=`${segments.length} 段 · 按开始时间排序`;
   if(!segments.length){const empty=document.createElement('p');empty.className='qso-timeline-empty';empty.textContent='此记录没有逐次发言明细。旧版本记录仅包含会话汇总，不会补造历史发言内容。';$('qsoTalkTimeline').append(empty);}
-  for(const seg of segments){const item=document.createElement('article');item.className=`qso-talk-item ${seg.direction==='TX'?'tx':'rx'}`;const top=document.createElement('div');top.className='qso-talk-item-top';const dir=document.createElement('b');dir.textContent=seg.direction==='TX'?'TX · 本机发射':'RX · 对方接收';const seq=document.createElement('span');seq.textContent=`#${String(seg.sequence||0).padStart(2,'0')}`;top.append(dir,seq);const speaker=document.createElement('strong');speaker.textContent=[seg.callsign||'未知台',seg.displayName].filter(Boolean).join(' ');const time=document.createElement('small');time.textContent=`${seg.time||'—'} → ${seg.endTime||'进行中'} · ${seg.duration||'00:00:00'}`;const qth=document.createElement('small');qth.textContent=`QTH：${seg.liveQth||seg.registeredQth||'未记录'}`;const rec=document.createElement('small');qth.textContent+=[seg.localFix&&'本机 '+seg.localFix,seg.remoteFix&&'对方 '+seg.remoteFix,seg.device&&'设备 '+seg.device].filter(Boolean).map(x=>' · '+x).join('');rec.textContent=seg.recordingStatus?`录音：${seg.recordingStatus||'TX/RX 分轨'}`:'录音：无文件';item.append(top,speaker,radioFields(seg),time,qth,rec);$('qsoTalkTimeline').append(item);}
+  const list=$('qsoTalkTimeline');
+  for(const seg of segments){
+    const item=document.createElement('details');
+    item.className='qso-talk-item '+(seg.direction==='TX'?'tx':'rx');
+    item.dataset.seq=String(seg.id||seg.sequence);
+    const top=document.createElement('summary');top.className='qso-talk-item-top';
+    const dir=document.createElement('b');dir.textContent=seg.direction==='TX'?'TX':'RX';
+    const seq=document.createElement('span');seq.textContent='#'+String(seg.sequence||0).padStart(2,'0');
+    const speaker=document.createElement('strong');speaker.textContent=[seg.callsign||'未知台',seg.displayName].filter(Boolean).join(' ');
+    const time=document.createElement('time');time.textContent=seg.time||'—';
+    const duration=document.createElement('span');duration.textContent=seg.duration||'00:00:00';
+    const info=document.createElement('span');info.textContent=seg.gatewayId?'GW '+seg.gatewayId:'';
+    top.append(seq,dir,speaker,time,info,duration);
+    const timing=document.createElement('small');timing.textContent='结束时间 '+(seg.endTime||'进行中');
+    const qth=document.createElement('small');qth.textContent='QTH '+(seg.liveQth||seg.registeredQth||'未记录');
+    qth.textContent+=[seg.localFix&&'本机 '+seg.localFix,seg.remoteFix&&'对方 '+seg.remoteFix,seg.device&&'设备 '+seg.device].filter(Boolean).map(x=>' · '+x).join('');
+    const rec=document.createElement('small');rec.textContent='录音 '+(seg.recordingStatus||'无文件');
+    item.append(top,radioFields(seg),timing,qth,rec);list.append(item);
+  }
+  $('talkFirst').onclick=()=>{list.scrollTop=0;};
+  $('talkLast').onclick=()=>{list.scrollTop=list.scrollHeight;};
+  $('talkPrev').onclick=()=>{list.scrollTop-=Math.max(1,list.clientHeight-42);};
+  $('talkNext').onclick=()=>{list.scrollTop+=Math.max(1,list.clientHeight-42);};
+  $('talkScroll').oninput=e=>{list.scrollTop=e.target.valueAsNumber;};
+  list.onscroll=updateTimelineRange;
+  list.addEventListener('toggle',updateTimelineRange,true);
+  $('qsoOverview').ontoggle=updateTimelineRange;
+  updateTimelineRange();
+}
+function updateTimelineRange(){
+  const list=$('qsoTalkTimeline');
+  if(!list)return;
+  const rows=list.children,n=list.firstElementChild?.matches('details')?rows.length:0;
+  // Binary search avoids measuring every row on each scroll.
+  function firstAfter(y){
+    let l=0,h=n;
+    while(l<h){const m=(l+h)>>1;
+      if(rows[m].offsetTop+rows[m].offsetHeight<=y)l=m+1;else h=m;
+    }
+    return l;
+  }
+  const start=firstAfter(list.scrollTop),end=firstAfter(list.scrollTop+list.clientHeight-1);
+  $('qsoDetailSegmentCount').textContent=n?(start+1)+'–'+Math.min(end+1,n)+' / '+n+' 段':'0 段';
+  const bar=$('talkScroll');
+  const range=list.scrollHeight-list.clientHeight;
+  bar.disabled=range<=0;
+  bar.max=String(Math.max(1,range));bar.value=String(list.scrollTop);
+  bar.setAttribute('aria-valuetext',$('qsoDetailSegmentCount').textContent);
+  bar.style.setProperty('--thumb',Math.max(28,Math.floor(list.clientHeight*list.clientHeight/Math.max(1,list.scrollHeight)))+'px');
+  $('talkFirst').disabled=$('talkPrev').disabled=list.scrollTop<1;
+  $('talkLast').disabled=$('talkNext').disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;
 }
 function exportCsv(){
   const header=['记录类型','会话ID','开始时间','结束时间','方向','发言呼号','SrcID','DestID','GWID','Info','DMR ID','QTH','发言时长','本机呼号','协议','服务器','TG/目标','本机QTH','会话时长','录音','结果','本机坐标','对方坐标','对方设备'];
@@ -2113,7 +2203,7 @@ function bindEvents(){
   for(const id of ['agcToggle','audioAgc','swtxToggle','swrxToggle','noiseSuppression','echoCancellation','ipv6Toggle','ipv6Audio','mmdvmDirect'])$(id).addEventListener('change',()=>{if(id==='agcToggle')$('audioAgc').checked=$('agcToggle').checked;if(id==='audioAgc')$('agcToggle').checked=$('audioAgc').checked;if(id==='ipv6Toggle')$('ipv6Audio').checked=$('ipv6Toggle').checked;if(id==='ipv6Audio')$('ipv6Toggle').checked=$('ipv6Audio').checked;if(id==='swtxToggle')addSystem(`SWTX 软件发射路径：${$('swtxToggle').checked?'开启':'关闭'}（需通信核心支持）`);if(id==='swrxToggle')addSystem(`SWRX 软件接收路径：${$('swrxToggle').checked?'开启':'关闭'}（需通信核心支持）`);persist();});
   $('recordToggle').addEventListener('change',()=>{$('recordingEnabled').checked=$('recordToggle').checked;syncRecordingUI();persist();toast($('recordToggle').checked?'自动录音已启用：TX / RX 分轨':'自动录音已关闭');});$('recordingEnabled').addEventListener('change',()=>{$('recordToggle').checked=$('recordingEnabled').checked;syncRecordingUI();persist();});for(const id of ['recordUplink','recordDownlink','recordFormat','recordPath'])$(id).addEventListener('change',async()=>{
     flushTrack(true);persist();
-    if(id==='recordPath')$('recordHint').textContent=storageReport(await probeStorage());
+    if(id==='recordPath'||id==='recordFormat')$('recordHint').textContent=storageReport(await probeStorage());
   });
   bindStorageActions();bindDirectories();
   $('readBmProfile').onclick=()=>{
@@ -2125,10 +2215,17 @@ function bindEvents(){
   $('serverSearch').addEventListener('input',renderServers);$('qsoFilters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;qsoFilter=b.dataset.filter;$all('#qsoFilters button').forEach(x=>x.classList.toggle('selected',x===b));renderQso();});$('qsoSearch').addEventListener('input',renderQso);$('exportQso').onclick=exportCsv;
   $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=exportLogs;$('saveRetentionPolicy').onclick=saveRetentionPolicy;
   $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息；正式版需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
-  $('allowGps').onclick=requestGps;$('exitWithoutGps').onclick=exitWithoutGps;$('refreshLocation').onclick=refreshFix;if($('openOwnMap'))$('openOwnMap').onclick=()=>{if(mapOwnPosition){$('stationMapLocateOwn').click();$('stationMap').scrollIntoView({behavior:'smooth',block:'center'});}};if($('ipFallbackConsent')){$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';$('ipFallbackConsent').onchange=e=>{storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');if($('ipFallbackToggle'))$('ipFallbackToggle').checked=e.target.checked;};}if($('ipFallbackToggle')){$('ipFallbackToggle').checked=$('ipFallbackConsent')?.checked||false;$('ipFallbackToggle').onchange=e=>{if($('ipFallbackConsent'))$('ipFallbackConsent').checked=e.target.checked;storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');};}if($('locationBroadcastToggle'))$('locationBroadcastToggle').onchange=e=>{if(e.target.checked&&(state.gpsMode==='ip'||state.gpsMode!=='system'||coarseFix())){e.target.checked=false;showModal(`<span class="eyebrow">LOCATION ACCURACY</span><h2>当前定位精度不足以进行位置上报</h2><p>只有系统提供的有效高精度定位数据才可通过协议上报。IP 区域级估算或尚未取得精准坐标时，不会被伪装成 GPS 位置发送。</p><div class="modal-actions"><button class="primary-button" id="closeComponent">知道了</button></div>`);return;}if(e.target.checked){e.target.checked=false;showModal(`<span class="eyebrow">LOCATION BROADCAST</span><h2>确认实时上报本机位置</h2><p>启用后，若当前协议支持位置数据上报，本机经纬度会随位置变化通过无线电网络发送。其他电台、反射器或网络节点可能接收或保存这些信息；开发者无法控制第三方留存。</p><div class="modal-actions"><button class="primary-button" id="confirmLocationBroadcast">确认开启</button><button class="secondary-button" id="cancelLocationBroadcast">暂不开启</button></div>`);}else{addSystem('用户关闭本机实时位置上报');}};$('modalBackdrop').addEventListener('click',e=>{if(e.target===$('modalBackdrop'))closeModal();});document.addEventListener('click',async e=>{if(e.target.id==='closeComponent')closeModal();if(e.target.id==='confirmLocationBroadcast'){closeModal();if($('locationBroadcastToggle'))$('locationBroadcastToggle').checked=true;addSystem('用户已明确同意协议实时上报本机位置','WARN');toast('实时位置上报已启用');}if(e.target.id==='cancelLocationBroadcast'){closeModal();if($('locationBroadcastToggle'))$('locationBroadcastToggle').checked=false;}const reveal=e.target.closest('[data-reveal]');if(reveal){e.preventDefault();const input=$(reveal.dataset.reveal);input.type=input.type==='password'?'text':'password';}const ext=e.target.closest('[data-external-url]');if(ext){e.preventDefault();const url=ext.dataset.externalUrl;if(window.__TAURI__?.opener?.openUrl){try{await window.__TAURI__.opener.openUrl(url);}catch(err){toast(`无法打开系统浏览器：${String(err)}`,'error');}}else{window.open(url,'_blank','noopener,noreferrer');}}if(e.target.id==='showLicenseDetails'){openLicenseDetails();}});
+  $('allowGps').onclick=requestGps;$('exitWithoutGps').onclick=exitWithoutGps;$('refreshLocation').onclick=refreshFix;if($('openOwnMap'))$('openOwnMap').onclick=()=>{if(mapOwnPosition){$('stationMapLocateOwn').click();$('stationMap').scrollIntoView({behavior:'smooth',block:'center'});}};if($('ipFallbackConsent')){$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';$('ipFallbackConsent').onchange=e=>{storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');if($('ipFallbackToggle'))$('ipFallbackToggle').checked=e.target.checked;};}if($('ipFallbackToggle')){$('ipFallbackToggle').checked=$('ipFallbackConsent')?.checked||false;$('ipFallbackToggle').onchange=e=>{if($('ipFallbackConsent'))$('ipFallbackConsent').checked=e.target.checked;storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');};}
+  for(const id of ['txGps','locationBroadcastToggle'])$(id).onchange=e=>{
+    const on=e.target.checked;
+    $('txGps').checked=$('locationBroadcastToggle').checked=on;
+    addSystem(on?'DMR 发射时共享本机 GPS 已开启':'本次启动已关闭位置共享');
+    toast(on?'发射时将共享有效的本机坐标':'已关闭 GPS 共享');
+  };
+  $('modalBackdrop').addEventListener('click',e=>{if(e.target===$('modalBackdrop'))closeModal();});document.addEventListener('click',async e=>{if(e.target.id==='closeComponent')closeModal();const reveal=e.target.closest('[data-reveal]');if(reveal){e.preventDefault();const input=$(reveal.dataset.reveal);input.type=input.type==='password'?'text':'password';}const ext=e.target.closest('[data-external-url]');if(ext){e.preventDefault();const url=ext.dataset.externalUrl;if(window.__TAURI__?.opener?.openUrl){try{await window.__TAURI__.opener.openUrl(url);}catch(err){toast(`无法打开系统浏览器：${String(err)}`,'error');}}else{window.open(url,'_blank','noopener,noreferrer');}}if(e.target.id==='showLicenseDetails'){openLicenseDetails();}});
   $('fontScale').addEventListener('input',e=>applyFontScale(e.target.value));
   $('fontScale').addEventListener('change',persist);
-  $('fontReset').addEventListener('click',()=>{applyFontScale(100);persist();});
+  $('fontReset').addEventListener('click',()=>{applyFontScale(defaultState.fontScale);persist();});
   $('captureDevice').addEventListener('change',persist);$('credentialNetworkSelect').addEventListener('change',()=>{syncCredentialVisibility();persist();});if($('languageSelect'))$('languageSelect').addEventListener('change',()=>{persist();applyLanguage();updatePageHeading();toast(getLang()==='en'?'Language updated':'界面语言已更新');});if($('themeSelect'))$('themeSelect').addEventListener('change',()=>{persist();applyTheme();toast(getLang()==='en'?'Theme updated':'主题已更新');});$('playbackDevice').addEventListener('change',persist);$('modemType').addEventListener('change',persist);$('modemBaud').addEventListener('change',persist);
 }
 function renderDeviceResources(info){

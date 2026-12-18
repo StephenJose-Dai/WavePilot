@@ -1,0 +1,8 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "modelVersion": "5.0.0",
+  "dependencies": {
+    "libwavepilot.so": "file:./src/main/cpp/types/libwavepilot"
+  }
+}

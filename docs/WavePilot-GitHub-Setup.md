@@ -67,7 +67,9 @@ git push -u origin main
 
 Android 每组含 `armeabi-v7a`（ARM 32 位）、`arm64-v8a`（ARM 64 位）、`x86`、`x86_64`、`universal`。不确定架构就选同系列通用版。两组共用响应式界面，包名和数据目录独立。每个包会核对实际原生库架构、应用 ID、版本号、最低 SDK 和 APK 签名。最低 SDK 只代表安装门槛，实际使用还取决于 WebView、音频和定位能力。
 
-全选生成 33 个分发包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 APK、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
+原生 HAP 为可选开发者预览，默认关闭。请先查看[鸿蒙和 Apple 安装指南](HARMONY-NEXT.md)。
+
+全选生成 36 个包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 Android APK、2 个鸿蒙兼容 APK、1 个原生鸿蒙开发预览 HAP、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
 
 Windows 7 不在当前稳定 Rust 标准 Windows MSVC 目标支持范围内，本工作流采用 Windows 10 起的目标。Windows 11 要求 64 位处理器。这里没有配置 Windows Authenticode 代码签名，系统可能显示未知发布者。Tauri 更新验签与操作系统对应用发布者身份的认证分别配置。
 

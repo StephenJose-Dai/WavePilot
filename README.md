@@ -38,6 +38,7 @@
 | [Windows](https://stephenjose-dai.github.io/WavePilot/?device=Windows#downloads) | Windows 10 x86、x64、ARM64，Windows 11 x64、ARM64 | 运行对应的 NSIS EXE，需要 WebView2。当前不支持 Windows 7 |
 | [Windows 免安装](https://stephenjose-dai.github.io/WavePilot/?device=Portable#downloads) | x86、x64、ARM64 | 完整解压后运行 wavepilot.exe，仍需 WebView2 |
 | [Linux](https://stephenjose-dai.github.io/WavePilot/?device=Linux#downloads) | x86、x64、ARMv7、ARM64 | DEB、RPM、AppImage，含树莓派对应架构。玲珑 UAB 限 x64 和 ARM64，见[系统依赖](docs/manual.html#linux) |
+| [原生鸿蒙 NEXT](https://stephenjose-dai.github.io/WavePilot/?device=HarmonyNext#downloads) | 手机和平板 ARM64 · API 12+ | 独立 HAP，需签名和设备登记。详见[原生安装指南](docs/HARMONY-NEXT.md) |
 | [鸿蒙兼容设备](https://stephenjose-dai.github.io/WavePilot/?device=HarmonyOS#downloads) | 仅支持 APK 的设备 | HarmonyOS-APKCompat-Phone / Pad，与相应 Android 通用包相同，不含原生 HAP |
 | [macOS](https://stephenjose-dai.github.io/WavePilot/?device=macOS#downloads) | Intel 与 Apple Silicon | 打开 Universal DMG，拖入「应用程序」。默认本地签名，未公证 |
 | [iPhone](https://stephenjose-dai.github.io/WavePilot/?device=iPhone#downloads) | iOS 15+，ARM64 | iPhone 专用 IPA，默认需个人重签 |
@@ -79,7 +80,7 @@
 ### 节点、地图与桌面操作
 
 - **服务器与身份**　首次安装可浏览 9 种协议的 334 个内置节点。联网可同步目录，也可手动添加节点。IAX 需填写运营方提供的地址。DMR 登录后能否收到目标通话组的数据，取决于服务器路由和订阅情况。
-- **地图与位置**　控制台和位置页共用所选地图。加载失败时可点「重新加载」，不会改用其他地图服务。实时坐标与登记地址分开展示。缺少对方 GPS 时会显示登记地，解析成功后标记估算位置。系统与通联日志会记录获得的坐标。
+- **地图与位置**　控制台和位置页共用所选地图。加载失败时可点「重新加载」，不会改用其他地图服务。实时坐标与登记地址分开展示。缺少对方 GPS 时完整显示登记地，能确定所属地区时显示对应标记。**每次启动默认在 DMR 发射时共享有效的本机坐标**，可在发射按钮旁关闭。其他台站和节点可能保存坐标。系统与通联日志会记录获得的坐标。
 - **窗口与启动**　桌面自绘窗口支持置顶、最小化、最大化。点击 X 选「是」退出，选「否」隐藏到可用的托盘。开机自启与启动时自动连接分别设置，IPv6 优先默认开启。
 - **账户与隐私**　在「账户与身份」保存 API 凭据，可选记住对应节点密码。配置与通联日志分别加密存放。公网出口 IP 查询使用 ipify，失败时尝试 icanhazip。呼号、位置、地图及天气查询也可能请求第三方服务。请勿在 Issue 中公开密码、精确位置或令牌。
 
@@ -253,7 +254,9 @@ python tests/site.py
 
 正式发布前运行 `python scripts/setup-android.py` 生成免费的自签名密钥。把四项密钥配置到 GitHub Actions Secrets，并离线备份 JKS 与密码。完整操作见 [配置教程](docs/WavePilot-GitHub-Setup.md)。
 
-全选生成 33 个分发包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 APK、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
+原生 HAP 为可选开发者预览，默认关闭。请先查看[鸿蒙和 Apple 安装指南](docs/HARMONY-NEXT.md)。
+
+全选生成 36 个包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 Android APK、2 个鸿蒙兼容 APK、1 个原生鸿蒙开发预览 HAP、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
 - 客户端在「关于软件 → 软件更新」检查正式版，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。确认更新后才会下载或打开对应页面。
 - 开启桌面更新签名后，程序在安装前验证版本与签名。未配置时，用户通过系统下载安装。Android 使用同一签名升级，iPhone 与 iPad 仍需按签名渠道处理。
 - 下载中心和手册使用 GitHub Pages。首次在 **Settings → Pages → Deploy from a branch** 选择默认分支和 `/docs` 目录。下载页从 GitHub 的 Latest Release 读取实际附件，不需要维护下载 URL。

@@ -24,6 +24,10 @@ on:
         description: '构建 iPad IPA，默认由安装者重签'
         type: boolean
         default: true
+      harmony_next:
+        description: '原生 HarmonyOS NEXT 手机及平板 HAP（待签名，先配置官方 SDK 地址及 SHA-256）'
+        type: boolean
+        default: false
       linux:
         description: '构建 Linux DEB / RPM（x86、x64、ARMv7、ARM64）'
         type: boolean
@@ -58,6 +62,7 @@ env:
   INCLUDE_APPIMAGE: ${{ inputs.linux && inputs.appimage }}
   INCLUDE_LINGLONG: ${{ inputs.linux && inputs.linglong }}
   INCLUDE_LINUX: ${{ inputs.linux }}
+  INCLUDE_HARMONY_NEXT: ${{ inputs.harmony_next }}
   INCLUDE_IPAD: ${{ inputs.ipad }}
   INCLUDE_IPHONE: ${{ inputs.iphone }}
   IOS_SIGNED: ${{ inputs.apple_ad_hoc }}
@@ -95,6 +100,7 @@ jobs:
           "$RUNNER_TEMP/wav-test"
           cargo test --locked --manifest-path tests/radio/Cargo.toml
           cargo test --locked --manifest-path tests/feed/Cargo.toml
+          python tests/verify_release.py
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
 
       - name: Select map providers
@@ -202,6 +208,8 @@ jobs:
           elif [[ -z "$APPLE_ID" || -z "$APPLE_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
             unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
             echo "::warning::No notarization credentials."
+          else
+            echo "WP_VERIFY_NOTARIZATION=true" >> "$GITHUB_ENV"
           fi
           npm run tauri -- build --ci --target "$WP_TARGET" --bundles "$WP_BUNDLE"
       - name: Remove temporary map configuration
@@ -503,11 +511,19 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  harmony_next:
+    needs: prepare
+    if: inputs.harmony_next
+    uses: ./.github/workflows/harmony-next.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+
   publish:
-    needs: [prepare, desktop, android, apple, linux, linglong]
+    needs: [prepare, desktop, android, apple, linux, linglong, harmony_next]
     if: >-
       ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' &&
       needs.desktop.result == 'success' && needs.android.result == 'success' &&
+      (needs.harmony_next.result == 'success' || (!inputs.harmony_next && needs.harmony_next.result == 'skipped')) &&
       (needs.linux.result == 'success' || (!inputs.linux && needs.linux.result == 'skipped')) &&
       (needs.linglong.result == 'success' || ((!inputs.linux || !inputs.linglong) && needs.linglong.result == 'skipped')) &&
       (needs.apple.result == 'success' || (!inputs.ipad && !inputs.iphone && needs.apple.result == 'skipped')) }}

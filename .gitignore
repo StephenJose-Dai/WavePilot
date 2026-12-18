@@ -25,3 +25,10 @@ keystore.properties
 *.sqlite3-*
 
 /map-keys.local.json
+
+# Local HarmonyOS signing inputs
+*.p7b
+*.csr
+*.cer
+*.hap
+.hvigor/

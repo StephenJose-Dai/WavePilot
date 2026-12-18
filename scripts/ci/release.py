@@ -122,7 +122,7 @@ def configure(variant):
 
 def package_hashes():
     for package in sorted(OUT.iterdir()):
-        if package.name.endswith(('.AppImage','.uab','.zip','.apk','.ipa','.dmg','.exe','.rpm','.deb','.app.tar.gz')):
+        if package.name.endswith(('.AppImage','.uab','.zip','.apk','.hap','.ipa','.dmg','.exe','.rpm','.deb','.app.tar.gz')):
             with package.open('rb') as f:
                 digest=hashlib.file_digest(f,'sha256').hexdigest()
             (OUT/(package.name+'.sha256')).write_text(digest+'  '+package.name+'\n',encoding='ascii',newline='\n')
@@ -188,6 +188,9 @@ def locate_desktop(target,label):
         # -verify_arch consumes all following arguments as architecture names.
         sp.run(['lipo',str(exe),'-verify_arch','arm64','x86_64'],check=True)
         sp.run(['codesign','--verify','--deep','--strict',str(apps[0])],check=True)
+        if os.getenv('WP_VERIFY_NOTARIZATION')=='true':
+            sp.run(['xcrun','stapler','validate',str(apps[0])],check=True)
+            sp.run(['spctl','--assess','--type','execute',str(apps[0])],check=True)
         sp.run(['hdiutil','verify',str(files[0])],check=True)
         if os.getenv('WP_PUBLIC_KEY'):
             sp.run(['tar','-czf',str(OUT/(stem+'.app.tar.gz')),'-C',str(apps[0].parent),apps[0].name],
@@ -242,6 +245,12 @@ def assemble():
     iphone=os.getenv('INCLUDE_IPHONE')=='true'
     adhoc=os.getenv('IOS_SIGNED')=='true'
     files,inventory=expected(v,ipad,bool(pub),iphone,adhoc)
+    # Developer HAP requires device signing and must stay out of automatic updates.
+    if os.getenv('INCLUDE_HARMONY_NEXT')=='true':
+        from harmony import verify
+        name='WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-'+v['display']+'.hap'
+        verify(OUT/name,v)
+        inventory.add(name)
     entries=list(OUT.iterdir())
     require(all(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<2**31 for p in entries),
             'Unexpected empty, oversized or invalid artifact')

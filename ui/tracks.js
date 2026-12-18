@@ -1,11 +1,11 @@
 'use strict';
-// Ordered writes keep short turn changes and final WAV headers in sequence.
+// Ordered writes keep short turn changes and final audio headers in sequence.
 let writing=Promise.resolve(),track=null;
 function recordAudio(dir,samples){
   const seg=activeQsoSegment;
   if(seg?.direction!==dir||!samples?.length||!$('recordToggle').checked||!$(dir==='RX'?'recordDownlink':'recordUplink').checked)return;
   if(track&&track.seg!==seg)flushTrack(true);
-  if(!track)track={seg,session:activeQsoSession,folder:$('recordPath').value.trim(),pcm:[],id:makeHistoryId('audio')};
+  if(!track)track={seg,session:activeQsoSession,folder:$('recordPath').value.trim(),format:$('recordFormat').value||'wav',pcm:[],id:makeHistoryId('audio')};
   if(track.failed)return;
   track.pcm.push(...samples);
   if(track.pcm.length>=3840)flushTrack(false);
@@ -23,14 +23,14 @@ function flushTrack(finish){
   writing=writing.then(async()=>{
     if(t.failed)return;
     try{
-      let path=await invoke('record_pcm',{id,name:t.name,folder,pcm,finish});
+      let path=await invoke('record_pcm',{id,name:t.name,folder,format:t.format,pcm,finish});
       if(!path)throw Error('未返回录音路径');
       if(finish&&androidTree()){
         try{path=await treeOperation('save',path);}
         catch(e){
           path='私有备份 · '+path;
           if(storageProof){storageProof.recording=false;storageProof.error=errorText(e);}
-          addSystem('录音导出失败，已保留私有 WAV · '+errorText(e),'WARN');
+          addSystem('录音导出失败，已保留应用内录音 · '+errorText(e),'WARN');
           toast('录音保存在应用内，请重新授权录音目录','warn');
         }
       }
@@ -123,7 +123,7 @@ function paintRoster(){
     const tag=document.createElement('span'),current=person.key===speakerKey();
     tag.classList.toggle('speaking',current);
     tag.textContent=(current?'正在发言 · ':'')+(person.callsign||person.key)+' · '+
-      (!point?(knownPlace(person)?(placeState||'登记地解析中'):'等待位置'):point.source==='登记地估算'?'登记地估算':'定位');
+      (!point?(knownPlace(person)?(placeState||'登记地解析中'):'等待位置'):point.source==='登记地估算'?'登记地':'定位');
     if(!point&&knownPlace(person))tag.textContent+=' · '+person.registeredQth;
     if(point?.region)tag.textContent+=' · '+point.region.replace(/^登记地 · /,'');
     tag.title=point?.region||knownPlace(person)||'尚未收到定位或可解析的登记地';
@@ -234,7 +234,9 @@ async function showRegistered(participant){
   const approx=tdt||!xy?null:wgs84ToGcj02(lat,lon);
   const point=approx?{lat:2*lat-approx[0],lon:2*lon-approx[1],xy}:{lat,lon};
   const system=!xy?'WGS84':tdt?'天地图':'GCJ-02';
-  const region='登记地 · '+(xy?qth:offline.label+'（城市估算）');
+  // Geocoding supplies the pin only. Never replace the registered address with a city centroid label.
+  const city=!xy&&offline?.label&&!qth.includes(offline.label)?offline.label+' · ':'';
+  const region='登记地 · '+city+qth;
   rec.point={...point,stationKey:key,region,qth,system,callsign:participant.callsign,source:'登记地估算'};
   const label=coordinates({lon,lat},'登记地估算 '+system,null);
   const seg=qsoSegments.find(r=>r.sessionId===activeQsoSession?.id&&r.participantKey===key);

@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "tw.roc.wavepilot",
+    "vendor": "WavePilot",
+    "versionCode": 532182009,
+    "versionName": "26.12.18.2009",
+    "icon": "$media:icon",
+    "label": "$string:app_name"
+  }
+}

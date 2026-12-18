@@ -17,7 +17,7 @@
 <div class="overline">WAVEPILOT GUIDE</div><h1>使用手册</h1>
 <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="搜索章节或关键词" aria-label="搜索手册" autocomplete="off"></label>
 <div id="contents">
-<div><b>开始使用</b><a href="#intro">认识频航</a><a href="#windows">安装 Windows 版</a><a href="#linux">安装 Linux 版</a><a href="#mac">安装 macOS 版</a><a href="#apple">安装 iPhone 和 iPad 版</a><a href="#android">安装 Android 手机和平板版</a></div>
+<div><b>开始使用</b><a href="#intro">认识频航</a><a href="#windows">安装 Windows 版</a><a href="#linux">安装 Linux 版</a><a href="#mac">安装 macOS 版</a><a href="#apple">安装 iPhone 和 iPad 版</a><a href="#harmony">安装鸿蒙 NEXT 版</a><a href="#android">安装 Android 手机和平板版</a></div>
 <div><b>电台操作</b><a href="#connect">连接第一个节点</a><a href="#log">实时字段与通联记录</a><a href="#location">定位、地图与隐私</a><a href="#desktop">置顶、托盘与自启</a></div>
 <div><b>维护与开发</b><a href="#updates">软件更新</a><a href="#help">常见问题</a><a href="#build">编译与发布</a></div>
 </div>
@@ -66,6 +66,7 @@ ll-cli run tw.roc.wavepilot</code></pre>
 </article>
 <article id="mac">
 <h2>安装 macOS 版</h2>
+<p>维护者使用 Developer ID 签名并完成 Apple 公证后，用户可以直接下载 DMG 安装，无需 7 天重签。</p>
 <p class="lead">Intel 和 Apple Silicon 共用一份 <a href="index.html?device=macOS#downloads">Universal DMG</a>。下载中心提供的是直接分发版本。</p>
 <ol><li>下载 DMG 和同一 Release 下的校验文件，在终端核对 SHA-256。</li></ol>
 <pre><code>cd ~/Downloads
@@ -75,6 +76,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="apple">
 <h2>安装 iPhone 和 iPad 版</h2>
+<p>免费个人团队的描述文件有效期为 7 天。信任开发者不会延长有效期。若维护者已提供经审核的不公开上架链接，点击即可通过 App Store 安装，无需每周重签。</p>
 <p class="lead">选择 <a href="index.html?device=iPhone#downloads">iPhone 版</a> 或 <a href="index.html?device=iPad#downloads">iPad 版</a>。目标为 iOS 或 iPadOS 15 及以上的 ARM64 真机。两种设备使用独立的 IPA。</p>
 <div class="callout"><b>先看文件名</b>含 <code>Unsigned</code> 的文件是待签名安装包，Safari 下载完成后不能直接安装。公司受管设备可能还会禁止个人签名应用。</div>
 <h3>已有 IPA，用个人账户签名</h3>
@@ -83,6 +85,13 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p>在 Xcode 登录 Apple 账户，按 <a href="#build">编译指南</a> 初始化 iOS 工程。打开 Xcode 工程，在 Signing &amp; Capabilities 开启自动签名，选择自己的 Personal Team，改用唯一的 Bundle Identifier，选择已配对的真机并运行。免费团队的描述文件通常 7 天后过期，到期需重新签名。</p>
 <p>若维护者提供 Ad Hoc 签名包，只有已写入描述文件的设备才可使用，可由维护者通过 Apple Configurator 安装。不要向项目提交 Apple 账户密码、私钥或设备标识。<a href="https://developer.apple.com/support/compare-memberships/">查看 Apple 账户限制</a></p>
 <div class="pair"><a href="web/iphone.png"><img loading="lazy" src="web/iphone.png" alt="iPhone 浅色控制台预览"></a><a href="web/ipad.png"><img loading="lazy" src="web/ipad.png" alt="iPad 横屏控制台预览"></a></div>
+</article>
+<article id="harmony">
+<h2>安装鸿蒙 NEXT 版</h2>
+<p class="lead">使用纯血鸿蒙的手机和平板共用一个 ARM64 原生 HAP。旧版鸿蒙兼容 APK 仅适用于支持 Android 应用的系统。</p>
+<p><a href="index.html?device=HarmonyNext#downloads">鸿蒙 NEXT · 手机 / 平板通用 · HAP</a></p>
+<div class="callout">如果下载页提供官方安装链接，点开后按系统提示安装。如果只有 Unsigned HAP，请联系维护者登记设备，由维护者签名并通过 USB 安装。直接打开未签名的文件无法安装。调试资格到期后可能需要重新签名。</div>
+<p>当前预览版包含 DMR 通联和简洁定位图。首次启动时请允许定位和麦克风，只有发射时才采音。</p>
 </article>
 <article id="android">
 <h2>安装 Android 手机和平板版</h2>
@@ -116,9 +125,9 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="log">
 <h2>实时字段与通联记录</h2>
-<h3>查找录音</h3><p>在「音频与设备」开启自动录音，选择 TX 本机发射、RX 对方接收或两者。每次发言生成独立 WAV 文件（单声道 8 kHz、16 位），文件名包含日期时间、目标 ID、方向、呼号、台站 ID、序号和会话编号后缀。呼号尚未解析时以 ID 区分。可在通联详情及 CSV 中查看路径。</p>
-<p>Windows 和 Linux 默认保存到程序旁的 Recordings，无法写入时改用应用数据目录。macOS、手机和平板默认使用应用数据下的 Recordings。在「权限查看 → 检测存储和录音目录」查看路径。录音及导出文件未经加密，录制前请取得必要同意。</p>
-<p class="lead">一段连接可以有多位台站轮流发言。主记录概括整次会话，时间轴保留每一段发言及当时的标识。</p>
+<h3>查找录音</h3><p>在「音频与设备」开启自动录音，选择 TX 本机发射、RX 对方接收或两者。每次发言生成单独的 8 kHz 单声道文件，可选 WAV PCM 16 位（默认）、FLAC 无损压缩、AIFF PCM 16 位或 WAV G.711 μ-law。文件名包含日期时间、目标 ID、方向、呼号、台站 ID、序号和会话编号后缀。呼号尚未解析时以 ID 区分。可在通联详情及 CSV 中查看路径。</p>
+<p>在「音频与设备」可查看实际完整路径，用「恢复默认目录」重新按安装位置选择。Windows 和 Linux 默认保存到程序旁的 Recordings，无法写入时改用应用数据目录。macOS、手机和平板默认使用应用数据下的 Recordings。在「权限查看 → 检测存储和录音目录」查看路径。录音及导出文件未经加密，录制前请取得必要同意。</p>
+<p class="lead">一段连接可以有多位台站轮流发言。打开详情，拖动右侧滚动条或用翻页按钮查看发言。「最早」和「最新」可跳至两端。点击一行展开坐标、设备及录音路径，点「会话资料与参与台站」查看汇总。</p>
 <table><thead><tr><th>字段</th><th>如何理解</th></tr></thead><tbody><tr><td>Callsign</td><td>呼号，可能在收到源 ID 后补全。</td></tr><tr><td>SrcID</td><td>当前发言台站的源 ID。</td></tr><tr><td>DestID</td><td>本段目标 ID，可能是通话组或个人。</td></tr><tr><td>GWID</td><td>该帧报告的网关 ID，可能与发言者不同。</td></tr><tr><td>Info</td><td>例如 Slot2 Group 33 表示时隙 2、组呼、十六进制帧序号 33。组号看 DestID。</td></tr></tbody></table>
 <p>在控制台查看实时字段。无上报时显示空值或破折号。DMR 帧序号随发言变化，结束时保留最后一次有效值。</p>
 <figure><a href="web/log.png"><img loading="lazy" src="web/log.png" alt="按协议和 ID 筛选历史会话"></a></figure>
@@ -130,7 +139,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <h2>定位、地图与隐私</h2>
 <p>在「电台控制台」或「位置与地图」查看通联位置。两页共用视图，拖动或缩放后切换页面仍保留当前范围。选择「显示全部」恢复自动取景，选择「地图定位到本机」只看自己。</p>
 <p>地图高亮当前发言人。其他台站在各自最后一次发言结束后保留 5 分钟。本机定位不随发言结束而消失。Windows IP 仅表示区域估算，已授权但坐标过期时会继续等待新位置。</p>
-<ul><li>对方上报的有效定位优先。缺少定位时采用 RadioID 登记地，能解析到明确地区时显示估算点。设备型号仅在对方提供时显示。</li><li>桌面设备没有 GNSS 时可明确同意 IP 区域估算。估算结果无法代表精确位置。</li><li>底图与天气需要联网。没有加载出底图时，先检查网络再点重新加载。</li><li>通联记录在本机保存，系统和通联日志保留经度、纬度及已知的水平精度。DMR 位置共享默认关闭，在「位置与地图」确认开启后，发射时会发送本机 GPS。其他人可能保存这些信息，节点也可能过滤它们。呼号查询、天气、地图和区域解析可能使用外部服务。</li></ul>
+<ul><li>对方上报的有效定位优先。没有实时位置时显示完整的 RadioID 登记地。标记代表登记地区，不能确定具体街道或当前所在位置。设备型号仅在对方提供时显示。</li><li>桌面设备没有 GNSS 时可明确同意 IP 区域估算。估算结果无法代表精确位置。</li><li>底图与天气需要联网。没有加载出底图时，先检查网络再点重新加载。</li><li>通联记录在本机保存，系统和通联日志保留经度、纬度及已知的水平精度。每次启动默认开启 DMR 发射时共享本机 GPS。可在发射按钮旁或「位置与地图」关闭。IP 区域、过期或精度不足的位置不发送。其他人可能保存这些信息，节点也可能过滤它们。呼号查询、天气、地图和区域解析可能使用外部服务。</li></ul>
 <p>在双地图版的地图工具栏选择高德或天地图，启动时默认高德。单地图版没有选择框。支持卫星的地图显示「卫星影像」，再次点击可返回标准图。加载失败时请检查网络和密钥，再点「重新加载」。</p>
 <p>「设备状态」分别查询公网 IPv4 和 IPv6。检测服务依次为 ipify、icanhazip、ident.me。单项失败时约 30 秒后补查一次。手动直连检测只在本次查询绕过系统代理，会向检测服务提供直连 IPv6 出口。日志可能包含出口地址。</p>
 <p>分享日志前，请移除公网 IP、精确坐标、真实账户、密码和令牌。</p>

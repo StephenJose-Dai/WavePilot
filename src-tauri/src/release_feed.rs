@@ -157,6 +157,8 @@ pub fn evaluate(
                 let ext = if ext == "appimage" { "AppImage" } else { ext };
                 format!("WavePilot-Linux-{cpu}-{label}.{ext}")
             }
+            "harmony-phone" => format!("WavePilot-HarmonyOS-APKCompat-Phone-{label}.apk"),
+            "harmony-pad" => format!("WavePilot-HarmonyOS-APKCompat-Pad-{label}.apk"),
             "windows-i686" => format!("WavePilot-Windows-x86-{label}.exe"),
             "windows-x86_64" => format!("WavePilot-Windows-x64-{label}.exe"),
             "windows-aarch64" => format!("WavePilot-Windows-arm64-{label}.exe"),

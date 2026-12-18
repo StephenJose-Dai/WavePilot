@@ -177,6 +177,8 @@ pub fn start_link(
 
 #[tauri::command]
 pub async fn stop_link(state: State<'_, Session>) -> Result<(), String> {
+    #[cfg(windows)]
+    crate::microphone::stop(None);
     let worker = state.0.lock().map_err(|_| "会话不可用")?.take();
     if let Some(worker) = worker {
         worker.cancel.store(true, Ordering::Release);
@@ -225,4 +227,32 @@ pub async fn codec_check() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(protocol::dmr_audio::selftest)
         .await
         .map_err(|_| "声码器自检异常".to_owned())
+}
+
+#[tauri::command]
+pub async fn windows_input(
+    window: tauri::WebviewWindow,
+    state: State<'_, Session>,
+    op: String,
+    id: String,
+    device: String,
+    token: String,
+) -> Result<serde_json::Value, String> {
+    if window.label() != "main" {
+        return Err("仅主窗口可操作录音设备".into());
+    }
+    if matches!(op.as_str(), "start" | "read") {
+        let active = state.0.lock().map_err(|_| "无会话")?;
+        if !active.as_ref().is_some_and(|w| w.token == token && !w.cancel.load(Ordering::Acquire)) {
+            return Err("连接已改变".into());
+        }
+    }
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::microphone::action(op, id, device))
+        .await.map_err(|_| "主机录音任务失败".to_owned())?;
+    #[cfg(not(windows))]
+    {
+        let _ = (device,id);
+        Err("此系统使用系统音频接口".into())
+    }
 }

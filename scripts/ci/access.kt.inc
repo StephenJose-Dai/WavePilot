@@ -39,14 +39,20 @@
       throw e
     }
   }
-  private fun exportWav(tree:android.net.Uri,path:String):String {
+  private fun exportRecording(tree:android.net.Uri,path:String):String {
     val src=java.io.File(path).canonicalFile
-    check(src.name.matches(Regex("WP-[A-Za-z0-9_-]+[.]wav")) && src.length()>44)
+    check(src.name.matches(Regex("WP-[A-Za-z0-9_-]+[.](wav|flac|aiff)")) && src.length()>44)
     check(src.parentFile?.name=="Recordings" && src.path.startsWith(dataDir.canonicalPath+java.io.File.separator))
     val cr=contentResolver
     val id=android.provider.DocumentsContract.getTreeDocumentId(tree)
     val parent=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,id)
-    val dest=checkNotNull(android.provider.DocumentsContract.createDocument(cr,parent,"audio/wav",src.name))
+    val mime=when(src.extension){
+      "wav" -> "audio/wav"
+      "flac" -> "audio/flac"
+      "aiff" -> "audio/x-aiff"
+      else -> error("Invalid audio type")
+    }
+    val dest=checkNotNull(android.provider.DocumentsContract.createDocument(cr,parent,mime,src.name))
     try {
       val original=java.security.MessageDigest.getInstance("SHA-256")
       val duplicate=java.security.MessageDigest.getInstance("SHA-256")
@@ -90,7 +96,7 @@
         try {
           val tree=selected ?: treePrefs.getString("tree",null)?.let {android.net.Uri.parse(it)}
           if(tree==null)send(false,"请先选择录音文件夹并允许访问")
-          else send(true,if(cmd=="save")exportWav(tree,req.getString("path")) else folderCheck(tree,selected!=null))
+          else send(true,if(cmd=="save")exportRecording(tree,req.getString("path")) else folderCheck(tree,selected!=null))
         } catch(_:Exception){send(false,"录音文件夹不可读写，请重新授权可写的本地文件夹")}
       }
     }

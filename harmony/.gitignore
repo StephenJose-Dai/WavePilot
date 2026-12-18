@@ -1,0 +1,15 @@
+**/.hvigor/
+**/.idea/
+**/build/
+**/oh_modules/
+**/oh-package-lock.json5
+**/local.properties
+entry/libs/
+entry/src/main/resources/rawfile/
+**/*.p7b
+**/*.cer
+**/*.csr
+**/*.hap
+**/*.app
+**/*.jks
+**/.cxx/

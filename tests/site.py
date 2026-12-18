@@ -19,6 +19,31 @@ def response(mode):
     assets=inventory if mode!='missing' else {n for n in inventory if not n.endswith('.ipa')}
     return dict(tag_name=v['tag'],draft=False,prerelease=mode=='prerelease',assets=[
         dict(name=n,state='uploaded',size=1024*512,browser_download_url='https://untrusted.invalid/'+n) for n in assets])
+def native_downloads(browser):
+    name='WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-'+v['display']+'.hap'
+    for language in ('','zh-TW','en'):
+        url=(ROOT/'docs'/language/'index.html').as_uri()+'?device=HarmonyNext'
+        for present in (False,True):
+            if present: inventory.update([name,name+'.sha256'])
+            p=launch(browser,390)
+            p.goto(url)
+            p.wait_for_selector('#extras')
+            link=p.locator('#download')
+            assert p.locator('#howto').get_attribute('href').endswith('#harmony')
+            if present:
+                assert link.get_attribute('href').endswith(name)
+                assert p.locator('#checksum').get_attribute('href').endswith(name+'.sha256')
+                inventory.difference_update([name,name+'.sha256'])
+            else:
+                assert link.get_attribute('href') is None
+            p.evaluate("window.WavePilotInstallLinks={iPhone:'https://apps.apple.com/app/id123',iPad:'https://apps.apple.com.invalid/'}")
+            p.click('[data-device="iPhone"]')
+            assert link.get_attribute('href')=='https://apps.apple.com/app/id123'
+            p.click('[data-device="iPad"]')
+            assert 'invalid' not in link.get_attribute('href')
+            p.close()
+    ok(True,'3 languages · HAP with checksum, missing HAP, official and invalid links')
+
 def launch(b,width,mode='live'):
     p=b.new_page(viewport=dict(width=width,height=870))
     p.set_default_timeout(4500)
@@ -71,7 +96,7 @@ def book(b):
             p.evaluate('hash=>location.hash=hash',anchor)
             p.wait_for_selector(anchor+':visible')
             assert fit(p),(anchor,w)
-        ok(p.locator('article:visible').count()==1 and p.locator('article').count()==13,'all 13 chapters '+str(w))
+        ok(p.locator('article:visible').count()==1 and p.locator('article').count()==14,'all 14 chapters '+str(w))
         p.fill('#query','GWID')
         p.press('#query','Enter')
         p.wait_for_selector('#log:visible')
@@ -91,6 +116,7 @@ def book(b):
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
+        native_downloads(browser)
         downloads(browser)
         book(browser)
         for w in [320,768,1440]:

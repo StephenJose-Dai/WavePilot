@@ -1,5 +1,6 @@
 """Prepare fresh Tauri mobile projects and validate the actual package payloads."""
 import base64
+from datetime import datetime, timezone, timedelta
 import os
 from pathlib import Path
 import plistlib
@@ -145,6 +146,40 @@ def apple_init(device):
         NSLocalNetworkUsageDescription='用于连接用户配置的局域网电台节点。')
     infos[0].write_bytes(plistlib.dumps(info))
 
+def check_adhoc(profile, identifier, team='', now=None):
+    """Reject personal-development, expired, enterprise or unrelated profiles."""
+    now = now or datetime.now(timezone.utc)
+    entitlements = profile.get('Entitlements', {})
+    require(profile.get('ProvisionedDevices') and not profile.get('ProvisionsAllDevices')
+            and entitlements.get('get-task-allow') is False,
+            'Use an Ad Hoc distribution profile with registered devices')
+    require(not team or team in profile.get('TeamIdentifier', []), 'Apple team mismatch')
+    ids = {prefix+'.'+identifier for prefix in profile.get('ApplicationIdentifierPrefix', [])}
+    require(entitlements.get('application-identifier') in ids, 'Provisioning profile does not match this app')
+    expiration = profile.get('ExpirationDate')
+    require(isinstance(expiration, datetime), 'Missing provisioning profile expiration')
+    if expiration.tzinfo is None:
+        expiration = expiration.replace(tzinfo=timezone.utc)
+    require(expiration > now, 'Expired Ad Hoc profile. Renew and rebuild the IPA.')
+    return expiration
+
+
+def inspect_adhoc(app, identifier):
+    sp.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
+    profile=plistlib.loads(sp.check_output(['security','cms','-D','-i',app/'embedded.mobileprovision']))
+    expiration=check_adhoc(profile, identifier, os.getenv('APPLE_DEVELOPMENT_TEAM',''))
+    with TemporaryDirectory() as tmp:
+        prefix=Path(tmp)/'signing'
+        sp.run(['codesign','-d','--extract-certificates',str(prefix),str(app)],check=True)
+        cert=Path(str(prefix)+'0').read_bytes()
+        require(cert in profile.get('DeveloperCertificates', []),'Distribution certificate not in profile')
+        end=sp.check_output(['openssl','x509','-inform','der','-noout','-enddate'], input=cert).decode().strip()
+        cert_end=datetime.strptime(end.split('=',1)[1],'%b %d %H:%M:%S %Y GMT').replace(tzinfo=timezone.utc)
+        expiration=min(expiration,cert_end)
+        require(expiration>datetime.now(timezone.utc),'Expired distribution certificate')
+    return profile, expiration
+
+
 def apple_collect(device):
     signed=os.environ.get('IOS_SIGNED')=='true'
     family={'iphone':1,'ipad':2}[device]
@@ -167,10 +202,14 @@ def apple_collect(device):
             with TemporaryDirectory() as tmp:
                 sp.run(['/usr/bin/ditto','-x','-k',paths[0],tmp],check=True)
                 app=Path(tmp)/prefix
-                sp.run(['codesign','--verify','--deep','--strict',str(app)],check=True)
-                profile=plistlib.loads(sp.check_output(['security','cms','-D','-i',app/'embedded.mobileprovision']))
-                require(profile.get('ProvisionedDevices') and not profile['Entitlements'].get('get-task-allow'),
-                        'Use an Ad Hoc distribution profile with registered devices')
+                _,expires=inspect_adhoc(app, info['CFBundleIdentifier'])
+                message=f"{device} Ad Hoc · 请在 {expires:%Y-%m-%d %H:%M UTC} 之前更新证书或描述文件并重新分发"
+                print(message)
+                if expires-datetime.now(timezone.utc)<timedelta(days=30):
+                    print('::warning::'+message)
+                if os.getenv('GITHUB_STEP_SUMMARY'):
+                    with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as summary:
+                        print(message,file=summary)
     OUT.mkdir(exist_ok=True)
     shutil.copyfile(paths[0],OUT/apple_filename(device,version()['display'],signed))
 

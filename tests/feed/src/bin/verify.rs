@@ -3,7 +3,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde_json::Value;
-use std::{env, fs, path::Path};
+use std::{collections::BTreeSet, env, fs, path::Path};
 use wavepilot_feed_tests::{evaluate, normalize};
 
 fn decode(s: &str) -> String {
@@ -21,25 +21,59 @@ fn main() {
     let public = (!key.trim().is_empty())
         .then(|| PublicKey::decode(&decode(&key)).expect("invalid public key"));
     let downloads = manifest["downloads"].as_object().unwrap();
-    let ipad = env::var("INCLUDE_IPAD").as_deref() == Ok("true");
-    let iphone = env::var("INCLUDE_IPHONE").as_deref() == Ok("true");
+    // Check identities, including compatibility packages. One universal DMG
+    // serves two update targets, so counting files is insufficient.
+    let enabled = |name: &str, default: bool| env::var(name).map_or(default, |v| v == "true");
+    let mut expected: BTreeSet<String> = [
+        "windows-i686",
+        "windows-x86_64",
+        "windows-aarch64",
+        "darwin-x86_64",
+        "darwin-aarch64",
+        "portable-x86",
+        "portable-x64",
+        "portable-arm64",
+        "harmony-phone",
+        "harmony-pad",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    for kind in ["android", "androidpad"] {
+        for abi in ["armeabi-v7a", "arm64-v8a", "x86", "x86_64", "universal"] {
+            expected.insert(format!("{kind}-{abi}"));
+        }
+    }
+    for kind in ["ipad", "iphone"] {
+        if enabled(&format!("INCLUDE_{}", kind.to_uppercase()), false) {
+            expected.insert(format!("{kind}-arm64"));
+        }
+    }
+    if enabled("INCLUDE_LINUX", true) {
+        for arch in ["x86", "x64", "armv7", "arm64"] {
+            for ext in ["deb", "rpm", "appimage", "uab"] {
+                if ext == "appimage" && !enabled("INCLUDE_APPIMAGE", true) {
+                    continue;
+                }
+                if ext == "uab"
+                    && (!matches!(arch, "x64" | "arm64") || !enabled("INCLUDE_LINGLONG", true))
+                {
+                    continue;
+                }
+                expected.insert(format!("linux-{arch}-{ext}"));
+            }
+        }
+    }
+    let actual: BTreeSet<_> = downloads.keys().cloned().collect();
     assert_eq!(
-        downloads.len(),
-        18 + (if std::env::var("INCLUDE_LINUX").as_deref() == Ok("false") {
-            0
-        } else {
-            8 + 4 * usize::from(env::var("INCLUDE_APPIMAGE").as_deref() != Ok("false"))
-                + 2 * usize::from(env::var("INCLUDE_LINGLONG").as_deref() != Ok("false"))
-        }) + usize::from(ipad)
-            + usize::from(iphone)
+        actual, expected,
+        "release download targets do not match the selected platforms"
     );
-    assert_eq!(downloads.contains_key("iphone-arm64"), iphone);
     let adhoc = env::var("IOS_SIGNED").as_deref() == Ok("true");
     assert_eq!(
         manifest["appleSigning"],
         if adhoc { "ad-hoc" } else { "unsigned" }
     );
-    assert_eq!(downloads.contains_key("ipad-arm64"), ipad);
     for (target, file) in downloads {
         let offer = evaluate(
             &manifest,

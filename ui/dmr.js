@@ -6,50 +6,70 @@ $('captureDevice').addEventListener('change',()=>{
   selectedRedirect=$('captureDevice').selectedOptions[0]?.dataset.redirected==='1'?$('captureDevice').value:'';
   if(shell.os==='windows')void syncMicInputs();
 });
-const remoteAudio=label=>/remote audio|remote desktop|远程音频|遠端音訊|遠端音效|远程桌面|\brdp\b/i.test(label||'');
+const remoteAudio=label=>/remote audio|remote desktop|remote sound|远程音频|遠端音訊|遠端音效|远程桌面|遠端桌面|\brdp\b|anydesk|teamviewer|rustdesk|todesk|向日葵|sunlogin|splashtop|parsec|citrix|vmware virtual microphone/i.test(label||'');
+const nativeLabel=s=>s.toLowerCase().replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i,'').trim();
+function winInput(op,c){
+  return invoke(shell.os==='harmony'?'mic':'windows_input',{op,id:c?.nativeId||'',device:c?.device||'',token:c?.args.token||''});
+}
 async function syncMicInputs(){
   const serial=++inputSerial,box=$('captureDevice');
-  let inputs,outputs=false;
-  try{
-    const devices=await bounded(navigator.mediaDevices.enumerateDevices(),3500);
-    outputs=devices.some(d=>d.kind==='audiooutput');
-    inputs=devices.filter(d=>d.kind==='audioinput');
-  }catch{inputs=null;}
+  const [devices,native]=await Promise.all([
+    bounded(Promise.resolve().then(()=>navigator.mediaDevices.enumerateDevices()),3500).catch(()=>[]),
+    shell.os==='windows'?bounded(winInput('list'),3500).catch(()=>[]):[]
+  ]);
   if(serial!==inputSerial)return true;
-  speakerFound=outputs;
-  setPermissionRow('speaker',outputs?'可用':'应用已允许 · 系统管理');
-  const choices=(inputs||[]).filter(d=>d.deviceId&&!['communications','default'].includes(d.deviceId));
+  speakerFound=devices.some(d=>d.kind==='audiooutput');
+  setPermissionRow('speaker',speakerFound?'可用':'应用已允许 · 系统管理');
+  const web=devices.filter(d=>d.kind==='audioinput');
+  const nativeInputs=Array.isArray(native)?native.filter(d=>d.deviceId?.startsWith('wasapi:')&&d.label):[];
+  const named=web.filter(d=>d.deviceId&&d.label&&!['communications','default'].includes(d.deviceId));
+  const choices=[...named];
+  // Preserve independent endpoints with identical labels, but merge WebView /
+  // WASAPI representations of the same device. Keep its native ID for fallback.
+  const fallback=new Map();
+  for(const d of nativeInputs){
+    const match=named.find(x=>!fallback.has(x.deviceId)&&nativeLabel(x.label)===nativeLabel(d.label));
+    if(match)fallback.set(match.deviceId,d.deviceId);
+    else choices.push(d);
+  }
   const local=choices.filter(d=>!remoteAudio(d.label));
   const remote=choices.filter(d=>remoteAudio(d.label));
-  const redirected=inputs?.some(d=>remoteAudio(d.label));
-  // Some RDP hosts expose the recording endpoint only under a role alias.
-  if(redirected&&!remote.length){
-    const alias=inputs.find(d=>d.deviceId&&remoteAudio(d.label));
+  if(!remote.length){
+    const alias=web.find(d=>d.deviceId&&remoteAudio(d.label));
     if(alias)remote.push(alias);
   }
-  const selected=box.value||state.captureDevice;
-  const options=local.map((d,i)=>new Option(d.label||('麦克风 '+(i+1)),d.deviceId));
-  if(!redirected&&inputs?.length)options.unshift(new Option('系统默认麦克风',''));
-  if(!options.length)options.push(new Option(remote.length?'请选择远程桌面输入':'未检测到输入设备',''));
-  for(const d of remote){
-    const option=new Option('远程桌面输入 · '+d.label,d.deviceId);
-    option.dataset.redirected='1';options.push(option);
+  if(!local.length){
+    const alias=web.find(d=>d.deviceId&&d.label&&!remoteAudio(d.label));
+    if(alias)local.push(alias);
   }
+  if(!local.length&&!remote.length&&web.length){
+    const alias=web.find(d=>d.label)||web[0];
+    local.push({deviceId:alias.deviceId||'',label:alias.label||'系统默认麦克风'});
+  }
+  const selected=box.value||state.captureDevice,options=[];
+  for(const d of [...local,...remote]){
+    const redirected=remote.includes(d);
+    const option=new Option((redirected?'远程桌面输入 · ':'本机 · ')+d.label,d.deviceId);
+    if(redirected)option.dataset.redirected='1';
+    if(fallback.has(d.deviceId))option.dataset.fallback=fallback.get(d.deviceId);
+    options.push(option);
+  }
+  if(!local.length)options.unshift(new Option(remote.length?'请选择远程桌面输入':'未检测到输入设备',''));
   box.replaceChildren(...options);
   if(!remote.some(d=>d.deviceId===selectedRedirect))selectedRedirect='';
   if(selectedRedirect)box.value=selectedRedirect;
   else if(local.some(d=>d.deviceId===selected))box.value=selected;
-  inputProblem=!inputs?'暂时无法枚举输入设备':!inputs.length?
-    (shell.remoteSession?'远程桌面未提供录音输入，请检查音频重定向':'未检测到麦克风，请检查声音输入'):
-    redirected&&!box.value?(remote.length?'请在音频与设备中选择远程桌面输入':'远程桌面未提供可选择的输入'):'';
+  inputProblem=local.length||selectedRedirect?'':remote.length?'请在音频与设备中选择远程桌面输入':
+    shell.remoteSession?'远程会话未提供可用麦克风，请检查主机声音设置和音频重定向':'未检测到麦克风，请检查声音输入';
   $('deviceStatus').textContent=inputProblem||('当前输入 · '+box.selectedOptions[0].textContent);
-  $('inputHelp').hidden=!inputProblem&&!redirected;
-  $('inputAdvice').textContent=(redirected||shell.remoteSession)?
-    '优先使用主机输入。要使用控制端麦克风，请在远程桌面连接 → 本地资源 → 远程音频设置中选择“从这台计算机录制”，重新连接后在此选择远程桌面输入。':inputProblem;
+  $('inputHelp').hidden=!inputProblem&&!remote.length&&!shell.remoteSession;
+  $('inputAdvice').textContent=(remote.length||shell.remoteSession)?
+    '优先使用运行 WavePilot 的主机麦克风。若其未出现在本会话中，请检查主机的声音输入。使用控制端麦克风需在远程桌面连接 → 本地资源 → 远程音频设置中选择“从这台计算机录制”，重新连接后在此选择。':inputProblem;
   paintDmr();
   if(currentPage==='permissions')void refreshAccess();
-  return !!(redirected&&!box.value);
+  return !!(remote.length&&!local.length&&!selectedRedirect);
 }
+$('refreshInputs').onclick=()=>syncMicInputs();
 window.addEventListener('focus',()=>{
   if(shell.os==='windows'&&!$('gpsGate').classList.contains('visible')&&!capture)void syncMicInputs();
 });
@@ -64,8 +84,8 @@ function measureLevel(samples){
   return Math.min(1,Math.sqrt(sum/samples.length)*3);
 }
 function paintDmr(){
-  $('micStatus').textContent=capture?.stream?'采音中':'未采音';
-  $('audioPermissionStatus').textContent=capture?.stream?'正在发射采音':'仅点击开始发射时采音';
+  $('micStatus').textContent=(capture?.stream||capture?.nativeLive)?'采音中':'未采音';
+  $('audioPermissionStatus').textContent=(capture?.stream||capture?.nativeLive)?'正在发射采音':'仅点击开始发射时采音';
   const b=$('pttButton'),ready=connected&&dmrReady&&!quitting;
   const active=!!capture||transmitting;
   const enabled=ready&&$('swtxToggle').checked;
@@ -142,6 +162,7 @@ function endCapture(){
   if(!c)return;
   if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
   c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
+  if(c.nativeId)winInput('stop',c).catch(()=>{});
   c.context.close().catch(()=>{});
   invoke('dmr_pcm',{...c.args,pcm:[]}).catch(()=>{});
   paintDmr();
@@ -149,15 +170,44 @@ function endCapture(){
 function closeDmr(){
   dmrReady=false;endCapture();resetPlayback();rxNode=null;openingRx=false;speaker?.close().catch(()=>{});speaker=null;cursor=0;
 }
+function txPosition(){
+  const age=Date.now()-fixTimestamp;
+  if(!$('locationBroadcastToggle').checked||waitingForFix||hostStatus||state.gpsMode!=='system'||
+    ![state.gpsLat,state.gpsLon,gpsAccuracy,age].every(Number.isFinite)||
+    Math.abs(state.gpsLat)>90||Math.abs(state.gpsLon)>180||gpsAccuracy<=0||coarseFix()||age<0||age>30000)return null;
+  return [state.gpsLat,state.gpsLon,gpsAccuracy];
+}
+function sendTx(c,pcm){
+  if(c!==capture||document.hidden||linkToken!==c.args.token){if(c===capture)stopTransmit();return;}
+  if(c.pending>4){stopTransmit();toast('音频队列拥堵，发射已停止','error');return;}
+  c.pending++;
+  invoke('dmr_pcm',{...c.args,pcm,position:txPosition()}).catch(e=>{
+    if(c===capture){stopTransmit();toast(errorText(e),'error');}
+  }).finally(()=>c.pending--);
+}
+async function captureNative(c,device){
+  c.nativeId=makeHistoryId('mic');c.device=device;
+  let op='start';
+  while(c===capture){
+    const samples=await winInput(op,c);
+    if(c!==capture){winInput('stop',c).catch(()=>{});return;}
+    if(!Array.isArray(samples)||samples.length!==480)throw Error('主机输入设备未返回有效音频');
+    if(op==='start'){c.nativeLive=true;paintDmr();op='read';}
+    txMeter=measureLevel(samples.map(v=>v/32768));
+    const gain=Number($('micGain').value)/50;
+    sendTx(c,samples.map(v=>Math.max(-32768,Math.min(32767,Math.round(v*gain)))));
+  }
+}
 async function toggleDmr(){
   if(capture||transmitting){stopTransmit();return;}
   if(document.hidden||$('gpsGate').classList.contains('visible')||!connected||!dmrReady||!$('swtxToggle').checked)return;
   let c;
   try{
-    c={context:new (window.AudioContext||window.webkitAudioContext)(),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
+    c={pending:0,context:new (window.AudioContext||window.webkitAudioContext)(),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
     resetPlayback();capture=c;paintDmr();
     await c.context.resume();
     if(c!==capture)return;
+    if(shell.os==='harmony'){await captureNative(c,'system');return;}
     let id='';
     if(shell.os==='windows'){
       const status=await readMicrophoneStatus();
@@ -173,8 +223,17 @@ async function toggleDmr(){
       id=$('captureDevice').value;
     }
     const allowRemote=!!id&&id===selectedRedirect;
-    const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
-      noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
+    if(id.startsWith('wasapi:')){await captureNative(c,id);return;}
+    const fallback=$('captureDevice').selectedOptions[0]?.dataset.fallback;
+    let stream;
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
+      noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});}
+    catch(e){
+      if(c===capture&&fallback&&['NotReadableError','NotFoundError','OverconstrainedError'].includes(e.name)){
+        await captureNative(c,fallback);return;
+      }
+      throw e;
+    }
     if(c!==capture||linkToken!==c.args.token){stream.getTracks().forEach(t=>t.stop());return;}
     c.stream=stream;
     const audioTrack=stream.getAudioTracks()[0];
@@ -185,7 +244,7 @@ async function toggleDmr(){
     stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
     c.source=c.context.createMediaStreamSource(stream);
     const proc=c.proc=c.context.createScriptProcessor(1024,1,1);
-    let phase=0,sum=0,count=0,pcm=[],pending=0;
+    let phase=0,sum=0,count=0,pcm=[];
     proc.onaudioprocess=e=>{
       if(c!==capture)return;
       txMeter=measureLevel(e.inputBuffer.getChannelData(0));
@@ -197,11 +256,7 @@ async function toggleDmr(){
         pcm.push(Math.max(-32768,Math.min(32767,Math.round(sum/count*32767*gain))));
         count=0;sum=0;
         if(pcm.length===480){
-          if(pending>4){stopTransmit();toast('音频队列拥堵，发射已停止','error');return;}
-          pending++;
-          invoke('dmr_pcm',{...c.args,pcm,position:$('locationBroadcastToggle').checked&&state.gpsMode==='system'&&gpsAccuracy>0&&!coarseFix()&&Date.now()-fixTimestamp<=30000?[state.gpsLat,state.gpsLon,gpsAccuracy]:null}).catch(e=>{
-            if(c===capture){stopTransmit();toast(errorText(e),'error');}
-          }).finally(()=>pending--);
+          sendTx(c,pcm);
           pcm=[];
         }
       }

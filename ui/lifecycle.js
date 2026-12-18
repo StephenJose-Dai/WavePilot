@@ -1,7 +1,7 @@
 'use strict';
 const nativeApp=Boolean(window.__TAURI__?.core?.invoke);
 const invoke=(command,params={})=>window.__TAURI__.core.invoke(command,params);
-const mobileDevice=/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||
+const mobileDevice=/Android|iPhone|iPad|iPod|Mobile|OpenHarmony|HarmonyOS/i.test(navigator.userAgent)||
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let shell={desktop:!mobileDevice,tray:false,maximized:false};
 let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken='',loginTimer,retryTimer;
@@ -364,6 +364,8 @@ async function disconnectLink(reason='已断开连接',log=true){
   finally{stopping=false;}
 }
 async function startAccessCheck(){
+  $('refreshInputs').hidden=shell.os!=='windows';
+  $('restoreFolder').hidden=!shell.desktop;
   $('recordPath').readOnly=!shell.desktop;
   if(!shell.desktop)$('recordPath').value='Recordings/';
   lockGate(true);

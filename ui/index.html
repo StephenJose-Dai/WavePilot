@@ -174,6 +174,7 @@
               <div class="ptt-card card live-ptt-card">
                 <div class="ptt-head"><div><span class="eyebrow">TRANSMIT</span><h3 id="pttTitle">发射控制</h3></div><span class="tx-ready" id="txReady">待命</span></div>
                 <div class="ptt-ring" id="pttRing"><button id="pttButton" disabled aria-pressed="false"><span class="ptt-symbol" aria-hidden="true"></span><b>暂未启用发射</b><small>RX METADATA</small></button></div>
+                <label class="tx-gps"><input type="checkbox" id="txGps" checked>发射时共享 GPS</label>
                 <div class="ptt-instructions"><span id="pttInstructionStart">请先连接 DMR 节点</span><span id="pttInstructionStop"></span></div>
                 <div class="ptt-status-row"><span>录音状态</span><b id="recordState">已关闭</b></div>
               </div>
@@ -424,7 +425,7 @@
       <div class="page-intro"><div><span class="eyebrow">AUDIO & HARDWARE</span><h2>音频与设备</h2><p>配置真实输入输出设备、麦克风增益、输出音量、声道与录音策略。</p></div><button class="secondary-button" id="refreshDevices">↻ 刷新设备</button></div>
       <div class="audio-layout">
         <div class="card">
-          <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
+          <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><button class="secondary-button" type="button" id="refreshInputs" hidden>刷新输入设备</button><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
           <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option value="">系统默认麦克风</option></select></label>
           <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option>系统默认扬声器</option><option>Speakers (Realtek Audio)</option><option>USB Audio Device</option><option>Headset Earphone</option></select></label>
           <div id="inputHelp" hidden><span id="inputAdvice"></span> <button class="secondary-button" type="button" id="soundSettings">打开 Windows 声音设置</button></div>
@@ -443,8 +444,13 @@
       <div class="card recording-card">
         <div class="section-title"><div><span class="eyebrow">CALL RECORDING</span><h3>通话录音</h3></div><span class="default-off">默认关闭</span></div>
         <div class="recording-master"><div><b>自动录音</b><small>开启后，按通联方向分别保存录音文件。</small></div><label class="switch"><input id="recordingEnabled" type="checkbox"><i></i></label></div>
-        <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat" disabled><option>WAV · PCM 16-bit</option></select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" disabled></label></div>
-        <div class="recording-note"><button class="secondary-button" id="recordTree" hidden>选择录音文件夹</button><button class="secondary-button" id="verifyWav">检查录音目录</button><span id="recordHint">DMR 逐段保存为 WAV，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
+        <div class="recording-tracks" id="recordingTracks"><label class="track-option"><input id="recordUplink" type="checkbox" checked disabled><span><b>上行录音 TX</b><small>本机麦克风 / 发射音频</small></span></label><label class="track-option"><input id="recordDownlink" type="checkbox" checked disabled><span><b>下行录音 RX</b><small>对方语音 / 接收音频</small></span></label><label class="field"><span>录音格式</span><select id="recordFormat">
+          <option value="wav">WAV · PCM 16-bit</option>
+          <option value="flac">FLAC · 无损压缩</option>
+          <option value="mulaw">WAV · G.711 μ-law</option>
+          <option value="aiff">AIFF · PCM 16-bit</option>
+        </select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" spellcheck="false"></label></div>
+        <div class="recording-note"><button class="secondary-button" id="recordTree" hidden>选择录音文件夹</button><button class="secondary-button" id="verifyWav">检查录音目录</button><button type="button" class="secondary-button" id="restoreFolder" hidden>恢复默认目录</button><span id="recordHint">DMR 按发言分段保存，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
       </div>
       <div class="card hardware-card">
         <div class="section-title"><div><span class="eyebrow">RADIO MODEM</span><h3>调制解调器 / MMDVM</h3></div><span class="subtle-tag">硬件参数</span></div>
@@ -522,7 +528,7 @@
       <div class="location-settings-grid">
         <div class="card location-source-card">
           <div class="section-title"><div><span class="eyebrow">NATIVE LOCATION</span><h3>本机定位状态</h3></div><span class="status-badge neutral" id="locationSourceStatus">等待系统定位</span></div>
-          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle">DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
+          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle" checked>DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
           <div class="location-live-grid">
             <div><span>本机行政区</span><b id="locationRegion">等待定位</b></div>
             <div><span>精度 / Accuracy</span><b id="locationAccuracy">—</b></div>
@@ -561,7 +567,7 @@
             <label id="fontLabel" for="fontScale">字体大小</label>
             <input id="fontScale" type="range" min="85" max="150" step="5" value="100">
             <output id="fontValue" for="fontScale">100%</output>
-            <button type="button" class="btn" id="fontReset">恢复默认</button>
+            <button type="button" class="btn" id="fontReset">恢复 100%</button>
           </div>
         </div>
         <p class="credential-note" id="prefHelp">默认采用中文简体与暗黑主题。自动模式会在 07:00-18:59 使用白天主题，其余时段切换为暗黑主题。</p>

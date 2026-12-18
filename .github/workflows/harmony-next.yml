@@ -1,0 +1,61 @@
+name: WavePilot HarmonyOS NEXT
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '版本号 YY.MM.DD.HHmm，留空使用北京时间'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  hap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WP_VERSION: ${{ inputs.version }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install verified Huawei DevEco command-line tools for Linux x64
+        env:
+          SDK_URL: ${{ vars.HARMONY_CLI_URL }}
+          SDK_SHA: ${{ vars.HARMONY_CLI_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ "$SDK_URL" != https://* || ! "$SDK_SHA" =~ ^[A-Fa-f0-9]{64}$ ]]; then
+            echo "::error::Set HARMONY_CLI_URL and HARMONY_CLI_SHA256 in Repository Variables. See docs/HARMONY-NEXT.md."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' --location --fail --retry 3 "$SDK_URL" -o tools.zip
+          echo "$SDK_SHA  tools.zip" | sha256sum --check -
+          unzip -q tools.zip
+          test -x command-line-tools/bin/ohpm
+          echo "$RUNNER_TEMP/command-line-tools/bin" >> "$GITHUB_PATH"
+          echo "DEVECO_SDK_HOME=$RUNNER_TEMP/command-line-tools/sdk" >> "$GITHUB_ENV"
+          if [[ -z "$WP_VERSION" ]]; then echo "WP_VERSION=$(TZ=Asia/Shanghai date +%y.%m.%d.%H%M)" >> "$GITHUB_ENV"; fi
+      - name: Build and validate native ARM64 HAP
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-unknown-linux-ohos
+          cargo test --locked --manifest-path harmony/radio/Cargo.toml
+          python3 scripts/ci/harmony.py build
+          (cd out && sha256sum -c *.hap.sha256)
+          echo "手机 / 平板通用 HAP 尚未签名。仅供开发者签名后在已登记的设备上调试。" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wp-harmony-next
+          path: out/*.hap*
+          if-no-files-found: error
+          compression-level: 0

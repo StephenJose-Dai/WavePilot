@@ -40,7 +40,7 @@ tauri-plugin-updater = "2.14.1"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
-windows = { version = "0.62.2", features = ["Devices_Geolocation", "Devices_Enumeration", "Security_Authorization_AppCapabilityAccess", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop"] }
+windows = { version = "0.62.2", features = ["Devices_Geolocation", "Devices_Enumeration", "Security_Authorization_AppCapabilityAccess", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging", "Win32_System_RemoteDesktop", "Win32_Media_Audio", "Win32_Devices_FunctionDiscovery", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"] }
 webview2-com = "0.39.1"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]

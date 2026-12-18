@@ -29,14 +29,27 @@ fn folders(app: &tauri::AppHandle, folder: &str) -> Result<(PathBuf, Vec<PathBuf
 pub async fn check_storage(
     app: tauri::AppHandle,
     folder: String,
+    format: Option<String>,
 ) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard=CHECK.lock().map_err(|_|"存储检测繁忙")?;
-        let (data,dirs)=folders(&app,&folder)?;
-        let data_ok=verify_directory(&data).is_ok();
-        let result=choose(&dirs,|dir|verify_directory(dir).map(|_|dir.display().to_string()));
-        Ok(serde_json::json!({"data":data_ok,"recording":result.is_ok(),"directory":result.as_ref().ok(),"error":result.as_ref().err()}))
-    }).await.map_err(|_|"存储检测失败".to_string())?
+        let _guard = CHECK.lock().map_err(|_| "存储检测繁忙")?;
+        let (data, dirs) = folders(&app, &folder)?;
+        let data_ok = verify_directory(&data).is_ok();
+        let format = Format::parse(format.as_deref().unwrap_or("wav"))?;
+        let checked = choose(&dirs, |dir| {
+            verify_format(dir, format).map(|_| dir.to_owned())
+        });
+        let fallback = checked
+            .as_ref()
+            .is_ok_and(|path| Some(path) != dirs.first());
+        let result = checked.map(|p| display_path(&p));
+        Ok(serde_json::json!({
+            "fallback": fallback, "data": data_ok, "recording": result.is_ok(),
+            "directory": result.as_ref().ok(), "error": result.as_ref().err()
+        }))
+    })
+    .await
+    .map_err(|_| "存储检测失败".to_string())?
 }
 
 #[tauri::command]
@@ -45,6 +58,7 @@ pub async fn record_pcm(
     id: String,
     name: String,
     folder: String,
+    format: Option<String>,
     pcm: Vec<i16>,
     finish: bool,
 ) -> Result<String, String> {
@@ -59,6 +73,7 @@ pub async fn record_pcm(
         {
             return Err("录音参数无效".to_string());
         }
+        let format = Format::parse(format.as_deref().unwrap_or("wav"))?;
         let mut current = TRACK.lock().map_err(|_| "录音文件忙")?;
         if current.as_ref().map(|t| &t.id) != Some(&id) {
             if pcm.is_empty() {
@@ -66,7 +81,7 @@ pub async fn record_pcm(
             }
             let (_, dirs) = folders(&app, &folder)?;
             *current = Some(
-                choose(&dirs, |dir| Track::new(dir, id.clone(), &name))
+                choose(&dirs, |dir| Track::create(dir, id.clone(), &name, format))
                     .map_err(|e| format!("无法创建录音 · {e}"))?,
             );
         }
@@ -74,7 +89,7 @@ pub async fn record_pcm(
         let result = t
             .append(&pcm)
             .and_then(|_| if finish { t.finish() } else { Ok(()) })
-            .map(|_| t.path.to_string_lossy().into_owned())
+            .map(|_| display_path(&t.path))
             .map_err(|e| format!("录音写入失败 · {e}"));
         if finish || result.is_err() {
             *current = None
@@ -83,4 +98,18 @@ pub async fn record_pcm(
     })
     .await
     .map_err(|_| "录音任务失败".to_owned())?
+}
+
+fn display_path(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    #[cfg(windows)]
+    if let Some(rest) = value.strip_prefix(r"\\?\") {
+        if rest.as_bytes().get(1) == Some(&b':') {
+            return rest.to_owned();
+        }
+        if let Some(share) = rest.strip_prefix(r"UNC\") {
+            return format!(r"\\{share}");
+        }
+    }
+    value.into_owned()
 }
