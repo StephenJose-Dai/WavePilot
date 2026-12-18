@@ -5,18 +5,21 @@ package:
   version: '@VERSION@'
   kind: app
   description: WavePilot digital amateur radio client
-base: org.deepin.base/25.2.0
+base: org.deepin.base/25.2.2
 command: [/opt/apps/tw.roc.wavepilot/files/bin/wavepilot]
 buildext:
   apt:
     depends:
       - libwebkit2gtk-4.1-0
+      - libjavascriptcoregtk-4.1-0
+      - libsoup-3.0-0
       - libayatana-appindicator3-1
       - libxdo3
       - libsecret-1-0
       - ca-certificates
 build: |
   set -eu
+  command -v apt >/dev/null || { echo "Missing apt in org.deepin.base develop module" >&2; exit 1; }
   mkdir -p "$PREFIX"
   cp -a /project/payload/usr/. "$PREFIX/"
   test -x "$PREFIX/bin/wavepilot"

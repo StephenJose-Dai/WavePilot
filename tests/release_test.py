@@ -22,6 +22,18 @@ class ReleaseTests(unittest.TestCase):
         },clear=True)]:
             p.start()
             self.addCleanup(p.stop)
+    def test_linglong_dependencies(self):
+        # The old 25.2.0 binary was available without its develop module.
+        # buildext would then log missing apt, continue and fail during ldd.
+        ci=Path(__file__).resolve().parents[1]/'scripts/ci'
+        manifest=(ci/'linglong.yaml.in').read_text()
+        self.assertIn('base: org.deepin.base/25.2.2',manifest)
+        depends=manifest.split('    depends:',1)[1].split('build: |',1)[0]
+        for package in ('libwebkit2gtk-4.1-0','libjavascriptcoregtk-4.1-0','libsoup-3.0-0'):
+            self.assertIn('      - '+package,depends.splitlines())
+        self.assertIn('command -v apt',manifest)
+        self.assertNotIn('--skip-check',(ci/'linglong-build.sh').read_text())
+
     def test_portable(self):
         (self.tmp/'wavepilot.exe').write_bytes(b'app')
         (self.tmp/'uninstall.exe').write_bytes(b'nsis')

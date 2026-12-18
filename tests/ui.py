@@ -70,6 +70,10 @@ def check_access_and_maps(b):
         """)
         p.goto(app_url)
         p.wait_for_selector('#micPending')
+        if result=='denied':
+            wait_ui(p,"accessRefused&&$('allowGps').disabled&&!launchAttempted&&!micCalls")
+            p.close()
+            continue
         p.click('#allowGps')
         check(p.evaluate("!launchAttempted&&!micCalls&&document.querySelector('.app-shell').inert"),'mic '+result+' holds startup')
         assert not p.locator('#acceptMicPending').count()
@@ -146,12 +150,12 @@ def permissions(b):
     """)
     p.goto(app_url)
     p.wait_for_selector('#permissionErrorDetail')
-    p.wait_for_timeout(3300)
+    wait_ui(p,"accessRefused&&ops.some(([n,a])=>n==='shell_action'&&a.action==='quit')")
     check(p.evaluate('''()=>{
         document.querySelector('.nav-item[data-page=servers]').click();
         events['tray-command']({payload:'servers'});
-        return !quitting&&currentPage!=='servers'&&document.querySelector('.app-shell').inert;
-    }'''),'denied location blocks menu and tray without a forced exit')
+        return quitting&&currentPage!=='servers'&&document.querySelector('.app-shell').inert;
+    }'''),'denied location blocks menu and tray through forced exit')
     check(p.evaluate("""$('gpsGate').classList.contains('visible') && !launchAttempted &&
         !connected && !ops.some(o=>o[0]==='start_link') && typeof enterDemoMode==='undefined' &&
         !document.querySelector('#enterDemoMode,#demoEntryPanel,#simulateGroupQso')"""),'denied permission stays gated even with obsolete flags')
@@ -311,7 +315,7 @@ stub="""({ready,login,auto,desktop=true})=>{
       const v=JSON.parse(sessionStorage.getItem('test.vault')||'null')||
         {settings:{},credentials:{brandmeister:false,radioid:false},rows:{},imported:false};
       const commit=()=>sessionStorage.setItem('test.vault',JSON.stringify(v));
-      const snap=()=>({settings:v.settings,credentials:v.credentials,imported:v.imported});
+      const snap=()=>({settings:{...(!window.firstInstall?{'wp-device-consent':'1'}:{}),...v.settings},credentials:v.credentials,imported:v.imported});
       if(name==='vault_open'){
         if(window.blockVault)throw Error('test key unavailable');
         return snap();
@@ -484,10 +488,11 @@ def amap_credentials(b):
     p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',body="window.WAVEPILOT_MAP_CONFIG={provider:'amap',satellite:'amap',amapServiceKey:'rest',amapKey:'js',amapJs:true}"))
     p.route('http://wpmap.localhost/map',lambda r:r.fulfill(content_type='text/html',body=frame))
     versions=[]
+    blocked='2.0'
     def satellite(route):
         v=parse_qs(urlsplit(route.request.url).query)['v'][0]
         versions.append(v)
-        code='window.noComplete='+dumps(v=='2.0')+';'+sdk.replace('window.layerNames.push(layer.name)',"throw Error('road unavailable')")
+        code='window.noComplete='+dumps(v==blocked)+';'+sdk.replace('window.layerNames.push(layer.name)',"throw Error('road unavailable')")
         route.fulfill(content_type='application/javascript',body=code)
     p.route('https://webapi.amap.com/maps?*',satellite)
     p.goto(app_url)
@@ -495,12 +500,23 @@ def amap_credentials(b):
     wait_ui(p,'amapComplete')
     p.evaluate("""()=>{
       const set=window.setTimeout;
-      window.setTimeout=(cb,ms,...args)=>set(cb,ms===12000?750:ms,...args);
+      window.setTimeout=(cb,ms,...args)=>set(cb,ms===5000?750:ms,...args);
     }""")
+    p.click('#mapSatellite')
+    wait_ui(p,"satelliteOn&&amapComplete&&roadWarning")
+    check(versions==['1.4.15'],'working satellite renderer is requested first')
+    p.click('#mapSatellite')
+    wait_ui(p,"!satelliteOn&&amapComplete")
+    blocked='1.4.15'
     p.click('#mapSatellite')
     wait_ui(p,"satelliteOn&&satellitePreview&&satellitePreview.naturalWidth>0")
     wait_ui(p,"satelliteOn&&amapComplete&&roadWarning")
-    check(versions==['2.0','1.4.15'] and p.evaluate("!satellitePreview&&amapFrame.style.opacity==='1'"),'AMap satellite timeout retries imagery, road failure leaves imagery visible')
+    check(versions==['1.4.15','1.4.15','2.0'] and p.evaluate("!satellitePreview&&amapFrame.style.opacity==='1'"),'AMap satellite timeout retries imagery, road failure leaves imagery visible')
+    p.click('#mapSatellite')
+    wait_ui(p,"!satelliteOn&&amapComplete")
+    p.click('#mapSatellite')
+    wait_ui(p,"satelliteOn&&amapComplete")
+    check(versions[-2:]==['2.0','2.0'] and len(versions)==4,'reuses successful satellite path within the session')
     p.close()
 
 def client_fixes(b):

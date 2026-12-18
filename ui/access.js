@@ -1,5 +1,58 @@
 'use strict';
 // No getUserMedia here. The only capture path lives behind the DMR transmit button.
+let accessRefused=false,askingDevice=false,approvedMicThisCheck=false;
+function denyAccess(reason){
+  if(accessRefused||quitting)return;
+  accessRefused=true;
+  lockGate(true);
+  if(connected||connecting)void disconnectLink(reason);
+  if(capture)endCapture();
+  clearGpsRuntime();
+  for(const el of $('gpsGate').querySelectorAll('button,input'))el.disabled=el.id!=='exitWithoutGps';
+  $('exitWithoutGps').textContent='立即退出';
+  $('permissionErrorDetail').hidden=false;
+  $('permissionErrorDetail').textContent=reason+'。未获得必要授权，4 秒后退出。请允许访问后重新启动。';
+  setTimeout(quitApp,4000);
+  $('permissionErrorDetail').scrollIntoView({block:'nearest'});
+  addSystem(reason+'，停止启动','WARN');
+}
+const approvedDevice=()=>storage.getItem('wp-device-consent')==='1';
+async function requestDevicePermissions(){
+  const permissions=[
+    ['系统定位','读取运行本软件的设备位置，用于地图、天气、距离和通联日志。位置广播由单独的开关控制。'],
+    ['麦克风','启动时只核验授权。仅在点击开始发射后采集语音，停止发射即释放。'],
+    ['扬声器','播放接收的语音，输出设备由系统管理。'],
+    ['应用数据存储','在应用私有目录保存加密设置、凭据和日志，并核验读写能力。'],
+    ['录音目录','验证录音目录能否写入和删除测试文件。仅当你开启通话录音后才保存通联音频。'],
+    ['网络连接','连接电台节点，获取公网出口地址、台站资料、地图、天气及版本信息。'],
+    ['局域网访问','在选择内网节点时与该节点通信。系统防火墙和网络策略仍然生效。']
+  ];
+  if(shell.desktop)permissions.push(['IP 区域估算','系统定位不可用且允许本次大致位置时，向 ipwho.is 查询公网出口所在区域。可在权限查看中关闭。']);
+  const dialog=$('deviceConsent');
+  askingDevice=true;
+  try{
+    for(const [index,[title,purpose]] of permissions.entries()){
+      $('deviceStep').textContent='WAVEPILOT · 应用授权 '+(index+1)+' / '+permissions.length;
+      $('deviceTitle').textContent='允许使用'+title+'？';
+      $('devicePurpose').textContent=purpose;
+      const granted=await new Promise(resolve=>{
+        dialog.returnValue='cancel';
+        dialog.addEventListener('close',()=>resolve(dialog.returnValue==='allow'),{once:true});
+        dialog.showModal();
+      });
+      if(!granted){denyAccess('已拒绝'+title+'授权');return false;}
+      if(quitting||accessRefused)return false;
+    }
+    if(shell.desktop){
+      await storage.setItem('wavepilot-ip-fallback-consent','1');
+      $('ipFallbackConsent').checked=true;
+      if($('ipFallbackToggle'))$('ipFallbackToggle').checked=true;
+    }
+    await storage.setItem('wp-device-consent','1');
+    approvedMicThisCheck=true;
+    return true;
+  }finally{askingDevice=false;}
+}
 let micRequest=null,storageProof=null,winFixTimer=null,fixProvider='系统定位',linuxConsent=false;
 const micAllowed=value=>value==='已授权'||(shell.os==='linux'&&linuxConsent&&value==='应用已授权 · 系统管理');
 function showMicStatus(status){
@@ -38,7 +91,8 @@ async function webMicState(){
   const item=await bounded(navigator.permissions.query({name:'microphone'}),2200);
   lastMicPermission=item;
   item.onchange=()=>{
-    if(item.state!=='granted'&&!micRequest)revokeMic();
+    if(item.state==='denied'&&!micRequest)denyAccess('麦克风权限已被系统拒绝');
+    else if(item.state!=='granted'&&!micRequest)revokeMic();
     if(currentPage==='permissions')refreshAccess();
   };
   return item.state;
@@ -76,7 +130,7 @@ async function getMic(request){
   try{
     const item=await bounded(navigator.permissions.query({name:'microphone'}),1600);
     item.onchange=()=>{
-      if(item.state==='denied')revokeMic();
+      if(item.state==='denied'&&!micRequest)denyAccess('系统已拒绝麦克风访问');
       if(currentPage==='permissions')refreshAccess();
     };
     if(item.state==='granted'||item.state==='denied')return item.state;
@@ -97,21 +151,34 @@ async function readMicrophoneStatus(request=false){
   return micRequest;
 }
 async function authorizeMicrophone(){
+  if(accessRefused||askingDevice||!approvedDevice())return '待授权';
+  const approved=approvedMicThisCheck;
+  approvedMicThisCheck=false;
   $('grantAudio').disabled=true;
   try{
     let status=await readMicrophoneStatus();
     if(!micAllowed(status)){
-      if(shell.os==='windows'&&!(await promptTxConsent())){
-        showMicStatus(status);return status;
+      if(shell.os==='windows'&&!approved&&!(await promptTxConsent())){
+        denyAccess('已拒绝麦克风授权');return '已拒绝';
       }
       const reply=await readMicrophoneStatus(true);
       status=await readMicrophoneStatus();
-      if(reply==='已拒绝'&&!micAllowed(status))status=reply;
+      if(reply==='已拒绝')status=reply;
     }
     showMicStatus(status);
-    if(shell.os==='windows'&&micAllowed(status))await syncMicInputs();
+    if(status==='已拒绝'||status==='WebView2 未授权')denyAccess('麦克风授权被拒绝，请检查系统麦克风设置');
+    if(micAllowed(status)){
+      if(shell.os==='windows')await syncMicInputs();
+      else{
+        try{
+          const devices=await bounded(navigator.mediaDevices.enumerateDevices(),2000);
+          speakerFound=devices.some(d=>d.kind==='audiooutput');
+          setPermissionRow('speaker',speakerFound?'可用':'应用已允许 · 系统管理');
+        }catch{speakerFound=false;}
+      }
+    }
     return status;
-  }finally{$('grantAudio').disabled=$('allowGps').disabled;}
+  }finally{$('grantAudio').disabled=accessRefused||$('allowGps').disabled;}
 }
 const androidTree=()=>/^android/i.test(shell.os)||!!window.WaveFolders;
 let treeSerial=0,treePicking=false;
@@ -142,7 +209,8 @@ async function pickRecordingTree(){
     if(currentPage==='permissions')refreshAccess();
     toast('录音目录 · '+proof.directory);
   }catch(e){
-    if($('gpsGate').classList.contains('visible'))showPermissionGateError(errorText(e));
+    if($('gpsGate').classList.contains('visible')&&/取消|拒绝/.test(errorText(e)))denyAccess('录音目录授权已拒绝');
+    else if($('gpsGate').classList.contains('visible'))showPermissionGateError(errorText(e));
     else toast(errorText(e),'error');
   }finally{treePicking=false;}
 }
@@ -231,7 +299,7 @@ function hostWarning(reason){
     clearInterval(ipRefreshTimer);ipRefreshTimer=null;
     window.removeEventListener('online',refreshIpFallback);
     state.gpsLat=state.gpsLon=gpsAccuracy=gpsUpdatedAt=mapOwnPosition=lastGpsBroadcast=null;
-    state.gpsMode='';fixTimestamp=0;mapAutoFit=true;resetMap();
+    state.gpsMode='';fixTimestamp=0;mapAutoFit=true;clearAddress();resetMap();
     $('locationBroadcastToggle').checked=false;
   }
   if(reason)verifiedHostSource='';
@@ -278,12 +346,13 @@ async function locate(precise,request=true){
 async function checkStartupPermissionStates(){
   setPermissionRow('network',navigator.onLine?'在线':'离线');
   setPermissionRow('wifi','系统管理','连接局域网节点时按系统要求授权');
-  setPermissionRow('speaker','系统管理','由系统选择音频输出');
+  setPermissionRow('speaker',approvedDevice()?'应用已允许':'待授权','由系统选择音频输出');
   if(!storageProof){
     setPermissionRow('storage','待验证');setPermissionRow('recording','待验证');
   }
   const mic=await readMicrophoneStatus();
   showMicStatus(mic);
+  if((mic==='已拒绝'||mic==='WebView2 未授权')&&!approvedMicThisCheck&&!$('allowGps').disabled){denyAccess('系统已拒绝麦克风访问');return false;}
   if(!micAllowed(mic)&&!$('allowGps').disabled)revokeMic();
   else if(shell.os==='windows'&&micAllowed(mic))void syncMicInputs();
   let allowed=shell.os==='windows'&&state.gpsMode==='system';
@@ -293,7 +362,7 @@ async function checkStartupPermissionStates(){
       geo.onchange=()=>{if(geo.state==='denied'&&(state.gpsMode==='system'||waitingForFix))forceGpsExit('定位权限已被系统撤销');};
       if(geo.state==='denied'){
         if(state.gpsMode==='system'||waitingForFix)forceGpsExit('定位权限已被系统撤销');
-        else showPermissionGateError('定位权限未授权');
+        else denyAccess('系统已拒绝定位权限');
         setPermissionRow('location','已拒绝');return false;
       }
       allowed=geo.state==='granted';
@@ -309,7 +378,7 @@ function initGpsGate(){
   initFolders();renderPermissionDefaults();lockGate(true);return checkStartupPermissionStates();
 }
 function recheckOnResume(){
-  if(!document.hidden&&storage.ready&&!$('allowGps').disabled&&!$('grantAudio').disabled&&!quitting){
+  if(!accessRefused&&!askingDevice&&approvedDevice()&&!document.hidden&&storage.ready&&!$('allowGps').disabled&&!$('grantAudio').disabled&&!quitting){
     checkStartupPermissionStates();
     if(shell.os==='windows'&&(state.gpsMode==='system'||waitingForFix)&&!$('gpsGate').classList.contains('visible')){
       const epoch=watchEpoch;

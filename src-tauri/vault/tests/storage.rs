@@ -168,3 +168,20 @@ fn history_transaction_upsert_paging_and_retention() {
     assert_eq!(db.history("qso", 0).unwrap()[0]["id"], "b");
     assert_eq!(config, fs::read(f.dir.join(CONFIG)).unwrap());
 }
+
+#[test]
+fn node_credentials_survive_restart_without_crossing_scopes() {
+    let f = Fixture::new();
+    let a = format!("node-{}", "a".repeat(64));
+    let b = format!("node-{}", "b".repeat(64));
+    f.open().set("wp-device-consent", Some("1")).unwrap();
+    assert_eq!(f.open().settings().unwrap()["wp-device-consent"], "1");
+    f.open().set_secret(&a, Some("old-node-secret")).unwrap();
+    assert_eq!(f.open().secret(&a).unwrap().as_deref(), Some("old-node-secret"));
+    assert!(f.open().secret(&b).unwrap().is_none());
+    f.open().set_secret(&a, Some("new-node-secret")).unwrap();
+    assert_eq!(f.open().secret(&a).unwrap().as_deref(), Some("new-node-secret"));
+    assert!(!fs::read(f.dir.join(CONFIG)).unwrap().windows(11).any(|x| x == b"node-secret"));
+    f.open().set_secret(&a, None).unwrap();
+    assert!(f.open().secret(&a).unwrap().is_none());
+}

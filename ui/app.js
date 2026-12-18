@@ -172,11 +172,36 @@ async function refreshWeatherSummary(){
   const ready=[local,remote].filter(entry=>entry?.updated).length;
   $('weatherStatus').textContent=ready===2?(getLang()==='en'?'Updated':getLang()==='zh-TW'?'已更新':'已刷新'):ready===1?(getLang()==='en'?'Partial':getLang()==='zh-TW'?'部分就緒':'部分就绪'):tr('weatherWaiting');
 }
+// A Wi-Fi fix can move a few metres on every sample. Anchor the address
+// independently of the moving marker and reject responses for older anchors.
+let addressAnchor=null,addressSerial=0,addressRetry=null;
+function clearAddress(){
+  clearTimeout(addressRetry);addressAnchor=null;
+}
+function addressId(p){
+  if(!addressAnchor||haversineMeters(addressAnchor.lat,addressAnchor.lon,p.lat,p.lon)>75){
+    clearAddress();
+    addressAnchor={lat:p.lat,lon:p.lon,id:'host-'+(++addressSerial),retried:false};
+  }
+  return addressAnchor.id;
+}
+function usableAddress(area){
+  return !!area&&area!=='行政区信息待解析'&&!area.startsWith('已定位 · ')&&area!=='当前位置';
+}
+function scheduleAddressRetry(id){
+  if(addressAnchor?.id!==id||addressAnchor.retried||usableAddress(mapOwnPosition?.region))return;
+  addressAnchor.retried=true;
+  addressRetry=setTimeout(()=>{
+    if(!mapOwnPosition||addressAnchor?.id!==id||usableAddress(mapOwnPosition.region)||state.gpsMode!=='system')return;
+    addressAnchor.id='host-'+(++addressSerial);
+    renderStationMap();
+  },8000);
+}
 function liveRegion(p){
   if(!p)return tr('localWaiting');
   if(p===mapOwnPosition&&(coarseFix()))return fixQuality()+' · '+(p.region||'区域估算');
   const area=p.region||'';
-  if(!area||area.startsWith('已定位 · ')||area==='行政区信息待解析')return '当前位置';
+  if(!usableAddress(area))return area.startsWith('已定位 · ')?'地址暂不可用 · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4):'正在解析地址…';
   return area;
 }
 function renderWeatherSummary(){
@@ -778,12 +803,19 @@ function networkAuth(){
   if(/adn|dmr\+/.test(name))return 'adn';
   return 'dmr';
 }
+function credentialKey(){
+  const host=selectedHost(),auth=networkAuth(),base=[String(host?.address||'').trim().toLowerCase(),Number(host?.port),auth];
+  const identity=$('modeSelect').value==='IAX'?[$('iaxUser').value.trim()]:
+    [$('accountCallsign').value.trim().toUpperCase(),$('accountDmrId').value.trim(),$('accountEssid').value];
+  return JSON.stringify(base.concat(identity));
+}
+let credentialRead=0;
 function syncCredentialVisibility(){
   const required=networkAuth();
   $all('[data-credential]').forEach(row=>row.classList.toggle('hidden',row.dataset.credential!==required));
   $('credentialHint').textContent=`当前服务器 · ${selectedHost()?.name||'未选择'} · ${{bm:'BrandMeister 热点密码',tgif:'TGIF',adn:'ADN / DMR+',dmr:'DMR 专用密码',asl:'ASL Web Transceiver',iax:'IAX2 节点注册',none:'无需额外密码'}[required]}`;
   $('keyringRow').hidden=!nativeApp||!['DMR','IAX'].includes($('modeSelect').value)||required==='none';
-  const scope=JSON.stringify([selectedHost()?.address,selectedHost()?.port,required,$('accountCallsign').value,$('iaxUser').value,$('accountDmrId').value,$('accountEssid').value]);
+  const scope=credentialKey();
   if(credentialScope&&credentialScope!==scope){
     $all('.credential-row input').forEach(el=>el.value='');
     $('rememberSecret').checked=false;$('keyringStatus').textContent='';
@@ -794,11 +826,16 @@ function syncCredentialVisibility(){
     let config;try{config=nodeConfig();}catch{credentialScope='';return;}
     const field=$(required+'Password');
     if(field)field.placeholder='请输入节点密码';
+    const read=++credentialRead;
     invoke('has_secret',{config}).then(saved=>{
+      if(read!==credentialRead||credentialKey()!==scope)return;
+      if(saved===false&&!field?.value)$('keyringStatus').textContent='当前节点、身份和 ESSID 尚未保存密码';
       if(credentialScope!==scope||saved!==true||!field||field.value)return;
       field.placeholder='已加密保存，留空沿用';$('rememberSecret').checked=true;
       $('keyringStatus').textContent='已识别当前身份、ESSID 和节点的已存密码';
-    }).catch(()=>{});
+    }).catch(()=>{
+      if(read===credentialRead&&credentialKey()===scope)$('keyringStatus').textContent='无法核验已存密码，请检查加密配置库';
+    });
   }
 }
 function deleteManualNode(mode,node){
@@ -848,36 +885,45 @@ function updateOperatorCards(){$('ownCallsignDisplay').textContent=$('accountCal
 function localIpText(){
   const parts=[];
   if(networkInfo.publicIpv4)parts.push('IPv4 '+networkInfo.publicIpv4);
-  if(networkInfo.publicIpv6)parts.push('IPv6 '+networkInfo.publicIpv6);
+  if(networkInfo.publicIpv6)parts.push((networkInfo.directV6?'IPv6（直连检测） ':'IPv6 ')+networkInfo.publicIpv6);
   return parts.join(' · ')||'暂不可用';
 }
 function remoteIpText(){return networkInfo.remotePeerIp||'协议未提供（通常经反射器/服务器转发）';}
 function serverIpText(){const list=networkInfo.serverIps||[];return list.length?list.join(', '):'尚未解析 / 未连接';}
-let addressQuery=null,publicIpUpdated=0,serverLookup=0;
+let addressQuery=null,serverLookup=0,ipRetry=null;
+const nextIpCheck=[0,0];
 function renderNetworkInfo(){
   $('ownIpDisplay').textContent=addressQuery&&!networkInfo.publicIpv4&&!networkInfo.publicIpv6?'正在检测…':localIpText();
   $('refreshPublicIp').disabled=!!addressQuery;
+  const missing6=!networkInfo.publicIpv6;
+  $('ipNote').hidden=!!addressQuery||!nextIpCheck.some(Boolean)||(!missing6&&!!networkInfo.publicIpv4);
+  $('ipReason').textContent=missing6?'未取得公网 IPv6，请检查 IPv6 路由、代理和检测服务。直连会向检测服务提供真实出口地址。':'未取得公网 IPv4';
+  $('directIPv6').hidden=!missing6;
   $('remoteIpDisplay').textContent=remoteIpText();$('serverIpDisplay').textContent=serverIpText();
 }
-function refreshPublicIp(force=false){
+function refreshPublicIp(force=false,direct=false,repeat=false){
   if(addressQuery)return addressQuery;
-  if(!nativeApp||(!force&&Date.now()-publicIpUpdated<300000))return Promise.resolve();
-  networkInfo.publicIpv4=null;networkInfo.publicIpv6=null;
-  addressQuery=Promise.all([false,true].map(async ipv6=>{
+  const families=[false,true].filter(v6=>direct?v6:force||Date.now()>=nextIpCheck[+v6]);
+  if(!nativeApp||!families.length||quitting||accessRefused||!approvedDevice()||$('gpsGate').classList.contains('visible'))return Promise.resolve();
+  clearTimeout(ipRetry);
+  addressQuery=Promise.all(families.map(async ipv6=>{
+    const key=ipv6?'publicIpv6':'publicIpv4';
+    networkInfo[key]=null;
+    if(ipv6)networkInfo.directV6=direct;
     try{
-      const ip=await invoke('get_public_ip',{ipv6});
-      if(typeof ip==='string'&&ip.length<=45&&ip.includes(':')===ipv6){
-        networkInfo[ipv6?'publicIpv6':'publicIpv4']=ip;
-        renderNetworkInfo();
-      }
+      const ip=await invoke('get_public_ip',{ipv6,direct});
+      if(typeof ip==='string'&&ip.length<=45&&ip.includes(':')===ipv6)networkInfo[key]=ip;
     }catch{}
+    nextIpCheck[+ipv6]=Date.now()+(networkInfo[key]?300000:30000);
+    renderNetworkInfo();
   })).then(()=>{
-    const found=!!(networkInfo.publicIpv4||networkInfo.publicIpv6);
-    publicIpUpdated=found?Date.now():0;
-    addSystem(found?'公网出口地址已读取 · '+localIpText():'暂时无法检测公网地址，请检查网络后重试',found?'INFO':'WARN');
-    if(found&&activeQsoSession){
-      activeQsoSession.localIp=localIpText();persistActiveQsoSession();
-    }
+    const missing=['IPv4','IPv6'].filter((_,i)=>!networkInfo[i?'publicIpv6':'publicIpv4']);
+    addSystem((direct?'本次直连检测':'公网出口地址')+' · '+localIpText()+
+      (missing.length?' · 未取得 '+missing.join('、'):''),missing.length?'WARN':'INFO');
+    if(missing.length&&!repeat&&!direct)ipRetry=setTimeout(()=>{
+      if(!quitting&&navigator.onLine&&!$('gpsGate').classList.contains('visible'))refreshPublicIp(false,false,true);
+    },30500);
+    if(activeQsoSession){activeQsoSession.localIp=localIpText();persistActiveQsoSession();}
   }).finally(()=>{addressQuery=null;renderNetworkInfo();});
   renderNetworkInfo();
   return addressQuery;
@@ -899,7 +945,7 @@ async function refreshNetworkInfo(host=selectedHost()){
 }
 function setRemotePeerIp(ip){const value=String(ip||'').trim();networkInfo.remotePeerIp=value||null;renderNetworkInfo();}
 async function bindNetworkEvents(){if(!window.__TAURI__?.event?.listen)return;try{await window.__TAURI__.event.listen('wavepilot-network-info',event=>{const p=event.payload||{};if(Array.isArray(p.server_ips))networkInfo.serverIps=p.server_ips;if(Object.prototype.hasOwnProperty.call(p,'remote_peer_ip'))networkInfo.remotePeerIp=p.remote_peer_ip;renderNetworkInfo();});await window.__TAURI__.event.listen('wavepilot-lastheard',event=>{const p=event.payload||{};applyTgActivitySnapshot(p.records||p.events||[],p.source||'网络 Last-Heard');});await window.__TAURI__.event.listen('wavepilot-rx-start',event=>beginRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-rx-end',event=>endRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-station-metadata',event=>updateParticipantMetadata(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-start',event=>window.WavePilotRadioEvents.onTxStart(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-end',e=>window.WavePilotRadioEvents.onTxEnd(e.payload));}catch(e){addError(`网络地址 / Last-Heard / RX 事件监听失败：${String(e)}`);}}
-function clearGpsRuntime(){clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
+function clearGpsRuntime(){clearAddress();clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
 window.addEventListener('pagehide',()=>{clearGpsRuntime();if($('radioIdApiToken'))$('radioIdApiToken').value='';if($('bmApiKey'))$('bmApiKey').value='';});
 function setGpsSide(mode,text){/* GPS status is shown in the location page and permission dialog, not in a persistent footer. */}
 let accessSerial=0;
@@ -921,8 +967,8 @@ async function refreshAccess(){
     ['录音目录',storageProof?.recording?(androidTree()?'已授权 · 读写通过':'WAV 读写通过'):storageProof?'不可写':'待检测'],
     ['应用数据存储',storageProof?.data?'应用目录可读写':storageProof?'不可写':'待检测'],
     ['网络连接',navigator.onLine?'在线':'离线'],
-    ['局域网访问',/Windows/i.test(navigator.userAgent)?'由系统防火墙管理':'由系统管理'],
-    ['扬声器',document.querySelector('[data-permission=speaker] em')?.textContent==='可用'?'检测到设备':'系统管理'],
+    ['局域网访问',approvedDevice()?(shell.os==='windows'?'应用已允许 · 防火墙管理':'应用已允许 · 系统管理'):'待授权'],
+    ['扬声器',approvedDevice()?(speakerFound?'应用已允许 · 检测到设备':'应用已允许 · 系统管理'):'待授权'],
     ['IP 区域估算',storage.getItem('wavepilot-ip-fallback-consent')==='1'?'已同意':'未启用']
   ];
   if(shell.os==='windows')list.push(['麦克风输入',inputProblem||$('captureDevice').selectedOptions[0]?.textContent||'待检测']);
@@ -1028,12 +1074,13 @@ function webLocate(precise){
 }
 async function requestGps(){
   const btn=$('allowGps');
-  if(btn.disabled)return;
+  if(btn.disabled||accessRefused||askingDevice||!approvedDevice())return;
   btn.disabled=true;btn.textContent='正在核对权限…';
   $('grantAudio').disabled=true;$('permissionErrorDetail').hidden=true;
   try{
     if(!storage.ready)throw new Error('本地配置库未就绪');
     const audio=await authorizeMicrophone();
+    if(accessRefused)return;
     if(shell.os==='windows'&&!micAllowed(audio)){
       showPermissionGateError(audio==='已拒绝'?'Windows 已拒绝麦克风访问':
         audio==='无法核验'?'无法核验录音权限，请更新 Microsoft Edge WebView2 后重试':'请允许 WavePilot 在发射时使用麦克风，再继续检查');
@@ -1041,6 +1088,7 @@ async function requestGps(){
     }
     btn.textContent='正在验证本地目录…';
     const proof=await probeStorage(true);
+    if(!proof.recording&&/取消|拒绝授权/.test(proof.error)){denyAccess('录音目录授权已拒绝');return;}
     if(!proof.data||!proof.recording){
       $('useDefaultFolder').hidden=!shell.desktop||!$('recordPath').value.trim()||/^Recordings\/?$/.test($('recordPath').value.trim());
       showPermissionGateError(storageReport(proof));return;
@@ -1095,6 +1143,8 @@ async function requestGps(){
     fixProvider=pos?.source||'系统定位';
     const verified=await readMicrophoneStatus();
     showMicStatus(verified);
+    if(accessRefused||quitting)return;
+    if(verified==='已拒绝'||verified==='WebView2 未授权'){denyAccess('系统已拒绝麦克风权限');return;}
     if(!micAllowed(verified)||!navigator.onLine){
       clearGpsRuntime();
       showPermissionGateError(!micAllowed(verified)?'麦克风'+verified+'，请授权后重试':'设备离线，请连接网络后重试');
@@ -1110,7 +1160,7 @@ async function requestGps(){
       addSystem('已授权定位，系统只返回过期或无效坐标，正在等待更新','WARN');
     }else{
       mapOwnPosition={...(mapOwnPosition||{}),lat:state.gpsLat,lon:state.gpsLon,
-        region:mapOwnPosition?.lat===state.gpsLat&&mapOwnPosition?.lon===state.gpsLon?mapOwnPosition.region:'行政区信息待解析',
+        region:mapOwnPosition&&(state.gpsMode==='ip'||addressId(mapOwnPosition)===addressId({lat:state.gpsLat,lon:state.gpsLon}))?mapOwnPosition.region:'行政区信息待解析',
         callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode==='ip'?'IP':'系统定位'};
       renderLocationStatus();
       addSystem('本机定位 · '+localCoordinates());
@@ -1124,9 +1174,9 @@ async function requestGps(){
     clearGpsRuntime();
     const msg=({1:'定位权限被拒绝',2:'系统定位服务不可用',3:'定位请求超时'})[err.code]||String(err.message||err);
     setPermissionRow('location',err.code===1?'已拒绝':'待重试',msg);
-    showPermissionGateError(msg);addSystem(msg,'WARN');
+    if(err.code===1)denyAccess(msg);else{showPermissionGateError(msg);addSystem(msg,'WARN');}
   }finally{
-    btn.disabled=false;$('grantAudio').disabled=false;btn.textContent='重新检查并继续';
+    btn.disabled=accessRefused;$('grantAudio').disabled=accessRefused;btn.textContent='重新检查并继续';
   }
 }
 let gpsWatchId=null,lastGpsBroadcast=null,fixTimestamp=0,watchEpoch=0;
@@ -1170,7 +1220,7 @@ function applyFix(pos){
   waitingForFix=false;
   fixProvider=pos.source||'系统定位';
   fixTimestamp=stamp;gpsUpdatedAt=dateTime();gpsAccuracy=accuracy;
-  const same=mapOwnPosition?.lat===lat&&mapOwnPosition?.lon===lon&&state.gpsMode==='system';
+  const same=mapOwnPosition&&state.gpsMode==='system'&&addressId(mapOwnPosition)===addressId({lat,lon});
   state.gpsLat=lat;state.gpsLon=lon;state.gpsMode='system';
   mapOwnPosition={lat,lon,region:same?mapOwnPosition.region:'行政区信息待解析',
     callsign:$('accountCallsign')?.value||'本机',source:'系统定位'};
@@ -1223,7 +1273,7 @@ async function refreshFix(){
     else toast('暂时无法取得新的系统定位，已保留原位置','warn');
   }
 }
-function forceGpsExit(reason){disconnectLink(reason);connected=false;transmitting=false;clearGpsRuntime();updateConnectionUI();showPermissionGateError(`${reason}。请按你所在国家或地区的有关规定检查定位服务和权限。`);setPermissionRow('location','已拒绝',reason);addSystem(reason,'ERROR');}
+function forceGpsExit(reason){setPermissionRow('location','已拒绝',reason);denyAccess(reason);}
 function exitWithoutGps(){return quitApp();}
 // Interactive dual-station map. Coordinates stay in memory; labels show administrative areas only.
 const MAP_TILE_SIZE=256;
@@ -1261,7 +1311,7 @@ function stationName(kind,p){
 }
 function toStationPoint(p,kind){
   if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return null;
-  return {xy:amapPosition(p),key:p.stationKey,current:kind==='remote'&&p.stationKey===speakerKey(),id:[p.lat,p.lon].join(','),resolve:kind==='own'&&state.gpsMode!=='ip',
+  return {xy:amapPosition(p),key:p.stationKey,current:kind==='remote'&&p.stationKey===speakerKey(),id:kind==='own'?addressId(p):[p.lat,p.lon].join(','),resolve:kind==='own'&&state.gpsMode!=='ip'&&!usableAddress(p.region),
           name:stationName(kind,p),area:liveRegion(p)};
 }
 function sdkView(){
@@ -1271,7 +1321,7 @@ function sdkView(){
 }
 // A single unpaired AMAP_KEY is a Web Service key. Preserve JS-only
 // installations when the service explicitly reports a platform mismatch.
-let satelliteCompat=false,satellitePreview=null,roadWarning=false;
+let preferredSatelliteCompat=true,satelliteCompat=true,satelliteRetried=false,satellitePreview=null,roadWarning=false;
 let legacyJs=false,restTicket=0,restTimer=0,restView='',restRegion='',restUrl='';
 function standardMapKey(){
   if(isTdt())return '';
@@ -1418,9 +1468,9 @@ function mapNotice(text,error=false){
   $('stationMapStatus').classList.toggle('map-failure',error);
 }
 function failAmap(reason){
-  if(satelliteOn&&!satelliteCompat&&['timeout','init','script','draw','policy'].includes(reason)){
-    satelliteCompat=true;stopAmap();
-    addSystem('高德卫星底图 · '+(reason==='policy'?'资源受限':reason==='timeout'?'超时':'初始化失败')+'，重试高德兼容图层','WARN');
+  if(satelliteOn&&!satelliteRetried&&['timeout','init','script','draw','policy'].includes(reason)){
+    satelliteRetried=true;satelliteCompat=!satelliteCompat;stopAmap();
+    addSystem('高德卫星底图 · '+(reason==='policy'?'资源受限':reason==='timeout'?'超时':'初始化失败')+'，切换至高德卫星图层 '+(satelliteCompat?'1.4.15':'2.0'),'WARN');
     renderAmapStationMap();return;
   }
   const message={
@@ -1480,9 +1530,10 @@ function mapMessage(data){
   if(data.type==='road-error'&&!roadWarning){
     roadWarning=true;addSystem('高德卫星图已显示，路网叠加失败','WARN');
   }
-  if(data.type==='sdk'&&!amapComplete)mapNotice(satelliteOn?(satelliteCompat?'正在重试高德卫星影像…':'正在加载高德卫星影像…'):'正在加载高德底图…');
+  if(data.type==='sdk'&&!amapComplete)mapNotice(satelliteOn?(satelliteRetried?'正在重试高德卫星影像…':'正在加载高德卫星影像…'):'正在加载高德底图…');
   if(data.type==='complete'){
     clearTimeout(amapTimeout);amapComplete=true;
+    if(satelliteOn)preferredSatelliteCompat=satelliteCompat;
     satellitePreview?.remove();satellitePreview=null;
     if(amapFrame){amapFrame.style.opacity='1';amapFrame.style.pointerEvents='';}
     mapNotice('');
@@ -1494,9 +1545,10 @@ function mapMessage(data){
   }
   if(data.type==='region'||data.type==='geocode-failed'){
     const region=Array.isArray(data.parts)?composeAdminRegion(data.parts.filter(v=>typeof v==='string')).slice(0,100):'';
-    if(!mapOwnPosition||[mapOwnPosition.lat,mapOwnPosition.lon].join(',')!==data.id)return;
+    if(!mapOwnPosition||state.gpsMode!=='system'||addressId(mapOwnPosition)!==data.id)return;
+    if(!region&&usableAddress(mapOwnPosition.region))return;
     const key=window.WAVEPILOT_MAP_CONFIG?.amapServiceKey;
-    if(!region&&!data.service&&key&&nativeApp&&state.gpsMode==='system'&&['auth','platform','code','service','timeout','plugin'].includes(data.reason)){
+    if(!region&&!data.service&&key&&nativeApp&&state.gpsMode==='system'&&['auth','platform','code','service','timeout','plugin','empty','origin',undefined].includes(data.reason)){
       serviceRegion(data.id,key);return;
     }
     regionTicket++;
@@ -1508,6 +1560,7 @@ function mapMessage(data){
       timeout:'高德行政区查询超时',plugin:'高德地址插件加载失败'
     }[data.reason]||'高德地址查询失败';
     const area=region||'已定位 · '+failure;
+    if(!region&&!['auth','platform','code','quota','origin','restKey','restType','scope'].includes(data.reason))scheduleAddressRetry(data.id);
     if(!region&&mapOwnPosition.region!==area)addSystem(failure+'，可在地图中点击重新加载。','WARN');
     if(mapOwnPosition.region!==area){
       mapOwnPosition.region=area;
@@ -1549,7 +1602,7 @@ function renderAmapStationMap(){
       base.startsWith('wpmap:')?'*':base,[channel.port2]);
   };
   frame.onerror=()=>{if(amapFrame===frame)failAmap('script');};
-  amapTimeout=setTimeout(()=>{if(amapFrame===frame&&!amapComplete)failAmap(amapDiagnostic||'timeout');},12000);
+  amapTimeout=setTimeout(()=>{if(amapFrame===frame&&!amapComplete)failAmap(amapDiagnostic||'timeout');},satelliteOn&&!satelliteRetried?5000:12000);
   if(satelliteOn&&satellitePreview){
     frame.style.cssText='position:absolute;inset:0;opacity:0.001;pointer-events:none';
     sdk.replaceChildren(satellitePreview,frame);
@@ -1626,7 +1679,7 @@ function renderStationMap(){
 }
 function resetMap(){
   stopZoom();
-  satelliteCompat=false;satellitePreview=null;roadWarning=false;
+  satelliteCompat=preferredSatelliteCompat;satelliteRetried=false;satellitePreview=null;roadWarning=false;
   resetTdt();stopAmap();amapFailure='';
   $('stationMapStatus').classList.remove('map-failure');
 }
@@ -2018,7 +2071,8 @@ async function saveAccounts(){
     for(const service of ['radioid','brandmeister'])if(!await changeCredential(service))return;
     if(!await saveNetworkSecret())return;
     updateOperatorCards();$('mycallMain').value=$('mycall').value;$('urcallMain').value=$('urcall').value;
-    addSystem('账户设置已保存到本机加密配置库');toast('账户设置已加密保存');
+    const note=$('keyringRow').hidden?'':' · '+$('keyringStatus').textContent;
+    addSystem('账户设置已保存到本机加密配置库'+note);toast('账户设置已加密保存'+note);
     refreshWeatherSummary();
   }catch{toast('账户设置保存失败，请检查存储空间','error');}
 }

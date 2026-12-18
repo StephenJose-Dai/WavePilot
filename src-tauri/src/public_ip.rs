@@ -36,16 +36,20 @@ async fn lookup(client: &reqwest::Client, url: &str, v6: bool) -> Option<String>
 
 // No station identifiers, account credentials or coordinates are sent.
 #[tauri::command]
-pub async fn get_public_ip(ipv6: bool) -> Option<String> {
-    let client = reqwest::Client::builder()
+pub async fn get_public_ip(ipv6: bool, direct: Option<bool>) -> Option<String> {
+    let mut builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(5))
-        .build().ok()?;
+        .timeout(Duration::from_secs(5));
+    // Only on an explicit one-shot request in the device panel.
+    if ipv6 && direct == Some(true) {
+        builder = builder.no_proxy().local_address(IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED));
+    }
+    let client = builder.build().ok()?;
     let sources = if ipv6 {
-        ["https://api6.ipify.org/", "https://ipv6.icanhazip.com/"]
+        ["https://api6.ipify.org/", "https://ipv6.icanhazip.com/", "https://v6.ident.me/"]
     } else {
-        ["https://api.ipify.org/", "https://ipv4.icanhazip.com/"]
+        ["https://api.ipify.org/", "https://ipv4.icanhazip.com/", "https://v4.ident.me/"]
     };
     for url in sources {
         if let Some(ip) = lookup(&client, url, ipv6).await { return Some(ip); }

@@ -42,8 +42,9 @@ def raster(page, name, url, params, size):
         report(name, '网络或图片解码失败')
 
 
-def sdk(browser, cfg, satellite, compat=False):
-    name = '高德 JS ' + (('兼容卫星图' if compat else '卫星底图') if satellite else '标准图')
+def sdk(browser, cfg, satellite, retry=False):
+    compat = satellite and not retry
+    name = '高德 JS ' + (('卫星底图 1.4.15' if compat else '备用卫星图 2.0') if satellite else '标准图')
     page = browser.new_page()
     status='error'
     try:
@@ -87,7 +88,7 @@ def sdk(browser, cfg, satellite, compat=False):
         report(name, '浏览器检查失败')
     finally:
         page.close()
-    if satellite and not compat and status in ('timeout','blank','init','script','draw'):
+    if satellite and not retry and status in ('timeout','blank','init','script','draw','policy'):
         sdk(browser,cfg,True,True)
 
 

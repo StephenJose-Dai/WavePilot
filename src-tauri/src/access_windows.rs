@@ -16,7 +16,7 @@ use windows::{
 
 // A remote session is not evidence that an individual fix was redirected.
 // On older Windows builds IsRemoteSource may be unavailable. Fail closed in RDP.
-fn remote_session() -> bool {
+pub fn remote_session() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
     use windows::{
         core::PWSTR,

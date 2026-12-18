@@ -131,9 +131,14 @@ pub fn install(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry
 // Both paths come from the native app. The frontend cannot supply a filesystem path.
 #[tauri::command]
 pub fn shell_state(app: AppHandle) -> serde_json::Value {
+    #[cfg(windows)]
+    let remote = crate::access_windows::remote_session();
+    #[cfg(all(desktop, not(windows)))]
+    let remote = false;
     #[cfg(desktop)]
     return serde_json::json!({
         "desktop": true,
+        "remoteSession": remote,
         "os": std::env::consts::OS,
         "tray": app.try_state::<tauri::tray::TrayIcon>().is_some(),
         "autostart": app.autolaunch().is_enabled().ok(),

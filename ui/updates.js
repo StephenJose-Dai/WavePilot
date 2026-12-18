@@ -41,12 +41,12 @@ const wavePilotUpdates=(()=>{
     window.addEventListener('online',()=>{next=0;automatic();});
     document.addEventListener('visibilitychange',automatic);
     window.addEventListener('focus',automatic);
-    // Check independently of account and location permission, including after a failed login.
+    // Updates may run after access checks even if radio login fails.
     setTimeout(()=>{started=true;automatic();},3000);
     setInterval(automatic,60000);
   }
   async function check(manual){
-    if(!nativeApp||quitting||busy||active)return;
+    if(!nativeApp||quitting||busy||active||accessRefused||askingDevice||!approvedDevice()||$('gpsGate').classList.contains('visible'))return;
     const auto=$('autoAppUpdates');
     if(!manual&&((!launchAttempted&&!started)||!auto.checked||document.hidden||Date.now()<next||
         document.querySelector('dialog[open]')))return;

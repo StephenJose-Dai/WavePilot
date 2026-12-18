@@ -37,6 +37,17 @@ if ! probe; then
 fi
 docker run "${args[@]}" "$image" -ec '
   export LANG=C.UTF-8 LC_ALL=C.UTF-8
-  ll-builder build
+  set -o pipefail
+  log=$(mktemp)
+  if ! ll-builder build 2>&1 | tee "$log"; then
+    if grep -Eq "apt: command not found|failed to pull develop module" "$log"; then
+      echo "::error::Linglong base develop module/apt missing. Check the base version for this architecture."
+    fi
+    exit 1
+  fi
+  if grep -Fq "apt: command not found" "$log"; then
+    echo "::error::Linglong could not install runtime libraries."
+    exit 1
+  fi
   ll-builder export
 '

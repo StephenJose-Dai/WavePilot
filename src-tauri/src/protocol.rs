@@ -295,7 +295,7 @@ fn receive(s: &UdpSocket, buf: &mut [u8]) -> Result<usize, String> {
         Err(e) => Err(format!("接收失败：{e}")),
     }
 }
-fn dmr_rejection(c: &Config, stage: u8) -> String {
+fn dmr_rejection(c: &Config, stage: usize) -> String {
     let peer = u32::from_be_bytes(c.peer());
     let detail = match stage {
         0 => "RPTL 身份登记被拒绝，尚未发送密码校验。请核对节点、DMR ID 和 ESSID，确认没有其他客户端占用相同身份",
@@ -306,27 +306,128 @@ fn dmr_rejection(c: &Config, stage: u8) -> String {
     format!("DMR {peer} · {detail}")
 }
 
-fn login(
-    s: &UdpSocket,
+// UDP connect only selects a peer. RPTK and RPTC acknowledgements have the
+// same payload, so a retry must use a new socket, challenge and proof.
+fn dmr_connect(
     c: &Config,
-    p: &Packets,
+    hello: &[u8],
     password: &str,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+    mut addresses: Vec<std::net::SocketAddr>,
+    wait: Duration,
+    emit: &mut impl FnMut(&str, Value),
+) -> Result<UdpSocket, String> {
+    addresses.dedup();
+    if addresses.is_empty() {
+        return Err("服务器地址不可达".into());
+    }
+    if let Some(index) = addresses
+        .iter()
+        .position(|a| a.is_ipv6() != addresses[0].is_ipv6())
+    {
+        addresses.swap(1, index);
+    }
+    let mut retired = Vec::new();
+    let started = Instant::now();
+    let mut last = String::new();
+    let mut buf = [0; 1024];
+    for attempt in 0..3 {
+        if cancel.load(Ordering::Acquire) {
+            return Err("连接已取消".into());
+        }
+        if started.elapsed() >= Duration::from_secs(24) {
+            break;
+        }
+        let address = addresses[attempt % addresses.len()];
+        let family = if address.is_ipv6() { "IPv6" } else { "IPv4" };
+        if attempt > 0 {
+            emit(
+                "retry",
+                json!({"reason":last,"attempt":attempt+1,"family":family}),
+            );
+        }
+        let socket = UdpSocket::bind(if address.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        })
+        .and_then(|s| {
+            s.connect(address)?;
+            s.set_read_timeout(Some(Duration::from_millis(150)))?;
+            Ok(s)
+        });
+        let s = match socket {
+            Ok(s) => s,
+            Err(e) => {
+                last = format!("DMR {family} 地址不可达 · {e}");
+                continue;
+            }
+        };
+        let mut stage = 0;
+        let mut frame = hello.to_vec();
+        let mut sent = Instant::now();
+        let mut pending = true;
+        loop {
+            if cancel.load(Ordering::Acquire) {
+                return Err("连接已取消".into());
+            }
+            let step = ["RPTL", "RPTK", "RPTC"][stage];
+            if started.elapsed() >= Duration::from_secs(24) || sent.elapsed() >= wait {
+                last = format!("DMR {step} 登录超时 · {family} · 服务器未确认");
+                break;
+            }
+            if pending {
+                if let Err(e) = send(&s, &frame) {
+                    last = format!("DMR {step} · {family} · {e}");
+                    break;
+                }
+                pending = false;
+                sent = Instant::now();
+            }
+            let n = match receive(&s, &mut buf) {
+                Ok(n) => n,
+                Err(e) => {
+                    last = format!("DMR {step} · {family} · {e}");
+                    break;
+                }
+            };
+            let b = &buf[..n];
+            if b.starts_with(b"MSTNAK") || b.starts_with(b"NACK") {
+                return Err(dmr_rejection(c, stage));
+            }
+            if n < 10 || !(b.starts_with(b"RPTACK") || b.starts_with(b"MSTACK")) {
+                continue;
+            }
+            match stage {
+                0 => {
+                    frame = [&b"RPTK"[..], &c.peer()].concat();
+                    frame.extend(
+                        Sha256::new()
+                            .chain_update(&b[6..10])
+                            .chain_update(password.as_bytes())
+                            .finalize(),
+                    );
+                }
+                _ if b[6..10] != c.peer() => continue,
+                1 => frame = c.profile().to_vec(),
+                _ => return Ok(s),
+            }
+            stage += 1;
+            pending = true;
+            sent = Instant::now();
+        }
+        retired.push(s);
+    }
+    Err(format!("{last} · 已停止重试"))
+}
+
+fn login(s: &UdpSocket, c: &Config, p: &Packets, cancel: &AtomicBool) -> Result<(), String> {
     let mut buf = [0; 1024];
     let mut stage = 0;
     send(s, &p.hello)?;
     let mut start = Instant::now();
     while !cancel.load(Ordering::Acquire) {
         if start.elapsed() > Duration::from_secs(7) {
-            if c.mode == "DMR" {
-                let step = match stage {
-                    0 => "RPTL",
-                    1 => "RPTK",
-                    _ => "RPTC",
-                };
-                return Err(format!("DMR {step} 登录超时，服务器未确认连接"));
-            }
             return Err("登录超时，服务器未确认连接".into());
         }
         let n = receive(s, &mut buf)?;
@@ -334,11 +435,7 @@ fn login(
         if n == 0 {
             continue;
         }
-        if c.mode == "DMR" {
-            if b.starts_with(b"MSTNAK") || b.starts_with(b"NACK") {
-                return Err(dmr_rejection(c, stage));
-            }
-        } else if b.starts_with(b"MSTNAK")
+        if b.starts_with(b"MSTNAK")
             || b.starts_with(b"NACK")
             || b.get(10..13) == Some(b"NAK")
             || b.get(4..8) == Some(b"BUSY")
@@ -346,25 +443,7 @@ fn login(
         {
             return Err("服务器拒绝登录，请检查账号、网络专用密码和节点".into());
         }
-        if c.mode == "DMR" && n >= 10 && (b.starts_with(b"RPTACK") || b.starts_with(b"MSTACK")) {
-            match stage {
-                0 => {
-                    let mut proof = [&b"RPTK"[..], &c.peer()].concat();
-                    proof.extend(
-                        Sha256::new()
-                            .chain_update(&b[6..10])
-                            .chain_update(password.as_bytes())
-                            .finalize(),
-                    );
-                    send(s, &proof)?;
-                }
-                _ if b[6..10] != c.peer() => continue,
-                1 => send(s, &c.profile())?,
-                _ => return Ok(()),
-            }
-            stage += 1;
-            start = Instant::now();
-        } else if c.mode == "REF" {
+        if c.mode == "REF" {
             if stage == 0 && b == p.hello {
                 let mut data = vec![28, 192, 4, 0];
                 data.extend(c.callsign.as_bytes());
@@ -509,31 +588,46 @@ pub fn run_audio(
         .map_err(|e| format!("域名解析失败：{e}"))?
         .collect::<Vec<_>>();
     addresses.sort_by_key(|a| a.is_ipv6() != c.ipv6);
-    let mut socket = None;
-    for address in addresses {
-        if cancel.load(Ordering::Acquire) {
-            return Ok(());
+    let (s, p) = if c.mode == "DMR" {
+        let p = Packets::new(c)?;
+        let s = dmr_connect(
+            c,
+            &p.hello,
+            password,
+            cancel,
+            addresses,
+            Duration::from_secs(4),
+            &mut emit,
+        )?;
+        (s, p)
+    } else {
+        let mut socket = None;
+        for address in addresses {
+            if cancel.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            let Ok(s) = UdpSocket::bind(if address.is_ipv6() {
+                "[::]:0"
+            } else {
+                "0.0.0.0:0"
+            }) else {
+                continue;
+            };
+            if s.connect(address).is_ok() {
+                socket = Some(s);
+                break;
+            }
         }
-        let Ok(s) = UdpSocket::bind(if address.is_ipv6() {
-            "[::]:0"
-        } else {
-            "0.0.0.0:0"
-        }) else {
-            continue;
-        };
-        if s.connect(address).is_ok() {
-            socket = Some(s);
-            break;
+        let s = socket.ok_or("服务器地址不可达")?;
+        s.set_read_timeout(Some(Duration::from_millis(180)))
+            .map_err(|e| e.to_string())?;
+        if c.mode == "IAX" {
+            return iax::run(&s, c, password, cancel, || emit("online", json!({})));
         }
-    }
-    let s = socket.ok_or("服务器地址不可达")?;
-    s.set_read_timeout(Some(Duration::from_millis(180)))
-        .map_err(|e| e.to_string())?;
-    if c.mode == "IAX" {
-        return iax::run(&s, c, password, cancel, || emit("online", json!({})));
-    }
-    let p = Packets::new(c)?;
-    login(&s, c, &p, password, cancel)?;
+        let p = Packets::new(c)?;
+        login(&s, c, &p, cancel)?;
+        (s, p)
+    };
     let live = c.mode == "DMR" && input.is_some();
     if live {
         s.set_read_timeout(Some(Duration::from_millis(10)))
@@ -759,6 +853,78 @@ mod tests {
         c.target = "0".into();
         assert!(c.validate().is_err());
     }
+    #[test]
+    fn dmr_lost_ack_or_silent_address_restarts_handshake() {
+        for lost in 0..4 {
+            let (s, c) = setup("DMR");
+            let (silent, _) = setup("DMR");
+            let good = s.local_addr().unwrap();
+            let first = if lost == 3 {
+                silent.local_addr().unwrap()
+            } else {
+                good
+            };
+            let peer = c.peer();
+            let master = std::thread::spawn(move || {
+                let mut b = [0; 512];
+                let mut old = None;
+                for round in (if lost == 3 { 1 } else { 0 })..2 {
+                    let (n, addr) = s.recv_from(&mut b).unwrap();
+                    assert_eq!(&b[..n], [&b"RPTL"[..], &peer].concat());
+                    assert_ne!(old, Some(addr));
+                    old = Some(addr);
+                    if round == 0 && lost == 0 {
+                        continue;
+                    }
+                    let salt = [round as u8; 4];
+                    s.send_to(&[&b"RPTACK"[..], &salt].concat(), addr).unwrap();
+                    assert_eq!(s.recv_from(&mut b).unwrap(), (40, addr));
+                    assert_eq!(&b[8..40], &Sha256::digest([&salt[..], b"key"].concat())[..]);
+                    if round == 0 && lost == 1 {
+                        continue;
+                    }
+                    let ack = [&b"RPTACK"[..], &peer].concat();
+                    s.send_to(&ack, addr).unwrap();
+                    assert_eq!(s.recv_from(&mut b).unwrap(), (302, addr));
+                    if round == 1 {
+                        s.send_to(&ack, addr).unwrap();
+                    }
+                }
+            });
+            let mut count = 0;
+            dmr_connect(
+                &c,
+                &Packets::new(&c).unwrap().hello,
+                "key",
+                &AtomicBool::new(false),
+                vec![first, good],
+                Duration::from_millis(280),
+                &mut |_, _| count += 1,
+            )
+            .unwrap();
+            assert_eq!(count, 1);
+            master.join().unwrap();
+        }
+    }
+    #[test]
+    fn dmr_cancel_does_not_contact_another_address() {
+        let (server, c) = setup("DMR");
+        let (other, _) = setup("DMR");
+        let cancel = AtomicBool::new(false);
+        let result = dmr_connect(
+            &c,
+            &Packets::new(&c).unwrap().hello,
+            "test",
+            &cancel,
+            vec![server.local_addr().unwrap(), other.local_addr().unwrap()],
+            Duration::from_millis(100),
+            &mut |_, _| cancel.store(true, Ordering::Release),
+        );
+        assert!(result.unwrap_err().contains("取消"));
+        other.set_nonblocking(true).unwrap();
+        assert_eq!(other.recv_from(&mut [0; 512]).unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+
     #[test]
     fn dmr_rejection_stages() {
         for (step, label) in ["RPTL", "RPTK", "RPTC"].into_iter().enumerate() {

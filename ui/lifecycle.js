@@ -104,7 +104,7 @@ function askToClose(){
 }
 async function quitApp(){
   if(quitting)return;
-  quitting=true;clearTimeout(retryTimer);
+  quitting=true;clearTimeout(retryTimer);clearTimeout(ipRetry);
   try{
     await disconnectLink('退出软件');endCapture();
     clearGpsRuntime();
@@ -192,11 +192,27 @@ function nodeConfig(){
     auth,profileUrl:$('profileUrl').value.trim(),module:$('moduleSelect').value,cc:+$('ccSelect').value,target,ipv6:$('ipv6Toggle').checked};
 }
 async function saveNetworkSecret(forget=false){
-  if($('keyringRow').hidden||(!forget&&!$('rememberSecret').checked))return true;
+  if($('keyringRow').hidden)return true;
+  const scope=credentialKey();
+  if(!forget&&!$('rememberSecret').checked){
+    ++credentialRead;
+    const field=$(networkAuth()+'Password');
+    $('keyringStatus').textContent=field?.value?'当前密码仅本次使用，重启后不会沿用新输入的密码':'未保存新密码，仅可使用此节点与身份下已有的凭据';
+    return true;
+  }
   try{
     const config=nodeConfig(),field=$(config.auth+'Password');
-    if(!forget&&!field?.value){if(await invoke('has_secret',{config})===true)return true;throw Error('请先填写此节点的专用密码');}
-    await invoke('store_secret',{config,password:forget?null:field.value});
+    if(!forget&&!field?.value){
+      if(await invoke('has_secret',{config})!==true)throw Error('请先填写此节点的专用密码');
+      if(scope===credentialKey())$('keyringStatus').textContent='沿用已保存的当前节点密码';
+      return true;
+    }
+    ++credentialRead;
+    const typed=field.value;
+    await invoke('store_secret',{config,password:forget?null:typed});
+    if(scope!==credentialKey()||field.value!==typed){
+      toast('已处理原节点凭据，当前内容已更改，请重新核对','warn');return false;
+    }
     field.value='';$('rememberSecret').checked=!forget;
     field.placeholder=forget?'请输入节点密码':'已加密保存，留空沿用';
     $('keyringStatus').textContent=forget?'已删除当前节点的密码':'已将当前节点的密码保存到本机加密配置库';
@@ -213,6 +229,10 @@ async function launchAfterAccess(){
   await bootReady;
   if(launchAttempted||quitting||$('gpsGate').classList.contains('visible'))return;
   launchAttempted=true;
+  if(state.callsign&&state.dmrid)void refreshSavedIdentity();
+  else await autoSyncRadioIdentity();
+  if(quitting||accessRefused||$('gpsGate').classList.contains('visible'))return;
+  autoCheckPluginsOnStartup();
   setTimeout(wavePilotUpdates.automatic,1500);
   refreshNetworkInfo();
   const mode=$('modeSelect').value;
@@ -239,7 +259,7 @@ async function connectLink(auto){
   connecting=true;updateConnectionUI();
   showLinkHint((auto?'正在自动连接 · ':'正在连接 · ')+config.name);
   addServerLog((auto?'启动自动连接':'手动连接')+' · '+config.mode+' / '+config.name);
-  loginTimer=setTimeout(()=>failLink('服务器登录超时',token),30000);
+  loginTimer=setTimeout(()=>failLink('服务器登录超时',token),config.mode==='DMR'?38000:30000);
   try{
     const password=['DMR','IAX'].includes(config.mode)&&config.auth!=='none'?$(config.auth+'Password')?.value||null:null;
     await invoke('start_link',{config,password,token});
@@ -252,8 +272,8 @@ function waitForNetwork(){
 }
 async function failLink(reason,token){
   if(!token||token!==linkToken)return;
-  const retry=automatic&&/超时|域名解析|不可达|接收失败|发送控制帧失败/.test(reason)&&retries<2;
-  await disconnectLink(reason);
+  const retry=automatic&&!reason.includes('已停止重试')&&/超时|域名解析|不可达|接收失败|发送控制帧失败/.test(reason)&&retries<2;
+  await disconnectLink(reason,false);
   addServerLog(reason,'ERROR');showLinkHint(reason);toast(reason,'error');
   if(retry&&!quitting&&$('autoConnect').checked){
     const delay=[5000,15000][retries++];
@@ -263,6 +283,10 @@ async function failLink(reason,token){
 }
 function handleLink({token,event,data={}}){
   if(!token||token!==linkToken||quitting)return;
+  if(event==='retry'&&connecting){
+    const msg=data.reason+'，正在重试 '+data.attempt+'/3 · '+data.family;
+    addServerLog(msg,'WARN');showLinkHint(msg);return;
+  }
   if(event==='offline'){failLink(data.message||'服务器已断开',token);return;}
   if(event==='online'&&connecting){
     clearTimeout(loginTimer);connecting=false;connected=true;sessionStart=Date.now();retries=0;
@@ -322,7 +346,7 @@ async function resolveCaller(id,token){
     updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
   }
 }
-async function disconnectLink(reason='已断开连接'){
+async function disconnectLink(reason='已断开连接',log=true){
   clearTimeout(loginTimer);clearTimeout(retryTimer);
   if(!connected&&!connecting&&!linkToken)return;
   stopTransmit('disconnect');closeDmr();seenDmr.clear();lastHeardSnapshot=[];
@@ -334,14 +358,23 @@ async function disconnectLink(reason='已断开连接'){
   $('remoteIpDisplay').textContent='协议未提供';
   clearStations();$('peerModel').textContent='未上报';mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
   updateConnectionUI();renderTgActivity();renderSessionParticipants();
-  addServerLog(reason);showLinkHint(reason);
+  if(log)addServerLog(reason);
+  showLinkHint(reason);
   try{if(nativeApp)await invoke('stop_link');}catch(e){addError(errorText(e));}
   finally{stopping=false;}
 }
 async function startAccessCheck(){
   $('recordPath').readOnly=!shell.desktop;
   if(!shell.desktop)$('recordPath').value='Recordings/';
+  lockGate(true);
+  const fresh=!approvedDevice();
+  if(fresh){
+    try{if(!await requestDevicePermissions())return;}
+    catch{showPermissionGateError('无法完成授权或保存授权记录，请退出后重新启动');return;}
+  }
   const allowed=await initGpsGate();
+  if(accessRefused||quitting)return;
+  if(fresh){await requestGps();return;}
   if(!nativeApp||!allowed||storage.getItem('wp-access-completed')!=='2'||(!state.callsign&&!state.identityLookupQuery))return;
   const ready=()=>{
     if(!$('allowGps').disabled&&$('gpsGate').classList.contains('visible')&&!quitting)requestGps();
@@ -354,6 +387,8 @@ function init(){
   restoring=false;syncCredentialVisibility();renderServers();renderQso();renderTgActivity();renderLogs();
   syncUi();initClock();bindEvents();refreshWeatherSummary();loadDeviceResources();renderLocationPageDefaults();
   renderNetworkInfo();
+  $('directIPv6').onclick=()=>refreshPublicIp(true,true);
+  window.addEventListener('focus',()=>{if(launchAttempted&&!quitting&&navigator.onLine)refreshPublicIp();});
   $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
   window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
   drawWave();initStationMap();
@@ -366,9 +401,8 @@ function init(){
     $('identityLookupQuery').value=state.callsign;
     updateOperatorCards();
   }
-  const platformReady=bindShell();bootReady=Promise.all([platformReady,bindNetworkEvents(),loadHistoryData(),cached?null:autoSyncRadioIdentity()]);
-  if(cached)bootReady.then(()=>refreshSavedIdentity());
-  wavePilotUpdates.init();platformReady.then(startAccessCheck);autoCheckPluginsOnStartup();
+  const platformReady=bindShell();bootReady=Promise.all([platformReady,bindNetworkEvents(),loadHistoryData()]);
+  wavePilotUpdates.init();platformReady.then(startAccessCheck);
 }
 async function bootStorage(){
   const gate=$('vaultGate');

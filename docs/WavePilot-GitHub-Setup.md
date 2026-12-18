@@ -232,4 +232,4 @@ https://api.github.com/repos/OWNER/REPO/releases/latest
 
 AppImage 在 DEB 载荷外添加官方 Type 2 运行时和 SquashFS，校验运行时摘要、ELF 架构和解包结果。图形库与密钥环依赖见[手册](manual.html#linux)。
 
-玲珑任务获取同架构的 DEB 并校验，通过 scripts/ci/linglong.yaml.in 生成项目。使用官方文档列出的 1.13.8 构建镜像，依赖 org.deepin.base/25.2.0 和相应软件仓库。镜像以特权模式在独立的 GitHub 托管临时节点运行，只挂载打包目录，不传入发布凭据。不要在存放私密数据的共享主机上运行此任务。若软件仓库或构建工具不可用，可取消 linglong 后重新运行。
+玲珑任务获取同架构的 DEB 并校验，通过 scripts/ci/linglong.yaml.in 生成项目。使用官方文档列出的 1.13.8 构建镜像，依赖 org.deepin.base/25.2.2 的 binary 和 develop 模块。后者提供 apt，构建时由 buildext 安装 WebKitGTK 4.1、JavaScriptCoreGTK 4.1 和 libsoup 3 等依赖。缺少模块或运行时检查失败均不可导出。镜像以特权模式在独立的 GitHub 托管临时节点运行，只挂载打包目录，不传入发布凭据。不要在存放私密数据的共享主机上运行此任务。若软件仓库或构建工具不可用，可取消 linglong 后重新运行。

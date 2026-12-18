@@ -1162,19 +1162,19 @@ html[data-theme="light"] #page-radio .live-ptt-card:has(.transmitting) .tx-ready
 
 .app-update-card{margin-top:15px;padding:20px}
 .app-update-card .quick-toggle{width:100%;justify-content:space-between}
-.app-update-card p,:is(#appUpdateDialog,#micConsent) p{color:var(--muted);font-size:0.75rem;overflow-wrap:anywhere;margin:10px 0 0}
+.app-update-card p,:is(#appUpdateDialog,#micConsent,#deviceConsent) p{color:var(--muted);font-size:0.75rem;overflow-wrap:anywhere;margin:10px 0 0}
 #appUpdateStatus{color:var(--mint)}
 #appUpdateStatus[data-error=true],#appUpdateHint[data-error=true]{color:var(--red)}
-:is(#appUpdateDialog,#micConsent){width:min(440px,calc(100% - 32px));background:var(--panel);color:var(--text);border:1px solid var(--line2);padding:24px;border-radius:20px;box-shadow:var(--shadow);max-height:90vh;overflow:auto}
-:is(#appUpdateDialog,#micConsent)::backdrop{background:rgba(4,14,25,.64);backdrop-filter:blur(6px)}
+:is(#appUpdateDialog,#micConsent,#deviceConsent){width:min(440px,calc(100% - 32px));background:var(--panel);color:var(--text);border:1px solid var(--line2);padding:24px;border-radius:20px;box-shadow:var(--shadow);max-height:90vh;overflow:auto}
+:is(#appUpdateDialog,#micConsent,#deviceConsent)::backdrop{background:rgba(4,14,25,.64);backdrop-filter:blur(6px)}
 #appUpdateTitle{font-size:1.3125rem;margin:8px 0 0}
 #appUpdateNotes{background:var(--bg2);padding:14px;border-radius:10px;overflow-wrap:anywhere;white-space:pre-wrap;margin:16px 0 12px;max-height:32vh;overflow:auto;font-size:0.8125rem;line-height:1.8}
 .update-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px;flex-wrap:wrap}
-:is(#appUpdateDialog,#micConsent) button:disabled{opacity:.65;cursor:wait}
+:is(#appUpdateDialog,#micConsent,#deviceConsent) button:disabled{opacity:.65;cursor:wait}
 
-:is(#appUpdateDialog,#micConsent):not([open]){display:none}
-:is(#appUpdateDialog,#micConsent)[open]{position:fixed;inset:0;margin:auto;z-index:99999;height:max-content}
-:is(#appUpdateDialog,#micConsent) button[hidden]{display:none!important}
+:is(#appUpdateDialog,#micConsent,#deviceConsent):not([open]){display:none}
+:is(#appUpdateDialog,#micConsent,#deviceConsent)[open]{position:fixed;inset:0;margin:auto;z-index:99999;height:max-content}
+:is(#appUpdateDialog,#micConsent,#deviceConsent) button[hidden]{display:none!important}
 /* Mobile WebViews use the system route and safe area, including landscape sensors. */
 html[data-window-ui="mobile"] .modal-backdrop{padding-top:calc(14px + env(safe-area-inset-top,0px));padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 html[data-window-ui="mobile"] .gps-gate-expanded{max-height:calc(100vh - 36px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 36px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
@@ -1299,7 +1299,14 @@ html,body{touch-action:pan-x pan-y}
 .station-map-marker.own{z-index:3}
 .station-map-marker.selected{z-index:2}
 
-#micConsent h2{margin:10px 0 0;font-size:1.22rem}
-#micConsent p,#hostLocationHelp,#inputHelp{line-height:1.65;font-size:.86rem;color:var(--muted)}
+#deviceConsent h2,#micConsent h2{margin:10px 0 0;font-size:1.22rem}
+#deviceConsent p,#micConsent p,#hostLocationHelp,#inputHelp{line-height:1.65;font-size:.86rem;color:var(--muted)}
 #hostLocationHelp:not([hidden]),#inputHelp:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px}
 #hostLocationHelp p,#inputAdvice{flex:1 1 240px;margin:0}
+
+.ip-note{color:var(--muted);font-size:.78rem;line-height:1.65;overflow-wrap:anywhere}
+.ip-note button{display:block;margin-top:.45rem;white-space:normal}
+.ip-note[hidden],.ip-note button[hidden]{display:none}
+
+#deviceConsent .update-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#deviceConsent .update-actions button{min-height:44px;justify-content:center;text-align:center;line-height:1.4;padding:9px 8px;font-size:.875rem;white-space:normal}

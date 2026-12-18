@@ -271,6 +271,9 @@
               <div class="operator-meta"><span>DMR ID</span><b id="ownIdDisplay">—</b></div>
               <div class="operator-meta"><span>ESSID</span><b id="ownEssidDisplay">02</b></div>
               <div class="operator-meta"><span>公网出口 IP</span><b id="ownIpDisplay" aria-live="polite">正在检测…</b><button type="button" class="table-action" id="refreshPublicIp" title="重新检测公网 IPv4 和 IPv6">刷新</button></div>
+              <div class="ip-note" id="ipNote" hidden><span id="ipReason"></span>
+                <button type="button" class="table-action" id="directIPv6" hidden>仅本次直连检测 IPv6（绕过系统代理）</button>
+              </div>
               <div class="operator-meta"><span>本机定位</span><b id="ownGpsDisplay">等待 GPS 授权</b></div>
             </div>
             <div class="signal-card card">
@@ -690,12 +693,22 @@
 <!-- Generic modal -->
 <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modalContent"></div></div>
 <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+<dialog id="deviceConsent" aria-labelledby="deviceTitle" aria-describedby="devicePurpose">
+  <span id="deviceStep" class="eyebrow"></span>
+  <h2 id="deviceTitle"></h2>
+  <p id="devicePurpose"></p>
+  <p>这是 WavePilot 的授权请求。系统可能另行询问。拒绝后将退出应用。</p>
+  <form method="dialog" class="update-actions">
+    <button class="secondary-button" value="cancel" autofocus>拒绝并退出</button>
+    <button class="primary-button" value="allow">允许</button>
+  </form>
+</dialog>
 <dialog id="micConsent" aria-labelledby="micConsentTitle" aria-describedby="micConsentInfo">
   <span class="eyebrow">WAVEPILOT · MICROPHONE</span>
   <h2 id="micConsentTitle">允许发射时使用麦克风？</h2>
   <p id="micConsentInfo">现在只申请和核对权限。点击“开始发射”后才采集声音，结束发射或收起窗口时释放麦克风。保存通联录音由录音开关单独控制。</p>
   <form method="dialog" class="update-actions">
-    <button class="secondary-button" value="cancel" autofocus>暂不允许</button>
+    <button class="secondary-button" value="cancel" autofocus>拒绝并退出</button>
     <button class="primary-button" id="allowTxMic" value="allow">允许发射时使用</button>
   </form>
 </dialog>

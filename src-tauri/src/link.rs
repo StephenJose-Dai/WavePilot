@@ -63,6 +63,9 @@ pub async fn store_secret(config: Config, password: Option<String>) -> Result<()
                 remove_legacy(&key)?;
             }
             db.set_secret(&key, password.as_deref())?;
+            if db.secret(&key)?.as_deref() != password.as_deref() {
+                return Err("节点密码写入校验失败");
+            }
             #[cfg(desktop)]
             if password.is_some() {
                 remove_legacy(&key)?;
@@ -82,24 +85,39 @@ fn secret(c: &Config, input: Option<String>) -> Result<String, String> {
     if let Some(s) = input.filter(|s| !s.is_empty()) {
         return Ok(s);
     }
+    saved_secret(c, true)?.ok_or_else(|| {
+        "未找到此节点的专用密码，请核对节点、身份、ESSID 和密码保存选项".into()
+    })
+}
+
+// The status indicator and login must see the same credential, including migration.
+fn saved_secret(c: &Config, migrate: bool) -> Result<Option<String>, String> {
+    #[cfg(mobile)]
+    let _ = migrate;
     let key = scope(c)?;
     super::storage::with_db(|db| {
         if let Some(value) = db.secret(&key)? {
-            return Ok(value);
+            return Ok(Some(value));
         }
         #[cfg(desktop)]
         match legacy(&key)?.get_password() {
             Ok(value) => {
+                // Status checks are read-only. Migrate only when logging in.
+                if !migrate {
+                    return Ok(Some(value));
+                }
                 db.set_secret(&key, Some(&value))?;
                 if db.secret(&key)?.as_ref() == Some(&value) {
                     remove_legacy(&key)?;
+                } else {
+                    return Err("旧版节点密码迁移校验失败");
                 }
-                return Ok(value);
+                return Ok(Some(value));
             }
             Err(keyring::Error::NoEntry) => (),
             Err(_) => return Err("旧版节点密码读取失败，请检查系统凭据库"),
         }
-        Err("未找到此节点的专用密码，请在账户与身份中保存")
+        Ok(None)
     })
     .map_err(str::to_owned)
 }
@@ -197,8 +215,7 @@ pub fn dmr_pcm(
 #[tauri::command]
 pub async fn has_secret(config: Config) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let key = scope(&config)?;
-        super::storage::with_db(|db| Ok(db.secret(&key)?.is_some())).map_err(str::to_owned)
+        saved_secret(&config, false).map(|value| value.is_some())
     })
     .await
     .map_err(|_| "读取凭据失败".to_owned())?

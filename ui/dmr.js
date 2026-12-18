@@ -1,32 +1,58 @@
 'use strict';
 // Only the native DMR worker can acknowledge a transmission.
 let dmrReady=false, capture=null, speaker=null, cursor=0;
-let inputProblem='',inputSerial=0;
+let inputProblem='',inputSerial=0,speakerFound=false,selectedRedirect='';
+$('captureDevice').addEventListener('change',()=>{
+  selectedRedirect=$('captureDevice').selectedOptions[0]?.dataset.redirected==='1'?$('captureDevice').value:'';
+  if(shell.os==='windows')void syncMicInputs();
+});
 const remoteAudio=label=>/remote audio|remote desktop|远程音频|遠端音訊|遠端音效|远程桌面|\brdp\b/i.test(label||'');
 async function syncMicInputs(){
   const serial=++inputSerial,box=$('captureDevice');
-  let inputs;
+  let inputs,outputs=false;
   try{
     const devices=await bounded(navigator.mediaDevices.enumerateDevices(),3500);
+    outputs=devices.some(d=>d.kind==='audiooutput');
     inputs=devices.filter(d=>d.kind==='audioinput');
   }catch{inputs=null;}
-  if(serial!==inputSerial)return;
-  const choices=(inputs||[]).filter(d=>!remoteAudio(d.label)&&d.deviceId&&!['default','communications'].includes(d.deviceId));
+  if(serial!==inputSerial)return true;
+  speakerFound=outputs;
+  setPermissionRow('speaker',outputs?'可用':'应用已允许 · 系统管理');
+  const choices=(inputs||[]).filter(d=>d.deviceId&&!['communications','default'].includes(d.deviceId));
+  const local=choices.filter(d=>!remoteAudio(d.label));
+  const remote=choices.filter(d=>remoteAudio(d.label));
   const redirected=inputs?.some(d=>remoteAudio(d.label));
+  // Some RDP hosts expose the recording endpoint only under a role alias.
+  if(redirected&&!remote.length){
+    const alias=inputs.find(d=>d.deviceId&&remoteAudio(d.label));
+    if(alias)remote.push(alias);
+  }
   const selected=box.value||state.captureDevice;
-  const options=choices.map((d,i)=>new Option(d.label||('麦克风 '+(i+1)),d.deviceId));
-  if(!redirected)options.unshift(new Option('系统默认麦克风',''));
-  if(!options.length)options.push(new Option('未检测到主机麦克风',''));
+  const options=local.map((d,i)=>new Option(d.label||('麦克风 '+(i+1)),d.deviceId));
+  if(!redirected&&inputs?.length)options.unshift(new Option('系统默认麦克风',''));
+  if(!options.length)options.push(new Option(remote.length?'请选择远程桌面输入':'未检测到输入设备',''));
+  for(const d of remote){
+    const option=new Option('远程桌面输入 · '+d.label,d.deviceId);
+    option.dataset.redirected='1';options.push(option);
+  }
   box.replaceChildren(...options);
-  if(options.some(o=>o.value===selected))box.value=selected;
-  inputProblem=redirected&&!choices.length?'仅检测到远程音频，请检查主机麦克风':
-    !inputs?'暂时无法枚举输入设备':!inputs.length?'未检测到麦克风，请检查声音输入':'';
-  $('deviceStatus').textContent=inputProblem||('可选主机输入 · '+choices.length);
+  if(!remote.some(d=>d.deviceId===selectedRedirect))selectedRedirect='';
+  if(selectedRedirect)box.value=selectedRedirect;
+  else if(local.some(d=>d.deviceId===selected))box.value=selected;
+  inputProblem=!inputs?'暂时无法枚举输入设备':!inputs.length?
+    (shell.remoteSession?'远程桌面未提供录音输入，请检查音频重定向':'未检测到麦克风，请检查声音输入'):
+    redirected&&!box.value?(remote.length?'请在音频与设备中选择远程桌面输入':'远程桌面未提供可选择的输入'):'';
+  $('deviceStatus').textContent=inputProblem||('当前输入 · '+box.selectedOptions[0].textContent);
   $('inputHelp').hidden=!inputProblem&&!redirected;
-  $('inputAdvice').textContent=redirected?'已排除远程桌面转送的输入。请检查此会话能否访问主机的物理麦克风。':inputProblem;
+  $('inputAdvice').textContent=(redirected||shell.remoteSession)?
+    '优先使用主机输入。要使用控制端麦克风，请在远程桌面连接 → 本地资源 → 远程音频设置中选择“从这台计算机录制”，重新连接后在此选择远程桌面输入。':inputProblem;
   paintDmr();
-  return !!(redirected&&!choices.length);
+  if(currentPage==='permissions')void refreshAccess();
+  return !!(redirected&&!box.value);
 }
+window.addEventListener('focus',()=>{
+  if(shell.os==='windows'&&!$('gpsGate').classList.contains('visible')&&!capture)void syncMicInputs();
+});
 $('soundSettings').onclick=()=>invoke('device_access',{kind:'sound-settings',request:true})
   .catch(()=>toast('请检查 Windows 设置 → 系统 → 声音 → 输入','warn'));
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
@@ -46,7 +72,7 @@ function paintDmr(){
   b.disabled=!active&&!enabled;
   b.querySelector('b').textContent=active?'结束发射':enabled?'开始发射':'暂未启用发射';
   b.querySelector('small').textContent=active?'STOP TX':enabled?'CLICK TO TRANSMIT':'PTT';
-  $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':'可以发射';
+  $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':inputProblem?'检查输入':'可以发射';
   $('pttInstructionStart').textContent=active?'再次点击结束发射':!connected?'请先连接 DMR 节点':!dmrReady?'此协议仅支持监听':!enabled?'请打开高级参数中的 SWTX':'点击开始发射';
   $('pttInstructionStop').textContent=active?'收起窗口将停止发射':ready?(inputProblem||'使用所选麦克风和内置声码器'):'';
   if(ready){
@@ -136,18 +162,24 @@ async function toggleDmr(){
     if(shell.os==='windows'){
       const status=await readMicrophoneStatus();
       if(c!==capture)return;
-      if(!micAllowed(status)){endCapture();showMicStatus(status);revokeMic();return;}
+      if(!micAllowed(status)){
+        endCapture();showMicStatus(status);
+        if(status==='已拒绝'||status==='WebView2 未授权')denyAccess('系统已拒绝麦克风访问');
+        else revokeMic();
+        return;
+      }
       if(await syncMicInputs())throw Error(inputProblem);
       if(c!==capture||document.hidden){if(c===capture)endCapture();return;}
       id=$('captureDevice').value;
     }
+    const allowRemote=!!id&&id===selectedRedirect;
     const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
       noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
     if(c!==capture||linkToken!==c.args.token){stream.getTracks().forEach(t=>t.stop());return;}
     c.stream=stream;
     const audioTrack=stream.getAudioTracks()[0];
     if(!audioTrack||audioTrack.readyState==='ended')throw Error('没有可用的麦克风音轨');
-    if(shell.os==='windows'&&remoteAudio(audioTrack.label))throw Error('远程音频已排除，请在音频与设备中选择主机麦克风');
+    if(shell.os==='windows'&&remoteAudio(audioTrack.label)&&!allowRemote)throw Error('请在音频与设备中明确选择远程桌面输入');
     if(document.hidden){endCapture();return;}
     paintDmr();
     stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
