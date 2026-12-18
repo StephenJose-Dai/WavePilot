@@ -4,11 +4,20 @@ mod access_windows;
 mod access_apple;
 
 #[tauri::command]
-async fn device_access(app: tauri::AppHandle, kind: String, request: bool) -> Result<serde_json::Value, String> {
+async fn device_access(app: tauri::AppHandle, webview: tauri::WebviewWindow, kind: String, request: bool) -> Result<serde_json::Value, String> {
     #[cfg(windows)]
-    if kind == "mic-settings" && request {
+    if kind == "web-mic" && request { return access_windows::allow_web_mic(webview).await; }
+    #[cfg(not(windows))]
+    let _ = webview;
+    #[cfg(windows)]
+    if matches!(kind.as_str(), "mic-settings" | "location-settings" | "sound-settings") && request {
         use tauri_plugin_opener::OpenerExt;
-        app.opener().open_url("ms-settings:privacy-microphone".to_string(),None::<&str>)
+        let uri=match kind.as_str() {
+            "location-settings"=>"ms-settings:privacy-location",
+            "sound-settings"=>"ms-settings:sound",
+            _=>"ms-settings:privacy-microphone",
+        };
+        app.opener().open_url(uri.to_string(),None::<&str>)
             .map_err(|_|"unavailable")?;
         return Ok(serde_json::Value::Null);
     }

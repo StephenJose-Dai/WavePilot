@@ -24,14 +24,52 @@ function revokeMic(){
     clearGpsRuntime();showPermissionGateError('请重新授予麦克风权限');
   }
 }
+let lastMicPermission=null;
+function promptTxConsent(){
+  const dialog=$('micConsent');
+  return new Promise(resolve=>{
+    dialog.returnValue='cancel';
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='allow'),{once:true});
+    dialog.showModal();
+  });
+}
+async function webMicState(){
+  if(lastMicPermission)lastMicPermission.onchange=null;
+  const item=await bounded(navigator.permissions.query({name:'microphone'}),2200);
+  lastMicPermission=item;
+  item.onchange=()=>{
+    if(item.state!=='granted'&&!micRequest)revokeMic();
+    if(currentPage==='permissions')refreshAccess();
+  };
+  return item.state;
+}
+async function windowsMic(request){
+  const os=await bounded(invoke('device_access',{kind:'mic',request}),request?95000:4000);
+  if(os!=='granted')return os;
+  const browser=await webMicState();
+  if(!request){
+    if(browser==='denied')return 'webDenied';
+    if(browser!=='granted'||storage.getItem('wp-mic-consent')!=='1')return 'prompt';
+    return 'granted';
+  }
+  // The caller has just accepted the app's explicit microphone-only dialog.
+  if(browser!=='granted'){
+    await bounded(invoke('device_access',{kind:'web-mic',request:true}),10000);
+    if(await webMicState()!=='granted')return 'webDenied';
+  }
+  await storage.setItem('wp-mic-consent','1');
+  return 'granted';
+}
 async function getMic(request){
+  if(shell.os==='windows')return windowsMic(request);
+
   if(window.WaveAccess){
     return bounded(new Promise(resolve=>{
       WaveAccess.onmessage=({data})=>resolve(data);
       WaveAccess.postMessage(request?'mic':'status');
     }),request?90000:3000);
   }
-  if(['windows','macos','ios'].includes(shell.os)){
+  if(['macos','ios'].includes(shell.os)){
     const result=await bounded(invoke('device_access',{kind:'mic',request}),request?95000:4000);
     if(result!=='unknown')return result;
   }
@@ -54,7 +92,7 @@ async function readMicrophoneStatus(request=false){
     if(!request||micAllowed(pending))return pending;
   }
   micRequest=getMic(request).then(status=>({
-    granted:'已授权',denied:'已拒绝',prompt:'待授权',managed:'应用已授权 · 系统管理'
+    granted:'已授权',webDenied:'WebView2 未授权',denied:'已拒绝',prompt:'待授权',managed:'应用已授权 · 系统管理'
   })[status]||'系统未提供状态').catch(()=>'无法核验').finally(()=>{micRequest=null;});
   return micRequest;
 }
@@ -63,11 +101,15 @@ async function authorizeMicrophone(){
   try{
     let status=await readMicrophoneStatus();
     if(!micAllowed(status)){
+      if(shell.os==='windows'&&!(await promptTxConsent())){
+        showMicStatus(status);return status;
+      }
       const reply=await readMicrophoneStatus(true);
       status=await readMicrophoneStatus();
       if(reply==='已拒绝'&&!micAllowed(status))status=reply;
     }
     showMicStatus(status);
+    if(shell.os==='windows'&&micAllowed(status))await syncMicInputs();
     return status;
   }finally{$('grantAudio').disabled=$('allowGps').disabled;}
 }
@@ -162,36 +204,76 @@ async function freshWebFix(precise){
     });
   }finally{clearTimeout(timeout);if(handle!=null)geo.clearWatch(handle);}
 }
+// Windows supplies the source attestation on the native position only. WebView
+// geolocation can be backed by the same redirected device, with no source flag.
+let hostStatus='',winRead=null,verifiedHostSource='';
+function logHostSource(pos){
+  const source=pos?.remoteSession&&pos.remoteSource===false?pos.source:'';
+  if(source&&verifiedHostSource!==source)addSystem('远程桌面会话 · Windows 已确认使用主机位置 · '+source);
+  verifiedHostSource=source;
+}
+function hostProblem(fix){
+  if(fix?.remoteSource===true)return 'redirected';
+  if(fix?.hostStatus)return fix.hostStatus;
+  if(fix?.remoteSession&&fix.remoteSource!==false)return 'unverified';
+  return '';
+}
+const hostMessages={
+  redirected:'已忽略远程桌面转送的位置。请在运行 WavePilot 的电脑上关闭“允许位置替代”，保留定位服务，或在连接文件中设置 redirectlocation:i:0 后重新连接。',
+  unverified:'当前远程会话无法确认坐标属于主机。请关闭位置替代并使用支持位置来源检查的 Windows 版本。',
+  unavailable:'已授权，Windows 暂未提供主机位置。请检查主机的定位服务和 Wi-Fi。',
+  coarse:'主机仅返回大致位置，正在等待更精确的主机定位。'
+};
+function hostWarning(reason){
+  if(reason!==hostStatus&&reason)addSystem(hostMessages[reason],'WARN');
+  if(reason&&!hostStatus&&mapOwnPosition){
+    // A session change invalidates previously used locations and any reverse lookup.
+    clearInterval(ipRefreshTimer);ipRefreshTimer=null;
+    window.removeEventListener('online',refreshIpFallback);
+    state.gpsLat=state.gpsLon=gpsAccuracy=gpsUpdatedAt=mapOwnPosition=lastGpsBroadcast=null;
+    state.gpsMode='';fixTimestamp=0;mapAutoFit=true;resetMap();
+    $('locationBroadcastToggle').checked=false;
+  }
+  if(reason)verifiedHostSource='';
+  hostStatus=reason;
+  $('hostLocationHelp').hidden=!reason;
+  $('hostLocationReason').textContent=hostMessages[reason]||'';
+  if(reason){
+    waitingForFix=true;
+    setPermissionRow('location','已授权 · 等待主机位置',hostMessages[reason]);
+    renderLocationStatus();
+    if(currentPage==='permissions')refreshAccess();
+  }
+}
+function handleWindowsError(e,epoch){
+  if(epoch!==watchEpoch)return;
+  if(e.code===1)forceGpsExit('系统定位权限已被关闭');
+  else if(e.hostStatus)hostWarning(e.hostStatus);
+}
+document.getElementById('hostLocationSettings').onclick=()=>invoke('device_access',{kind:'location-settings',request:true})
+  .catch(()=>toast('请打开 Windows 设置 → 隐私和安全性 → 位置','warn'));
 async function locate(precise,request=true){
-  if(shell.os==='windows'){
+  if(shell.os!=='windows'){
+    if(!navigator.geolocation)throw Error('系统定位接口不可用');
+    return freshWebFix(precise);
+  }
+  if(!request&&winRead)return winRead;
+  const operation=(async()=>{
+    let fix;
     try{
-      const fix=await bounded(invoke('device_access',{kind:'location',request}),request?45000:14500);
-      if(fix?.coords&&!validFix(fix)){
-        try{return await freshWebFix(true);}
-        catch(e){if(e.code===1)throw e;throw Object.assign(Error('已授权，等待新坐标'),{stale:true});}
-      }
-      if(validFix(fix)){
-        if(!coarseFix(fix)||!navigator.geolocation||!precise)return fix;
-        // Compare fresh system positions. Never replace a precise point with an IP centroid.
-        try{
-          const other=await bounded(freshWebFix(true),6500);
-          if(validFix(other)){
-            const sameCentroid=fix.source==='Windows IP'&&
-              haversineMeters(fix.coords.latitude,fix.coords.longitude,other.coords.latitude,other.coords.longitude)<1;
-            if(!sameCentroid&&other.coords.accuracy<fix.coords.accuracy)return other;
-          }
-        }catch(e){if(e.code===1)throw e;}
-        if(!validFix(fix))throw Object.assign(Error('等待更新系统坐标'),{stale:true});
-        return fix;
-      }
+      fix=await bounded(invoke('device_access',{kind:'location',request}),request?95000:15000);
     }catch(e){
-      if(e.stale)throw e;
       if(e.code===1||String(e)==='denied')throw Object.assign(Error('Windows 已拒绝定位'),{code:1});
       if(mapReason(e)==='timeout')throw Object.assign(Error('定位超时'),{code:3});
+      throw Error('Windows 主机定位暂不可用');
     }
-  }
-  if(!navigator.geolocation)throw Error('系统定位接口不可用');
-  return freshWebFix(precise);
+    const reason=hostProblem(fix);
+    if(reason)throw Object.assign(Error(hostMessages[reason]),{stale:true,hostStatus:reason});
+    if(!validFix(fix))throw Object.assign(Error('已授权，等待新的主机坐标'),{stale:true});
+    return fix;
+  })();
+  winRead=operation;
+  try{return await operation;}finally{if(winRead===operation)winRead=null;}
 }
 async function checkStartupPermissionStates(){
   setPermissionRow('network',navigator.onLine?'在线':'离线');
@@ -203,6 +285,7 @@ async function checkStartupPermissionStates(){
   const mic=await readMicrophoneStatus();
   showMicStatus(mic);
   if(!micAllowed(mic)&&!$('allowGps').disabled)revokeMic();
+  else if(shell.os==='windows'&&micAllowed(mic))void syncMicInputs();
   let allowed=shell.os==='windows'&&state.gpsMode==='system';
   if(shell.os!=='windows'){
     try{
@@ -231,7 +314,7 @@ function recheckOnResume(){
     if(shell.os==='windows'&&(state.gpsMode==='system'||waitingForFix)&&!$('gpsGate').classList.contains('visible')){
       const epoch=watchEpoch;
       locate(true,false).then(p=>{if(epoch===watchEpoch)applyFix(p);})
-        .catch(e=>{if(epoch===watchEpoch&&e.code===1)forceGpsExit('定位权限已撤销');});
+        .catch(e=>handleWindowsError(e,epoch));
     }
   }
 }

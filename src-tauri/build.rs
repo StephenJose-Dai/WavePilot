@@ -1,4 +1,11 @@
 fn main() {
+    // The Windows desktop entry is the EXE. MinGW can otherwise try to export
+    // every dependency symbol from Tauri's auxiliary cdylib, overflowing PE ordinals.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,--exclude-all-symbols");
+    }
     println!("cargo:rerun-if-changed=../map-build.json");
     println!("cargo:rerun-if-changed=../ui/map-config.local.js");
     let policy: serde_json::Value =

@@ -1,6 +1,37 @@
 'use strict';
 // Only the native DMR worker can acknowledge a transmission.
 let dmrReady=false, capture=null, speaker=null, cursor=0;
+let inputProblem='',inputSerial=0;
+const remoteAudio=label=>/remote audio|remote desktop|远程音频|遠端音訊|遠端音效|远程桌面|\brdp\b/i.test(label||'');
+async function syncMicInputs(){
+  const serial=++inputSerial,box=$('captureDevice');
+  let inputs;
+  try{
+    const devices=await bounded(navigator.mediaDevices.enumerateDevices(),3500);
+    inputs=devices.filter(d=>d.kind==='audioinput');
+  }catch{inputs=null;}
+  if(serial!==inputSerial)return;
+  const choices=(inputs||[]).filter(d=>!remoteAudio(d.label)&&d.deviceId&&!['default','communications'].includes(d.deviceId));
+  const redirected=inputs?.some(d=>remoteAudio(d.label));
+  const selected=box.value||state.captureDevice;
+  const options=choices.map((d,i)=>new Option(d.label||('麦克风 '+(i+1)),d.deviceId));
+  if(!redirected)options.unshift(new Option('系统默认麦克风',''));
+  if(!options.length)options.push(new Option('未检测到主机麦克风',''));
+  box.replaceChildren(...options);
+  if(options.some(o=>o.value===selected))box.value=selected;
+  inputProblem=redirected&&!choices.length?'仅检测到远程音频，请检查主机麦克风':
+    !inputs?'暂时无法枚举输入设备':!inputs.length?'未检测到麦克风，请检查声音输入':'';
+  $('deviceStatus').textContent=inputProblem||('可选主机输入 · '+choices.length);
+  $('inputHelp').hidden=!inputProblem&&!redirected;
+  $('inputAdvice').textContent=redirected?'已排除远程桌面转送的输入。请检查此会话能否访问主机的物理麦克风。':inputProblem;
+  paintDmr();
+  return !!(redirected&&!choices.length);
+}
+$('soundSettings').onclick=()=>invoke('device_access',{kind:'sound-settings',request:true})
+  .catch(()=>toast('请检查 Windows 设置 → 系统 → 声音 → 输入','warn'));
+navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
+  if(shell.os==='windows'&&!$('gpsGate').classList.contains('visible'))void syncMicInputs();
+});
 function measureLevel(samples){
   let sum=0;
   for(const x of samples)sum+=x*x;
@@ -17,7 +48,7 @@ function paintDmr(){
   b.querySelector('small').textContent=active?'STOP TX':enabled?'CLICK TO TRANSMIT':'PTT';
   $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':'可以发射';
   $('pttInstructionStart').textContent=active?'再次点击结束发射':!connected?'请先连接 DMR 节点':!dmrReady?'此协议仅支持监听':!enabled?'请打开高级参数中的 SWTX':'点击开始发射';
-  $('pttInstructionStop').textContent=active?'收起窗口将停止发射':ready?'使用系统麦克风和内置声码器':'';
+  $('pttInstructionStop').textContent=active?'收起窗口将停止发射':ready?(inputProblem||'使用所选麦克风和内置声码器'):'';
   if(ready){
     $('sessionStateLabel').textContent=transmitting?'正在发射':'已连接 · DMR';
     $('voiceStateText').textContent=transmitting?'本机发射':$('swrxToggle').checked?'DMR 语音接收':'SWRX 已关闭';
@@ -101,10 +132,22 @@ async function toggleDmr(){
     resetPlayback();capture=c;paintDmr();
     await c.context.resume();
     if(c!==capture)return;
-    const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,autoGainControl:$('agcToggle').checked,
+    let id='';
+    if(shell.os==='windows'){
+      const status=await readMicrophoneStatus();
+      if(c!==capture)return;
+      if(!micAllowed(status)){endCapture();showMicStatus(status);revokeMic();return;}
+      if(await syncMicInputs())throw Error(inputProblem);
+      if(c!==capture||document.hidden){if(c===capture)endCapture();return;}
+      id=$('captureDevice').value;
+    }
+    const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
       noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
     if(c!==capture||linkToken!==c.args.token){stream.getTracks().forEach(t=>t.stop());return;}
     c.stream=stream;
+    const audioTrack=stream.getAudioTracks()[0];
+    if(!audioTrack||audioTrack.readyState==='ended')throw Error('没有可用的麦克风音轨');
+    if(shell.os==='windows'&&remoteAudio(audioTrack.label))throw Error('远程音频已排除，请在音频与设备中选择主机麦克风');
     if(document.hidden){endCapture();return;}
     paintDmr();
     stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
@@ -132,7 +175,17 @@ async function toggleDmr(){
       }
     };
     c.source.connect(proc);proc.connect(c.context.destination);
-  }catch(e){if(c===capture)endCapture();toast('无法启动麦克风 · '+errorText(e),'error');}
+  }catch(e){
+    if(c!==capture)return;
+    endCapture();
+    const msg=({NotAllowedError:'录音访问被拒绝，请检查系统和应用权限',NotFoundError:'找不到输入设备，请检查麦克风连接及远程桌面声音设置',
+      NotReadableError:'无法打开输入设备，请检查设备占用或远程会话限制',OverconstrainedError:'所选麦克风不可用，请刷新音频设备'})[e.name]||errorText(e);
+    addSystem('无法启动麦克风 · '+msg,'WARN');toast('无法启动麦克风 · '+msg,'error');
+    if(e.name==='NotAllowedError'&&shell.os==='windows'){
+      await storage.removeItem('wp-mic-consent').catch(()=>{});
+      showMicStatus('待授权');revokeMic();
+    }
+  }
 }
 $('pttButton').onclick=toggleDmr;
 $('swtxToggle').addEventListener('change',()=>{if(!$('swtxToggle').checked)stopTransmit();paintDmr();});

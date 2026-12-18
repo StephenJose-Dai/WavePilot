@@ -71,6 +71,7 @@ fn setting(key: &str) -> bool {
             | "wavepilot.autoAppUpdates"
             | "wavepilot-ip-fallback-consent"
             | "wp-access-completed"
+            | "wp-mic-consent"
     ) || key.starts_with("wp-dir-v1:")
 }
 

@@ -12,6 +12,14 @@
 
 Windows Location Service 可综合 GNSS、Wi-Fi、蜂窝网络、IP 地址及用户设置的默认位置。它是系统定位服务，不是“通过 Microsoft 官网查找电脑”的单一固定网页服务。Windows 会通过本机可用传感器和 Microsoft 托管的位置相关服务进行融合估算。
 
+## 远程桌面
+
+「本机」指运行 WavePilot 的电脑。Windows 的位置授权、取样方式和远程位置替代分别核对。每个原生样本先检查 [IsRemoteSource](https://learn.microsoft.com/uwp/api/windows.devices.geolocation.geocoordinate.isremotesource)，再比较时间和精度。检测到转送的样本时，原生层不把坐标传给界面。远程会话无法核验来源时也不接受。收到主机的合格结果后自动恢复。等待期间仍可显示其他台站。
+
+如果 Windows 持续转送控制端的位置，可在控制端的 .rdp 文件将 [redirectlocation](https://learn.microsoft.com/azure/virtual-desktop/rdp-properties#redirectlocation) 设为 redirectlocation:i:0，保存后断开并重新连接。也可以在运行 WavePilot 的电脑上进入「设置 → 隐私和安全性 → 位置」，只关闭「允许位置替代」。保留定位服务和桌面应用的位置访问权限。WavePilot 不修改 Windows 全局设置。
+
+Windows IP 表示系统按 IP 地址估算区域。即使关闭转送，主机没有更好的定位信号时仍可能只返回区域估算。需要精确位置时请检查主机上的 Wi-Fi 或 GNSS，并在「位置与地图」刷新。
+
 ## 北斗优先策略
 
 - 目标是设备支持时优先使用含北斗的 GNSS 定位能力，同时允许 GPS、Galileo、GLONASS 等其他星座参与融合，避免强制北斗单星座造成失锁。
@@ -31,6 +39,8 @@ Windows Location Service 可综合 GNSS、Wi-Fi、蜂窝网络、IP 地址及用
 
 系统定位获得的本机坐标交由当前地图服务解析行政区。接口缺少结果时，界面保留定位状态并说明当前地图服务查询结果。静态地图与地名查询独立处理。遇到 Key、安全校验、来源或配额问题时，请按提示检查后点击「重新加载」。对方的实时位置取自通联上报信息。用户明确选择 IP 估算时，沿用区域级地名，不推断精确位置。
 
+对方没有提供坐标时，根据 RadioID 的城市、所属地区和国家解析登记地。离线索引包含 [GeoNames](https://www.geonames.org/) 的部分城市代表点。无法唯一确定城市时保留地名，不把整个多省分区当作一个位置。坐标上报优先于登记地，迟到的结果只更新对应电台。登记地不会写成 GPS 位置。
+
 ## 当前交付边界
 
-Windows 客户端优先使用原生 Geolocator。系统只提供粗略结果时可对比 WebView 的新定位。超过 500 米误差或 Windows 标记为 IP 来源的位置需要本次明确确认，不能用于精确测距或位置上报。Windows 拒绝定位后会停止本次请求。系统给出的精度取决于实际设备及可用定位来源。
+Windows 客户端使用原生 Geolocator 的来源标记，不使用缺少该标记的 WebView 定位结果。超过 500 米误差或 Windows 标记为 IP 来源的位置需要本次明确确认，不能用于精确测距或位置上报。Windows 拒绝定位后会停止本次请求。系统给出的精度取决于实际设备及可用定位来源。

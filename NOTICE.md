@@ -20,3 +20,7 @@
 ## DMR 语音
 
 实验性语音使用 [blip25-vocoder 1.3.0](https://crates.io/crates/blip25-vocoder/1.3.0)，MIT，© 2026 Chance Lindsey。上游专利声明注明仅供研究和教育，编译、运行和分发可能涉及专利许可。请先评估适用的许可要求。完整许可、归属及专利声明见 [随包声明](ui/storage-licenses.txt)。
+
+## 登记地估算
+
+[GeoNames](https://www.geonames.org/)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。从 cities15000 和 admin1CodesASCII 中筛选中国部分城市、行政区、别名及代表点，整理为离线索引。代表点仅用于登记地估算。

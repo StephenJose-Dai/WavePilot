@@ -119,13 +119,14 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)expireStat
 function paintRoster(){
   const roster=$('stationRoster'),fragment=document.createDocumentFragment();
   const order=[...recentStations.values()].sort((a,b)=>b.last-a.last);
-  for(const {person,point} of order){
+  for(const {person,point,placeState} of order){
     const tag=document.createElement('span'),current=person.key===speakerKey();
     tag.classList.toggle('speaking',current);
     tag.textContent=(current?'正在发言 · ':'')+(person.callsign||person.key)+' · '+
-      (!point?'等待位置':point.source==='登记地估算'?'登记地':'定位');
+      (!point?(knownPlace(person)?(placeState||'登记地解析中'):'等待位置'):point.source==='登记地估算'?'登记地估算':'定位');
+    if(!point&&knownPlace(person))tag.textContent+=' · '+person.registeredQth;
     if(point?.region)tag.textContent+=' · '+point.region.replace(/^登记地 · /,'');
-    tag.title=point?.region||'尚未收到定位或可解析的登记地';
+    tag.title=point?.region||knownPlace(person)||'尚未收到定位或可解析的登记地';
     fragment.append(tag);
   }
   roster.replaceChildren(fragment);roster.hidden=!order.length;
@@ -136,6 +137,7 @@ function trackStation(person,meta,select){
   const reported=person.liveQth&&person.liveQth!=='未收到实时位置'?person.liveQth:'';
   const gps=meta.lat!=null&&meta.lon!=null&&String(meta.lat).trim()&&String(meta.lon).trim()&&
     Math.abs(+meta.lat)<=90&&Math.abs(+meta.lon)<=180;
+  if(rec.point?.source==='登记地估算'&&knownPlace(person)&&rec.point.qth!==person.registeredQth)rec.point=null;
   const changed=gps&&(!rec.point||rec.point.lat!==+meta.lat||rec.point.lon!==+meta.lon||rec.point.source==='登记地估算');
   if(gps)rec.point={lat:+meta.lat,lon:+meta.lon,stationKey:key,region:reported||'对方实时位置',
     accuracy:meta.accuracy??meta.accuracyMeters,source:'对端协议 GPS'};
@@ -144,10 +146,10 @@ function trackStation(person,meta,select){
   if(select||displayedStation===key){
     const previous=mapRemotePosition;
     displayedStation=key;mapRemotePosition=rec.point;
-    remoteLabel=person.registeredQth&&person.registeredQth!=='未收录'?'登记地 · '+person.registeredQth:'';
+    remoteLabel=knownPlace(person)?'登记地 · '+person.registeredQth:'';
     if(select){
       $('remoteAddressDisplay').textContent=rec.point?.region||reported||remoteLabel||'等待位置';
-      $('remoteGpsDisplay').textContent=rec.point?.region||reported||remoteLabel||'未收到实时位置';
+      $('remoteGpsDisplay').textContent=rec.point?.source==='对端协议 GPS'?rec.point.region:'未收到实时位置';
     }
     if(previous!==mapRemotePosition&&(changed||previous?.stationKey!==key))refreshWeatherSummary();
   }
@@ -155,28 +157,91 @@ function trackStation(person,meta,select){
   renderStationMap();
   if(!rec.point)showRegistered(person);
 }
+function knownPlace(person){
+  const qth=String(person.registeredQth||'').trim();
+  return /^(?:未收录|未记录|未提供|unknown|none|null|n\/a)$/i.test(qth)?'':qth;
+}
+function placeName(s){
+  return s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\s'’.,_-]/g,'');
+}
+// Index once. A station's regional licensing group can contain several provinces.
+const placeIndex=new Map(),provinceNames=new Set();
+for(const row of registeredPlaces){
+  provinceNames.add(placeName(row[1]));
+  for(const name of new Set([row[0],...row[4].split('|')].filter(Boolean).map(placeName))){
+    if(!placeIndex.has(name))placeIndex.set(name,[]);
+    placeIndex.get(name).push(row);
+  }
+}
+function registeredQuery(qth){
+  const fields=qth.split(/\s*·\s*/).map(s=>s.trim());
+  const [city,group='',country='']=fields;
+  if(!city||/^(none|null|n\/a|unknown|未收录|未提供)$/i.test(city))return {};
+  const china=/^(china|cn|chn|中国|中國|中华人民共和国|pr china)$/i;
+  const cn=china.test(fields[fields.length-1]);
+  if(!cn&&!/[一-鿿]/.test(city))return {address:fields.join(' ')};
+  if(country&&!cn)return {address:fields.join(' ')};
+  const compact=placeName(city).replace(/(?:city|shi)$/,'');
+  let name=placeIndex.has(compact)?compact:placeName(city),region='';
+  for(const province of provinceNames){
+    if(name.length<=province.length)continue;
+    const rest=name.endsWith(province)?name.slice(0,-province.length):
+      name.startsWith(province)?name.slice(province.length):'';
+    if(rest){region=province;name=rest.replace(/city$/,'');break;}
+  }
+  const provinces=Array.from(provinceNames).filter(k=>placeName(group).includes(k));
+  let matches=placeIndex.get(name)||[];
+  if(region)matches=matches.filter(r=>placeName(r[1])===region);
+  else if(provinces.length)matches=matches.filter(r=>provinces.includes(placeName(r[1])));
+  if(matches.length>1)return {ambiguous:true};
+  const row=matches[0];
+  const offline=row&&{lat:row[3],lon:row[2],label:row[4].split('|').find(n=>n.endsWith('市'))||row[4].split('|')[0]||row[0]};
+  // A city-only Chinese address can have more precise provider results.
+  if(offline&&cn)return {offline};
+  if(provinces.length>1&&provinceNames.has(name)&&!offline)return {};
+  return {address:cn?city:fields.join(' '),offline};
+}
 async function showRegistered(participant){
-  const key=participant.key,qth=participant.registeredQth;
-  if(!qth||['未收录','未记录','未提供'].includes(qth))return;
+  const key=participant.key,qth=knownPlace(participant);
+  if(!qth)return;
   const rec=recentStations.get(key)||(displayedStation===key&&connected&&touchStation(participant));
   if(!rec||rec.point)return;
-  const provider=activeMap,tdt=isTdt(),token=tdt?tdtKey():standardMapKey(),lookup=provider+":"+qth;
-  if(!token||!nativeApp)return;
-  if(!placeCache.has(lookup)){
-    if(placeCache.size>=128)placeCache.clear();
-    placeCache.set(lookup,invoke(tdt?'tdt_registered':'amap_registered',{key:tdt?token:(window.WAVEPILOT_MAP_CONFIG?.amapServiceKey||token),address:qth.replaceAll(' · ',' ')}).catch(()=>null));
+  const provider=activeMap,tdt=isTdt(),token=tdt?tdtKey():(window.WAVEPILOT_MAP_CONFIG?.amapServiceKey||standardMapKey());
+  const lookup=provider+':'+qth;
+  if(rec.lookup===lookup&&Date.now()<rec.retryAt)return;
+  rec.lookup=lookup;rec.retryAt=Infinity;rec.placeState='登记地解析中';
+  const {address,offline,ambiguous}=registeredQuery(qth);
+  let xy;
+  if(address&&token&&nativeApp){
+    if(!placeCache.has(lookup)){
+      if(placeCache.size>=128)placeCache.clear();
+      placeCache.set(lookup,invoke(tdt?'tdt_registered':'amap_registered',{key:token,address}).catch(()=>null));
+    }
+    xy=await placeCache.get(lookup);
+    if(!Array.isArray(xy)||xy.length!==2||!xy.every(Number.isFinite)||Math.abs(xy[0])>180||Math.abs(xy[1])>90){
+      placeCache.delete(lookup);xy=null;
+    }
   }
-  const xy=await placeCache.get(lookup);
-  if(provider!==activeMap)return;
-  if(!xy){placeCache.delete(lookup);return;}
-  if(recentStations.get(key)!==rec||rec.point||participant.registeredQth!==qth||!connected)return;
-  const [lon,lat]=xy;
-  if(!Number.isFinite(lon)||!Number.isFinite(lat)||Math.abs(lon)>180||Math.abs(lat)>90)return;
-  const approx=tdt?null:wgs84ToGcj02(lat,lon),p=tdt?{lat,lon}:{lat:2*lat-approx[0],lon:2*lon-approx[1]};
-  rec.point={...p,xy:tdt?undefined:xy,stationKey:key,region:'登记地 · '+qth,callsign:participant.callsign,source:'登记地估算'};
-  const label=coordinates({lon,lat},tdt?'登记地估算 天地图':'登记地估算 GCJ-02',null);
+  if(rec.lookup!==lookup)return;
+  rec.lookup='';
+  if(provider!==activeMap||recentStations.get(key)!==rec||rec.point||knownPlace(participant)!==qth||!connected)return;
+  if(!xy&&!offline){
+    rec.lookup=lookup;rec.retryAt=Date.now()+60000;
+    rec.placeState=ambiguous?'登记地重名':'登记地未能定位';
+    paintRoster();return;
+  }
+  const [lon,lat]=xy||[offline.lon,offline.lat];
+  const approx=tdt||!xy?null:wgs84ToGcj02(lat,lon);
+  const point=approx?{lat:2*lat-approx[0],lon:2*lon-approx[1],xy}:{lat,lon};
+  const system=!xy?'WGS84':tdt?'天地图':'GCJ-02';
+  const region='登记地 · '+(xy?qth:offline.label+'（城市估算）');
+  rec.point={...point,stationKey:key,region,qth,system,callsign:participant.callsign,source:'登记地估算'};
+  const label=coordinates({lon,lat},'登记地估算 '+system,null);
   const seg=qsoSegments.find(r=>r.sessionId===activeQsoSession?.id&&r.participantKey===key);
   if(seg&&!seg.remoteFix){seg.remoteFix=label;persistHistoryRecord('qso-segment',seg).catch(console.warn);addSystem('对方 '+participant.callsign+' · '+label);}
-  if(displayedStation===key){mapRemotePosition=rec.point;refreshWeatherSummary();}
+  if(displayedStation===key){
+    mapRemotePosition=rec.point;refreshWeatherSummary();
+    if(activeQsoSegment?.direction!=='TX')$('remoteAddressDisplay').textContent=region;
+  }
   mapAutoFit=true;renderStationMap();
 }

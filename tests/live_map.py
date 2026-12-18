@@ -132,6 +132,7 @@ def windows_quality(b):
     """)
     p.goto(app_url)
     p.click('#allowGps')
+    p.click('#allowTxMic')
     wait_ui(p,"!$('coarseOption').hidden&&!$('allowGps').disabled")
     check(p.evaluate("!mapOwnPosition&&!launchAttempted&&$('permissionErrorDetail').textContent.includes('Windows IP')"),
           'Windows IP 50 km is identified, never silently used')
@@ -145,6 +146,87 @@ def windows_quality(b):
     p.evaluate("network='denied';refreshFix()")
     wait_ui(p,"$('gpsGate').classList.contains('visible')")
     check(p.evaluate("!mapOwnPosition&&!waitingForFix"),'real permission revocation clears the position')
+    p.close()
+
+
+def host_only(b):
+    p=new(b)
+    p.add_init_script('('+stub+')({ready:true,login:false,auto:false});'+"""
+      window.inputs=[{kind:'audioinput',deviceId:'rdp',label:'Remote Audio'}];
+      window.web='prompt';window.touches=0;window.prompts=0;window.alternate=0;
+      window.remote=true;window.rdp=true;window.allowOS=true;
+      navigator.permissions.query=async({name})=>({state:name==='microphone'?web:'granted'});
+      navigator.geolocation.getCurrentPosition=ok=>{alternate++;ok({coords:{latitude:20,longitude:120,accuracy:1}})};
+      navigator.mediaDevices.enumerateDevices=async()=>inputs;
+      navigator.mediaDevices.getUserMedia=async options=>{
+        touches++;window.audioOptions=options;
+        const ac=window.sourceCtx=new AudioContext(),out=ac.createMediaStreamDestination();
+        const osc=ac.createOscillator();osc.connect(out);osc.start();await ac.resume();
+        window.inputTrack=out.stream.getAudioTracks()[0];return out.stream;
+      };
+      const cmd=window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke=async(n,a)=>{
+        if(n==='shell_state')return {desktop:true,os:'windows'};
+        if(n==='device_access'){
+          if(a.kind==='mic')return allowOS?'granted':'denied';
+          if(a.kind==='web-mic'){prompts++;web='granted';return web;}
+          if(a.kind==='location')return {remoteSource:remote,remoteSession:rdp,
+            timestamp:Date.now(),source:'Windows Wi-Fi',
+            coords:{latitude:remote?20:26,longitude:110,accuracy:remote?1:24}};
+        }
+        return cmd(n,a);
+      };
+    """)
+    p.goto(app_url)
+    wait_ui(p,"!$('grantAudio').hidden&&storage.ready")
+    p.check('#ipFallbackConsent')
+    p.click('#allowGps')
+    p.wait_for_selector('#micConsent[open]')
+    check(p.evaluate("!launchAttempted&&!prompts&&!touches&&document.querySelector('.app-shell').inert"),'no application mic approval inferred from system access')
+    p.click('#micConsent [value=cancel]')
+    wait_ui(p,"!$('allowGps').disabled&&!$('permissionErrorDetail').hidden")
+    check(p.evaluate('!launchAttempted&&!prompts&&!touches'),'declining mic access holds gate without capture')
+    p.click('#allowGps')
+    p.click('#allowTxMic')
+    wait_ui(p,"launchAttempted&&hostStatus==='redirected'")
+    check(p.evaluate("""prompts===1&&!touches&&!alternate&&!mapOwnPosition&&state.gpsLat===null&&
+        !localCoordinates()&&!$('hostLocationHelp').hidden&&waitingForFix&&inputProblem.includes('远程')"""),
+          'ignores redirected 1m fix, WebView and IP substitute while permissions succeed')
+    p.evaluate("""()=>{clearInterval(winFixTimer);remote=null;$('acceptCoarse').checked=true;return refreshFix()}""")
+    check(p.evaluate("hostStatus==='unverified'&&!mapOwnPosition&&!alternate"),'unknown provenance in RDP never accepted as coarse')
+    p.evaluate("""()=>{connected=true;dmrReady=true;createQsoSession();navigate('radio');paintDmr();
+      beginRxTalkspurt({callsign:'EXAMPLE',sourceId:'701',streamId:'T'});
+      endRxTalkspurt({streamId:'T'});
+      updateParticipantMetadata({sourceId:'701',registeredQth:'Harbin Heilongjiang · Heilongjiang Jilin Liaoning · China'});
+    }""")
+    wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
+    check(p.evaluate("""!mapOwnPosition&&mapRemotePosition.lat>45&&mapRemotePosition.lat<46&&
+        $('mapRemoteRegion').textContent.includes('哈尔滨')&&$('remoteGpsDisplay').textContent==='未收到实时位置'&&
+        $('stationMapMarkers').childElementCount===1&&qsoSegments[0].remoteFix.includes('WGS84')"""),
+          'Harbin registered after RX end appears with no host fix and no GPS mislabelling')
+    check(p.evaluate("""registeredQuery('Fuzhou · Zhejiang Fujian Jiangxi · China').ambiguous&&
+        registeredQuery('Fuzhou Fujian · Zhejiang Fujian Jiangxi · China').offline.label.includes('福州')&&
+        !registeredQuery('None · Shanghai Shandong Jiangsu · China').address"""),'rejects ambiguous and missing cities')
+    p.evaluate("""()=>{beginRxTalkspurt({callsign:'EXAMPLE2',sourceId:'702',streamId:'U',registeredQth:'Shenyang · Heilongjiang Jilin Liaoning · China'});
+      updateParticipantMetadata({sourceId:'701',lat:44.2,lon:126.1});}""")
+    check(p.evaluate("remotePoints().length===2&&mapRemotePosition.stationKey==='702'&&recentStations.get('701').point.lat===44.2"),
+          'late GPS replaces only its own city, next speaker stays current')
+    p.evaluate('()=>{remote=false;return refreshFix()}')
+    check(p.evaluate("""!hostStatus&&!waitingForFix&&mapOwnPosition.lat===26&&gpsAccuracy===24&&
+          !alternate&&$('hostLocationHelp').hidden&&$('stationMapMarkers').childElementCount===3"""),
+          'accepts verified host Wi-Fi in an active RDP session and recovers map')
+    p.evaluate("()=>toggleDmr()")
+    check(p.evaluate("!capture&&!touches"),'RDP-only redirected input does not start microphone')
+    p.evaluate("""()=>{inputs.push({kind:'audioinput',deviceId:'physical',label:'USB Microphone'});return toggleDmr()}""")
+    wait_ui(p,"capture?.stream")
+    check(p.evaluate("touches===1&&audioOptions.audio.deviceId.exact==='physical'&&inputTrack.readyState==='live'"),'TX selects host input only after click')
+    p.evaluate("()=>toggleDmr()")
+    check(p.evaluate("!capture&&inputTrack.readyState==='ended'&&touches===1"),'stop TX closes the media track')
+    p.evaluate("sourceCtx.close()")
+    p.evaluate("()=>{rdp=false;remote=true;return refreshFix()}")
+    check(p.evaluate("hostStatus==='redirected'&&!mapOwnPosition&&remotePoints().length===2"),'remote signal outside RDP rejected without dropping other stations')
+    p.evaluate("()=>{allowOS=false;return checkStartupPermissionStates()}")
+    check(p.evaluate("$('gpsGate').classList.contains('visible')&&!capture&&touches===1"),'system denial overrides prior WebView grant')
     p.close()
 
 
@@ -195,7 +277,7 @@ def measure_output(b,origin):
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        for test in (stations,animation,permission,windows_quality,playback):
+        for test in (stations,animation,permission,windows_quality,host_only,playback):
             test(browser)
         assert not issues,issues
         browser.close()

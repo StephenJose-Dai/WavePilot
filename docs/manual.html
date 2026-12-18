@@ -139,6 +139,9 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <h3>Windows 本机数据</h3>
 <p>安装目录中的 DLL、帮助和许可文件由安装程序维护。按 Win + R，输入默认数据目录路径 <code>%LOCALAPPDATA%\roc.tw.wavepilot</code> 并回车。</p>
 <p>进入 <code>Data</code> 文件夹。<code>config.sqlite3</code> 存放配置及凭据，<code>logs.sqlite3</code> 存放通联、发言明细及日志。两者都用 SQLCipher 加密。覆盖安装后首次启动会导入原配置及历史，请等待完成。数据库解锁失败时，请确认原系统用户的凭据仍在，切勿删除主密钥。备份前请从托盘退出程序。换机前先导出需要的记录并妥善保管明文导出文件，复制数据库不能迁移解锁密钥。</p>
+<h3>远程桌面与主机定位</h3>
+<p>WavePilot 会排除控制端转送的坐标。若持续显示「等待主机定位」，请在运行程序的电脑上打开「设置 → 隐私和安全性 → 位置」，仅关闭「允许位置替代」。也可在控制端的 .rdp 文件设置 <code>redirectlocation:i:0</code> 后重新连接。主机只返回 IP 时，定位仍是区域估算。</p>
+<p>Windows 首次授权时点击「允许发射时使用」。程序会检查系统和 WebView2 权限，点击发射才采音。如果会话只提供远程音频，请在「音频与设备」检查主机输入。</p>
 </article>
 <article id="desktop">
 <h2>置顶、托盘与自启</h2>

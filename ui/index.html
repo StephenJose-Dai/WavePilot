@@ -223,6 +223,10 @@
           <div class="station-map-controls"><button id="stationMapZoomIn" aria-label="放大">＋</button><button id="stationMapZoomOut" aria-label="缩小">−</button><button id="stationMapLocateOwn" aria-label="定位到本机">◎</button></div>
           <div class="station-map-status" id="stationMapStatus" role="status">等待定位</div>
         </div>
+        <div id="hostLocationHelp" class="permission-note" role="status" hidden>
+          <p id="hostLocationReason"></p>
+          <button class="secondary-button" id="hostLocationSettings">打开 Windows 定位设置</button>
+        </div>
         <div id="stationRoster" hidden aria-label="近五分钟发言台站"></div>
         <div class="station-map-legend">
           <div><i class="own"></i><span><b>本机位置<span id="mapOwnCall"></span></b><small id="mapOwnRegion">等待定位</small></span></div>
@@ -418,8 +422,9 @@
       <div class="audio-layout">
         <div class="card">
           <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
-          <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option>系统默认麦克风</option><option>Microphone Array</option><option>USB Audio Device</option><option>Headset Microphone</option></select></label>
+          <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option value="">系统默认麦克风</option></select></label>
           <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option>系统默认扬声器</option><option>Speakers (Realtek Audio)</option><option>USB Audio Device</option><option>Headset Earphone</option></select></label>
+          <div id="inputHelp" hidden><span id="inputAdvice"></span> <button class="secondary-button" type="button" id="soundSettings">打开 Windows 声音设置</button></div>
           <div class="audio-meter-block"><div class="level-label"><span>输入电平</span><strong id="inputMeterText">0%</strong></div><div class="meter-track"><i id="inputMeter"></i></div><div class="level-label"><span>输出电平</span><strong id="outputMeterText">0%</strong></div><div class="meter-track"><i id="outputMeter"></i></div></div>
           <div class="inline-actions"><span class="inline-status" id="audioPermissionStatus">点击开始发射时采音</span></div>
         </div>
@@ -685,6 +690,15 @@
 <!-- Generic modal -->
 <div class="modal-backdrop" id="modalBackdrop"><div class="modal" id="modalContent"></div></div>
 <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+<dialog id="micConsent" aria-labelledby="micConsentTitle" aria-describedby="micConsentInfo">
+  <span class="eyebrow">WAVEPILOT · MICROPHONE</span>
+  <h2 id="micConsentTitle">允许发射时使用麦克风？</h2>
+  <p id="micConsentInfo">现在只申请和核对权限。点击“开始发射”后才采集声音，结束发射或收起窗口时释放麦克风。保存通联录音由录音开关单独控制。</p>
+  <form method="dialog" class="update-actions">
+    <button class="secondary-button" value="cancel" autofocus>暂不允许</button>
+    <button class="primary-button" id="allowTxMic" value="allow">允许发射时使用</button>
+  </form>
+</dialog>
 <dialog id="appUpdateDialog" aria-labelledby="appUpdateTitle">
   <span class="eyebrow">WAVEPILOT · GITHUB RELEASES</span>
   <h2 id="appUpdateTitle">发现新版本</h2>
@@ -709,6 +723,7 @@
 <script src="access.js"></script>
 <script src="app.js"></script>
 <script src="updates.js"></script>
+<script src="registered-places.js"></script>
 <script src="tracks.js"></script>
 <script src="dmr.js"></script>
 <script src="lifecycle.js"></script>

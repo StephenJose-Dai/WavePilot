@@ -32,6 +32,7 @@ def exercise(browser,platform,width,tmp,writer):
     """)
     p.goto(app_url)
     p.click('#allowGps')
+    if platform=='windows':p.click('#allowTxMic')
     wait_ui(p,"$('permissionErrorDetail').textContent.includes('read only')")
     assert p.evaluate("!launchAttempted&&!micCaptures&&document.querySelector('.app-shell').inert")
     p.evaluate("disk=true")

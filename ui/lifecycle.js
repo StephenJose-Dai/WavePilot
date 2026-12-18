@@ -316,7 +316,8 @@ async function resolveCaller(id,token){
     callerCache.set(key,invoke('lookup_radioid_user',{query:key,useSaved:false}).catch(()=>null));
   }
   const station=await callerCache.get(key);
-  if(token===linkToken&&station&&String(station.dmrId)===key){
+  if(!station){callerCache.delete(key);return;}
+  if(token===linkToken&&String(station.dmrId)===key){
     if(seenDmr.has(key))seenDmr.get(key).callsign=station.callsign;
     updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
   }
