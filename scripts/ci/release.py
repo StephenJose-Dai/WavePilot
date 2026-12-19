@@ -116,7 +116,6 @@ def configure(variant):
     update_file(ROOT/'ui/index.html',r'(<b id="appVersion">)[^<]+(</b>)',label)
     write_json(ROOT/'ui/build-info.json',dict(version=label,packageVersion=sv,repository=repo(),
                variant=variant,generatedAt=datetime.now(timezone.utc).isoformat()))
-    update_file(ROOT/'README.md',r'(<!-- build -->)[^<]+(<!-- /build -->)',label)
     sp.run(['node','scripts/prepare-map-config.mjs'],cwd=ROOT,check=True)
     print(f'Configured {variant} {label} for {repo()}')
 

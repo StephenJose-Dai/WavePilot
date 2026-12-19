@@ -149,67 +149,141 @@
     // Re-read effective permissions, including vendor permission managers and approximate grants.
     mainLoop.postDelayed({done?.invoke()},if(locationGrant()=="prompt")350L else 0L)
   }
-  private var activeFix: (() -> Unit)?=null
-  private fun requestFix(send:(Any)->Unit) {
-    if(activeFix!=null){send("busy");return}
-    if(locationGrant()=="prompt"){send("denied");return}
-    if(!locationEnabled()){send("disabled");return}
-    val providers=runCatching {locations.getProviders(true)}.getOrDefault(emptyList())
-        .filter {it=="gps" || it=="network" || it=="fused"}
-    var best:android.location.Location?=null
-    var finished=false
-    lateinit var listener:android.location.LocationListener
-    lateinit var timeout:Runnable
-    fun finish(){
-      if(finished)return
-      finished=true
-      activeFix=null
-      mainLoop.removeCallbacks(timeout)
-      runCatching {locations.removeUpdates(listener)}
-      val loc=best
-      when {
-        locationGrant()=="prompt" -> send("denied")
-        !locationEnabled() -> send("disabled")
-        loc==null -> send("waiting")
-        else -> send(org.json.JSONObject().put("timestamp",loc.time)
-            .put("source","Android "+(loc.provider?:"system"))
-            .put("coords",org.json.JSONObject().put("latitude",loc.latitude)
-              .put("longitude",loc.longitude).put("accuracy",loc.accuracy.toDouble())))
+  // Keep the receiver running between WebView reads. A cold satellite fix can
+  // take much longer than the startup dialog, especially without network fixes.
+  private data class PositionSample(
+      val provider:String, val lat:Double, val lon:Double, val accuracy:Double,
+      val elapsed:Long, val live:Boolean, val systems:List<String> = emptyList()
+  )
+  private fun selectSample(samples:List<PositionSample>,now:Long):PositionSample? {
+    val valid=samples.filter { now-it.elapsed in 0L..25000L && it.accuracy.isFinite() &&
+        it.accuracy>0 && it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }
+    if(valid.isEmpty())return null
+    // Never trade an accurate fix for a coarse one or replay an old satellite fix.
+    val pool=valid.filter {it.accuracy<=500}.ifEmpty {valid}
+    val newest=pool.maxOf {it.elapsed}
+    val fresh=pool.filter {newest-it.elapsed<=6000L}
+    val best=fresh.minOf {it.accuracy}
+    val limit=maxOf(50.0,2*best)
+    return fresh.filter {it.accuracy<=limit}.maxWithOrNull(
+        compareBy<PositionSample> {"北斗" in it.systems}
+          .thenBy {it.provider=="gps" && it.accuracy<=maxOf(20.0,1.25*best)}
+          .thenBy {-it.accuracy}.thenBy {it.elapsed})
+  }
+
+  private var positionSession:PhonePosition?=null
+  private fun stopPosition(){
+    val old=positionSession
+    positionSession=null
+    old?.close()
+  }
+  private inner class PhonePosition(val grant:String) {
+    private val listeners=mutableMapOf<String,android.location.LocationListener>()
+    private val fixes=mutableMapOf<String,PositionSample>()
+    private var statusTime=-10000L
+    private var systems=emptyList<String>()
+    private var registered=false
+    private var visible=0
+    private val idle=Runnable { if(positionSession===this)stopPosition() }
+    private val satellites=object:android.location.GnssStatus.Callback(){
+      override fun onSatelliteStatusChanged(status:android.location.GnssStatus){
+        if(positionSession!==this@PhonePosition)return
+        val used=linkedSetOf<String>()
+        visible=status.satelliteCount
+        for(i in 0 until visible){
+          if(!status.usedInFix(i))continue
+          val name=when(status.getConstellationType(i)){
+            android.location.GnssStatus.CONSTELLATION_BEIDOU -> "北斗"
+            android.location.GnssStatus.CONSTELLATION_GPS -> "GPS"
+            android.location.GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
+            android.location.GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
+            android.location.GnssStatus.CONSTELLATION_QZSS -> "QZSS"
+            android.location.GnssStatus.CONSTELLATION_SBAS -> "SBAS"
+            else -> continue
+          }
+          used.add(name)
+        }
+        systems=used.sortedBy {it!="北斗"}
+        statusTime=android.os.SystemClock.elapsedRealtime()
+        // The status event can arrive just after the corresponding fix.
+        fixes["gps"]?.let { p ->
+          if(p.live && kotlin.math.abs(statusTime-p.elapsed)<=1500L)
+            fixes["gps"]=p.copy(systems=systems)
+        }
+      }
+      override fun onStopped(){
+        systems=emptyList()
+        visible=0
+        statusTime=-10000L
       }
     }
-    fun accept(loc:android.location.Location){
-      val age=(android.os.SystemClock.elapsedRealtimeNanos()-loc.elapsedRealtimeNanos)/1000000L
-      if(finished || age !in 0L..25000L || loc.accuracy<=0 || !loc.accuracy.isFinite()
-        || loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0)return
-      val prev=best
-      if(prev==null || loc.accuracy<prev.accuracy ||
-          (loc.accuracy==prev.accuracy && loc.time>prev.time))best=loc
+    private fun accept(provider:String,loc:android.location.Location,live:Boolean){
+      if(positionSession!==this)return
+      val elapsed=loc.elapsedRealtimeNanos/1000000L
+      val age=android.os.SystemClock.elapsedRealtime()-elapsed
+      if(age !in 0L..25000L || elapsed<(fixes[provider]?.elapsed ?: 0L) ||
+          !loc.accuracy.isFinite() || loc.accuracy<=0 ||
+          loc.latitude !in -90.0..90.0 || loc.longitude !in -180.0..180.0)return
+      val matched=live && provider=="gps" && kotlin.math.abs(elapsed-statusTime)<=1500L
+      fixes[provider]=PositionSample(provider,loc.latitude,loc.longitude,loc.accuracy.toDouble(),
+          elapsed,live,if(matched)systems else emptyList())
     }
-    timeout=Runnable {finish()}
-    listener=object:android.location.LocationListener {
-      override fun onLocationChanged(location:android.location.Location){
-        accept(location)
-        if((best?.accuracy ?: Float.MAX_VALUE)<=100f)finish()
+    @Suppress("DEPRECATION")
+    fun read():org.json.JSONObject {
+      mainLoop.removeCallbacks(idle)
+      mainLoop.postDelayed(idle,45000L)
+      for(provider in listOf("gps","network","fused")){
+        if(provider=="gps" && grant!="fine")continue
+        if(listeners.containsKey(provider))continue
+        // Some devices expose a fused provider only to system clients.
+        if(!runCatching {locations.isProviderEnabled(provider)}.getOrDefault(false))continue
+        val listener=object:android.location.LocationListener {
+          override fun onLocationChanged(location:android.location.Location){accept(provider,location,true)}
+          override fun onProviderEnabled(name:String){}
+          override fun onProviderDisabled(name:String){fixes.remove(provider)}
+          @Suppress("DEPRECATION")
+          override fun onStatusChanged(name:String?,status:Int,extras:android.os.Bundle?){}
+        }
+        runCatching {
+          locations.requestLocationUpdates(provider,2000L,0f,listener,android.os.Looper.getMainLooper())
+          listeners[provider]=listener
+        }
+        runCatching {locations.getLastKnownLocation(provider)?.let {accept(provider,it,false)}}
       }
-      override fun onProviderEnabled(provider:String){}
-      override fun onProviderDisabled(provider:String){}
-      @Suppress("DEPRECATION")
-      override fun onStatusChanged(provider:String?,status:Int,extras:android.os.Bundle?){}
-    }
-    activeFix={finish()}
-    var started=false
-    for(provider in providers){
-      runCatching {locations.getLastKnownLocation(provider)?.let {accept(it)}}
-      runCatching {
-        locations.requestLocationUpdates(provider,0L,0f,listener,android.os.Looper.getMainLooper())
-        started=true
+      if(!registered && listeners.containsKey("gps")){
+        registered=runCatching {locations.registerGnssStatusCallback(satellites,mainLoop)}.getOrDefault(false)
       }
+      val now=android.os.SystemClock.elapsedRealtime()
+      val result=org.json.JSONObject().put("gps",listeners.containsKey("gps"))
+          .put("visible",if(now-statusTime in 0L..6000L)visible else 0)
+      val p=selectSample(fixes.values.toList(),now) ?: return result.put("waiting",true)
+      val source=when(p.provider){
+        "gps" -> if("北斗" in p.systems)"Android 北斗参与定位" else "Android GNSS"
+        "network" -> "Android 网络定位"
+        else -> "Android 融合定位"
+      }
+      // Use the monotonic sample age even when GNSS UTC and the phone clock differ.
+      return result.put("timestamp",System.currentTimeMillis()-(now-p.elapsed))
+          .put("source",source).put("systems",org.json.JSONArray(p.systems))
+          .put("coords",org.json.JSONObject().put("latitude",p.lat)
+            .put("longitude",p.lon).put("accuracy",p.accuracy))
     }
-    mainLoop.postDelayed(timeout,when {
-      !started -> 0L
-      (best?.accuracy ?: Float.MAX_VALUE)<=100f -> 1200L
-      else -> 8000L
-    })
+    fun close(){
+      mainLoop.removeCallbacks(idle)
+      for(listener in listeners.values)runCatching {locations.removeUpdates(listener)}
+      if(registered)runCatching {locations.unregisterGnssStatusCallback(satellites)}
+      listeners.clear()
+      fixes.clear()
+    }
+  }
+  private fun requestFix():Any {
+    val grant=locationGrant()
+    if(grant=="prompt"){stopPosition();return "denied"}
+    if(!locationEnabled()){stopPosition();return "disabled"}
+    if(!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED))return "waiting"
+    if(positionSession?.grant!=grant)stopPosition()
+    val session=positionSession ?: PhonePosition(grant).also {positionSession=it}
+    return session.read()
   }
 
   // Device enumeration never opens the microphone. AudioRecord is owned by
@@ -301,6 +375,7 @@
     }
     fun permission(asked:Boolean=false){
       val grant=locationGrant()
+      if(positionSession!=null && (positionSession?.grant!=grant || !locationEnabled()))stopPosition()
       respond(org.json.JSONObject().put("grant",if(asked && grant=="prompt")"denied" else grant)
         .put("enabled",locationEnabled()))
     }
@@ -314,7 +389,8 @@
             try {askLocation.launch(arrayOf(fineLocation,coarseLocation))}
             catch(e:Exception){locationReply=null;throw e}
           }
-        "locate" -> requestFix {respond(it)}
+        "locate" -> respond(requestFix())
+        "stopLocation" -> {stopPosition();respond(true)}
         "volume" -> {
           val disk=android.os.StatFs(filesDir.absolutePath)
           respond(org.json.JSONObject().put("total",disk.totalBytes).put("available",disk.availableBytes))
@@ -366,10 +442,11 @@
     super.onPause()
   }
   override fun onStop(){
-    activeFix?.invoke()
+    stopPosition()
     super.onStop()
   }
   override fun onDestroy(){
+    stopPosition()
     stopInput()
     closePorts()
     micIo.shutdown()

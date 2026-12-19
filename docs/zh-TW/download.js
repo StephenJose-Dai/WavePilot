@@ -78,12 +78,12 @@
    offer();
  }
  async function load(){
-   status='正在讀取 GitHub 正式版…';version=tag='';assets.clear();$('retry').hidden=true;
+   status='正在讀取安裝包清單…';version=tag='';assets.clear();$('retry').hidden=true;
    $('extras').hidden=true;$('release').href=releases+'/latest';offer();
    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),10000);
    try{
     const res=await fetch('https://api.github.com/repos/'+repo+'/releases/latest',{signal:abort.signal,cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
-    if(res.status===404){status='暫未找到公開正式版。請前往 GitHub 檢視。';return;}
+    if(res.status===404){status='暫未找到可下載的安裝包。請前往 GitHub 檢視。';return;}
     if(res.status===403||res.status===429){status='訪問 GitHub 受限，請直接開啟發布頁。';return;}
     if(!res.ok)throw Error();
     const data=await res.json();

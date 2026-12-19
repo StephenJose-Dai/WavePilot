@@ -46,8 +46,8 @@
     if(session===token)timer=setTimeout(()=>pump(token),24);
   }
   let fixing;
-  function locate(ok,fail){
-    fixing??=send('locate').finally(()=>{fixing=null;});
+  function locate(ok,fail,options){
+    fixing??=send('locate',{request:!!options}).finally(()=>{fixing=null;});
     fixing.then(ok,e=>fail?.({code:e.message==='denied'?1:2,message:e.message}));
   }
   const geo={
@@ -55,9 +55,12 @@
     watchPosition(ok,fail){
       const id=++watchId;
       const tick=()=>locate(p=>{if(watches.has(id))ok(p);},e=>{if(watches.has(id))fail?.(e);});
-      watches.set(id,setInterval(tick,10000));tick();return id;
+      watches.set(id,setInterval(tick,3000));tick();return id;
     },
-    clearWatch(id){clearInterval(watches.get(id));watches.delete(id);}
+    clearWatch(id){
+      clearInterval(watches.get(id));watches.delete(id);
+      if(!watches.size)send('stop_location').catch(()=>{});
+    }
   };
   Object.defineProperty(navigator,'geolocation',{value:geo});
   Object.defineProperty(navigator,'permissions',{value:{query:async({name})=>({

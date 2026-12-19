@@ -61,6 +61,68 @@ def legacy_webview(browser):
           'legacy ports, missing labels and a valid grant without coordinates')
     p.close()
 
+def satellite_location(browser):
+    p=new(browser,390,844)
+    p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',
+        body="window.WAVEPILOT_MAP_CONFIG={provider:'amap',amapServiceKey:'fixture'}"))
+    p.add_init_script('('+stub+')({ready:true,login:false,auto:true,desktop:false});'+"""
+      const invoke=window.__TAURI__.core.invoke;
+      window.__TAURI__.core.invoke=async(n,a)=>{
+        if(n==='shell_state')return {desktop:false,os:'android'};
+        if(n==='amap_region')return new Promise(resolve=>window.replyAddress=resolve);
+        if(n==='check_app_update')return new Promise(resolve=>window.replyUpdate=resolve);
+        return invoke(n,a);
+      };
+      navigator.geolocation.getCurrentPosition=()=>{throw Error('unexpected WebView lookup')};
+      navigator.permissions.query=async()=>({state:'prompt'});
+      window.phase='cold';window.gpsReads=0;window.stopped=false;
+      window.WaveAccess={postMessage(){this.onmessage({data:'granted'})}};
+      window.WaveFolders={postMessage(raw){
+        const {id}=JSON.parse(raw);
+        this.onmessage({data:JSON.stringify({id,ok:true,value:'primary:Documents/WavePilot'})});
+      }};
+      window.WaveDevice={postMessage(raw){
+        const {id,cmd}=JSON.parse(raw);
+        let value={grant:phase==='revoked'?'prompt':'fine',enabled:true};
+        if(cmd==='stopLocation')stopped=true;
+        if(cmd==='list')value=[];
+        if(cmd==='locate'){
+          gpsReads++;
+          value={waiting:true,gps:true,visible:8};
+          if(phase==='coarse')value={coords:{latitude:24,longitude:118,accuracy:1500},timestamp:Date.now()};
+          if(phase==='satellite')value={coords:{latitude:24.25,longitude:118.125,accuracy:9},
+            source:'Android 北斗参与定位',timestamp:Date.now(),systems:['北斗','GPS']};
+        }
+        this.onmessage({data:JSON.stringify({id,ok:true,value})});
+      }};
+    """)
+    p.goto(app_url)
+    wait_ui(p,"waitingForFix&&launchAttempted")
+    p.evaluate("navigate('location')")
+    check(p.evaluate("""!txPosition()&&!mapOwnPosition&&$('locationLiveState').textContent.includes('8')&&
+          !$('locationConstellation').textContent.includes('北斗')"""),'visible satellites alone are not a position')
+    # No user refresh or focus events while the GNSS receiver warms up.
+    p.wait_for_timeout(8600)
+    check(p.evaluate('gpsReads>=3&&waitingForFix&&!mapOwnPosition'),'cold start continues past the old eight-second stop')
+    p.evaluate("phase='coarse'")
+    wait_ui(p,"!$('allowApproximate').hidden")
+    check(p.evaluate('waitingForFix&&!txPosition()&&!mapOwnPosition'),'no automatic use or sharing of a cellular estimate')
+    p.evaluate("phase='satellite';navigate('status')")
+    wait_ui(p,"!waitingForFix&&!!window.replyAddress")
+    check(p.evaluate("""$('locationLongitude').textContent==='118.125000°'&&
+        $('locationLatitude').textContent==='24.250000°'&&$('locationConstellation').textContent==='北斗 / GPS'&&
+        mapOwnPosition.lat===24.25&&txPosition()[2]===9"""),'real fix updates coordinates independently of map and address')
+    p.evaluate("replyAddress(['福建省','厦门市','思明区'])")
+    wait_ui(p,"$('ownGpsDisplay').textContent.includes('思明区')")
+    check(p.evaluate("!$('locationProvider').textContent.includes('IP')"),'late address appears without IP fallback')
+    wait_ui(p,"!!window.replyUpdate")
+    check(p.inner_text('#appUpdateStatus')=='正在检查更新','plain shared update status')
+    p.evaluate("replyUpdate({status:'current'});phase='revoked';dispatchEvent(new Event('focus'))")
+    wait_ui(p,"accessRefused&&stopped")
+    check(p.evaluate("!mapOwnPosition&&!txPosition()&&$('locationLatitude').textContent==='—'"),'revoke releases receiver and clears coordinates')
+    p.close()
+
+
 def radio(browser):
     p=new(browser,438,900)
     p.add_init_script('('+stub+')({ready:true,login:false,auto:false,desktop:false});'+"""
@@ -152,6 +214,7 @@ def radio(browser):
 if __name__=='__main__':
     with sync_playwright() as pw:
         b=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
+        satellite_location(b)
         radio(b)
         legacy_webview(b)
         elapsed(b)

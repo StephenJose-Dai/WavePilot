@@ -27,11 +27,10 @@
 <div class="crumbs"><span id="section">使用手冊</span><span id="step"></span></div>
 <article id="intro">
 <h2>認識頻航</h2>
-<p class="lead">頻航 WavePilot 是一款正在開發的數字業餘無線電客戶端。它把伺服器、當前臺站、通話組和發言記錄放在同一個工作區。</p>
+<p class="lead">頻航 WavePilot 是一款符合國人操作習慣的跨平台數位語音電臺軟體。在電臺控制台選擇節點和通話組，查看目前發言的臺站，再從通聯記錄回看每段發言。</p>
 <figure><a href="../web/console.png" target="_blank" rel="noopener"><img src="../web/console.png" alt="頻航數字電臺控制檯"></a><figcaption>桌面客戶端截圖，使用示例資料。點選圖片可檢視原圖。</figcaption></figure>
 <h3>第一次使用</h3>
 <ol><li>到 <a href="index.html#downloads">下載中心</a> 選擇裝置和架構。若尚無公開版本，可在 GitHub Actions 自行編譯。</li><li>使用安裝版時完成許可權檢查，再按 <a href="#connect">連線第一個節點</a> 配置自己的身份。手機端部分頁面位於底欄的「更多」。</li></ol>
-<div class="callout"><b>測試範圍</b>原生端可測試 DMR 登入、心跳、來話幀資訊和會話記錄。DMR 語音收發處於實驗階段，尚未完成實網驗證。可按發言分段錄製 DMR 音訊。</div>
 </article>
 <article id="windows">
 <h2>安裝 Windows 版</h2>
@@ -99,14 +98,14 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p class="lead">適用於 Android 7.0 及以上。先選 <a href="index.html?device=Android#downloads">Android 手機</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不確定處理器時，選通用版。</p>
 <table><thead><tr><th>包名中的標識</th><th>適用裝置</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常見 64 位 ARM 手機及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系統</td></tr><tr><td>x86 / x86_64</td><td>對應 32 或 64 位 Intel 裝置與模擬器</td></tr><tr><td>universal</td><td>包含上述四種原生庫</td></tr></tbody></table>
 <ol><li>核對 APK 來源及 SHA-256。由檔案管理器開啟，按系統要求允許當前來源安裝。完成後可收回該來源的授權。</li><li>若裝置受組織管理或所在地區要求開發者驗證，遵循裝置顯示的安裝和驗證流程。系統 WebView 過舊時請先更新。</li><li>首次啟動請允許精確定位和麥克風。許可權被拒絕時，在應用資訊的許可權頁恢復後重新檢查。</li></ol>
-<div class="callout"><b>保留本地記錄</b>升級要保持相同包名和簽名金鑰。手機包和 Pad 包資料獨立。若測試包使用另一把臨時金鑰，請先匯出記錄，避免直接解除安裝丟失資料。</div>
+<div class="callout"><b>保留本地記錄</b>升級要保持相同包名和簽名金鑰。手機包和 Pad 包資料獨立。若安裝包使用另一把臨時金鑰，請先匯出記錄，避免直接解除安裝丟失資料。</div>
 </article>
 <article id="connect">
 <h2>連線第一個節點</h2>
 <p class="lead">下面以 DMR 為例。使用自己的合法呼號、數字 ID 和已獲准訪問的節點。</p>
 <h3>1　選擇協議和伺服器</h3>
 <p>開啟「伺服器列表」並選擇 DMR。無需先同步就能搜尋內建節點，例如 <code>BM_4602_China</code>。聯網後可點選「同步當前協議」獲取最新目錄。重新整理失敗會保留原有節點。IAX 需按運營方提供的地址和埠手動新增。切換節點前請斷開當前連線。</p>
-<figure><a href="../web/servers.png"><img loading="lazy" src="../web/servers.png" alt="伺服器列表與手動新增節點入口"></a><figcaption>截圖中的測試節點僅供說明。請使用實際可訪問的節點。</figcaption></figure>
+<figure><a href="../web/servers.png"><img loading="lazy" src="../web/servers.png" alt="伺服器列表與手動新增節點入口"></a><figcaption>截圖中的示例節點僅供說明。請使用實際可訪問的節點。</figcaption></figure>
 <h3>2　儲存賬戶與目標</h3>
 <p>在「賬戶與身份」同步或填寫呼號、DMR ID，核對 ESSID、目標 TGID 與時隙。按節點選擇鑑權方式。需要熱點密碼的節點請使用節點專用密碼，切勿填寫網站登入密碼。</p>
 <figure><a href="../web/account.png"><img loading="lazy" src="../web/account.png" alt="身份設定和 DMR 網路引數"></a></figure>
@@ -138,6 +137,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="location">
 <h2>定位、地圖與隱私</h2>
+<p>Android 和鴻蒙 NEXT 手機、平板使用行動數據時，請開啟系統定位，並允許頻航使用精確位置。首次定位可能需要一點時間，請在開闊處保持程式在前景。「位置與地圖」會先顯示經緯度，查到地址後再補上行政區。當時間和精度相近時，頻航優先採用北斗參與定位的結果。「衛星星座」列出系統回報的參與星座，實際選星由系統和晶片決定。</p>
 <p>在「電臺控制檯」或「位置與地圖」檢視通聯位置。兩頁共用檢視，拖動或縮放後切換頁面仍保留當前範圍。選擇「顯示全部」恢復自動取景，選擇「地圖定位到本機」只看自己。</p>
 <p>地圖會標示目前發言人。其他電臺在各自最後一次發言結束後保留 5 分鐘。本機定位不隨發言結束而消失。Windows IP 僅代表區域估算。已授權但座標過期時會繼續等候新位置。</p>
 <ul><li>對方上報的有效定位優先。沒有即時位置時顯示完整的 RadioID 登記地。標記代表登記地區，無法確認具體街道或目前所在位置。裝置型號僅在對方提供時顯示。</li><li>桌面裝置沒有 GNSS 時可明確同意 IP 區域估算。估算結果無法代表精確位置。</li><li>底圖與天氣需要聯網。沒有載入出底圖時，先檢查網路再點重新載入。</li><li>通聯記錄在本機儲存，系統和通聯日誌保留經度、緯度及已知的水平精度。每次啟動預設開啟 DMR 發射時共享本機 GPS。可在「位置與地圖」關閉。IP 區域、過期或精度不足的位置不傳送。其他人可能儲存這些資訊，節點也可能過濾它們。呼號查詢、天氣、地圖和區域解析可能使用外部服務。</li></ul>
@@ -173,9 +173,9 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="help">
 <h2>常見問題</h2>
-<h3>能連線但沒有聲音，發射按鈕也不可用</h3><p>選擇 DMR 並連線節點。在高階引數開啟 SWRX 接收和 SWTX 發射，確認話組、時隙及呼叫型別。檢查「聲碼器與外掛」的內建語音自檢和「許可權檢視」的麥克風許可權。等待對方結束後點選開始發射，再點結束。僅在獲准的網路和話組測試。實時活動只統計本次連線收到的當前組呼和本機組呼，節點未下發的通話無法顯示。</p><h3>如何恢復賬戶和管理許可權</h3><p>在「賬戶與身份」同步呼號，填寫節點專用密碼，勾選「記住當前節點密碼」後儲存。重啟會先讀取本機資料。需自動登入時開啟自動連線，使用相同身份、ESSID 和節點。API 令牌不能代替熱點密碼。「許可權檢視」可重新申請麥克風與定位，檢視區域網設定說明。電腦可勾選 IP 區域估算用於定位服務不可用時的粗略定位。</p>
+<h3>能連線但沒有聲音，發射按鈕也不可用</h3><p>選擇 DMR 並連線節點。在高階引數開啟 SWRX 接收和 SWTX 發射，確認話組、時隙及呼叫型別。檢查「聲碼器與外掛」的內建語音自檢和「許可權檢視」的麥克風許可權。等待對方結束後點選開始發射，再點結束。僅在獲准的網路和話組發射。實時活動只統計本次連線收到的當前組呼和本機組呼，節點未下發的通話無法顯示。</p><h3>如何恢復賬戶和管理許可權</h3><p>在「賬戶與身份」同步呼號，填寫節點專用密碼，勾選「記住當前節點密碼」後儲存。重啟會先讀取本機資料。需自動登入時開啟自動連線，使用相同身份、ESSID 和節點。API 令牌不能代替熱點密碼。「許可權檢視」可重新申請麥克風與定位，檢視區域網設定說明。電腦可勾選 IP 區域估算用於定位服務不可用時的粗略定位。</p>
 <h3>無法登入或沒有自動連線</h3><p>確認網路、節點地址、埠、身份、鑑權方式和密碼，檢視「系統日誌」的登入應答。IPv6 優先預設開啟，若當地 IPv6 路由不正常，可臨時關閉並對比。移動端需要密碼時請手動輸入。</p>
-<h3>沒有安裝包或下載按鈕不可用</h3><p>下載頁只讀取公開正式版。尚未釋出、所選架構沒有附件或 GitHub API 請求受限時，請檢視 <a href="https://github.com/StephenJose-Dai/WavePilot/releases">全部 Release</a>。Actions 測試構件不會自動變成正式版。</p>
+<h3>沒有安裝包或下載按鈕不可用</h3><p>下載頁會列出最新的安裝包。尚未釋出、所選架構沒有附件或 GitHub API 請求受限時，請檢視 <a href="https://github.com/StephenJose-Dai/WavePilot/releases">全部 Release</a>。</p>
 <h3>iPhone 上安裝幾天後打不開</h3><p>檢查個人開發簽名是否已到期，按原方式重新整理或重新簽名。Android 更新失敗時請檢查新舊包名和金鑰。請先備份記錄。</p>
 <h3>如何報告問題</h3><p>提交 <a href="https://github.com/StephenJose-Dai/WavePilot/issues">GitHub Issue</a> 時提供版本、系統、架構、復現步驟和去敏日誌，並註明安裝包來源。</p>
 </article>
@@ -205,7 +205,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <li>只有舊專案把 JS Key 填在 <code>AMAP_KEY</code> 時，才需用 <code>AMAP_WEB_SERVICE_KEY</code> 單獨提供 Web 服務 Key。</li>
 <li><code>TIANDITU_KEY</code> 填天地圖應用金鑰，確認已開通 WMTS 圖層和地名服務。</li>
 </ul>
-<p>在專案根目錄執行以下命令。確認終端機顯示的地圖組合符合預期，再開啟客戶端測試底圖切換、衛星影像和地址查詢。每次打包都會重新產生客戶端設定。要更換本機金鑰，請修改根目錄的 <code>map-keys.local.json</code> 後重新打包。</p>
+<p>在專案根目錄執行以下命令。確認終端機顯示的地圖組合符合預期，再開啟客戶端確認底圖切換、衛星影像和地址查詢。每次打包都會重新產生客戶端設定。要更換本機金鑰，請修改根目錄的 <code>map-keys.local.json</code> 後重新打包。</p>
 <pre><code>npm ci --ignore-scripts
 node scripts/prepare-map-config.mjs
 npm run dev</code></pre>
@@ -214,7 +214,7 @@ npm run dev</code></pre>
 <ol>
 <li>進入自己倉庫的 Settings → Secrets and variables → Actions → Secrets → New repository secret。將上面的欄位名逐個用作 Name，Secret 只填對應值，不帶引號。雲端不會讀取本機金鑰檔案。</li>
 <li>進入 Actions → WavePilot Packages → Run workflow，選擇包含改動的分支。首次試編譯可留空版本號，關閉 <code>publish</code>。按需選擇 iPhone、iPad、HarmonyOS NEXT 和 Linux。AppImage 與玲瓏均需同時勾選 Linux。</li>
-<li>等待各項完成，在 Summary → Artifacts 下載目標平臺的壓縮包，解壓後取安裝包。正式釋出要填寫遞增版本號，如 <code>26.12.19.1326</code>，配置長期 Android 簽名並開啟 <code>publish</code>。</li>
+<li>等待各項完成，在 Summary → Artifacts 下載目標平臺的壓縮包，解壓後取安裝包。釋出時要填寫遞增版本號，如 <code>26.12.19.1326</code>，配置長期 Android 簽名並開啟 <code>publish</code>。</li>
 </ol>
 <h3>4　本地打包前的準備</h3>
 <p>安裝 Node.js 24、Python 3.12、Rust stable 和目標平臺的 Tauri 依賴。以下命令使用 Bash，Windows 可用 Git Bash。每個平臺、每種客戶端用一份乾淨原始碼副本，放好本地地圖配置，再從根目錄執行。按實際倉庫和版本調整變數。</p>
@@ -254,7 +254,7 @@ python3 scripts/ci/mobile.py android-init
 npm run tauri -- android build --ci --apk --split-per-abi
 npm run tauri -- android build --ci --apk
 python3 scripts/ci/mobile.py android-sign "$FLAVOR"</code></pre>
-<p>保留兩次 build，生成四種架構及通用 APK。<code>android-init</code> 會注入許可權、定位和錄音程式碼。無固定金鑰時測試簽名無法用於下次覆蓋升級。首次釋出可用 <code>python3 scripts/setup-android.py</code> 生成簽名並備份。已有簽名的應用繼續用原金鑰。</p>
+<p>保留兩次 build，生成四種架構及通用 APK。<code>android-init</code> 會注入許可權、定位和錄音程式碼。臨時簽名無法用於下次覆蓋升級。首次釋出可用 <code>python3 scripts/setup-android.py</code> 生成簽名並備份。已有簽名的應用繼續用原金鑰。</p>
 <p>在 Actions 中設定四個 Secrets，或在本地設定同名環境變數。</p>
 <pre><code>ANDROID_KEYSTORE_BASE64
 ANDROID_KEY_ALIAS

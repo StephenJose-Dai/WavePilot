@@ -129,7 +129,16 @@ if(window===top&&!window.WaveDevice&&['http://tauri.localhost','https://tauri.lo
 // One dispatcher per main-frame bridge. Concurrent resume, capture, storage
 // and UI probes must not steal each other's callbacks.
 const androidDevice=()=>typeof window.WaveDevice?.postMessage==='function';
-let deviceSequence=0,phoneFix=null;
+let deviceSequence=0,phoneFix=null,phoneHint='',phoneCoarse=false;
+function resetPhoneLocation(){
+  phoneHint='';phoneCoarse=false;phoneFix=null;
+  if(androidDevice())phoneCommand('stopLocation').catch(()=>{});
+}
+function phoneSearchHint(status,fix){
+  if(status.grant==='coarse')return '仅获大致位置权限，可在系统设置中开启精确位置';
+  if(fix?.gps===false)return '卫星定位不可用，请检查系统定位设置';
+  return fix?.visible>0?'可见 '+fix.visible+' 颗卫星，正在等待定位':'正在搜索卫星，请移至开阔处';
+}
 const phoneReplies=new Map();
 function phoneCommand(cmd,args={},timeout=3500){
   const id=++deviceSequence;
@@ -152,27 +161,36 @@ function phoneLocationLabel(p){
   if(!phoneAllowed(p))return p.grant==='denied'?'已拒绝':'待授权';
   if(!p.enabled)return '已授权 · 系统定位服务关闭';
   const grant=p.grant==='fine'?'已授权':'已授权 · 大致位置';
-  return grant+' · '+(waitingForFix||!fixTimestamp?'等待新坐标':fixQuality());
+  return grant+' · '+(waitingForFix||!fixTimestamp?'等待新坐标'+(phoneHint?' · '+phoneHint:''):fixQuality());
 }
 async function locateAndroid(request){
   if(phoneFix)return phoneFix;
-  phoneFix=(async()=>{
+  const epoch=watchEpoch;
+  const operation=(async()=>{
     let status=await phoneCommand(request?'authorize':'permission',{},request?95000:3500);
     if(request&&!phoneAllowed(status)){
       // A vendor dialog may close before PackageManager publishes the grant.
       await new Promise(resolve=>setTimeout(resolve,400));
       status=await phoneCommand('permission');
     }
+    if(epoch!==watchEpoch)throw Error('定位已停止');
     setPermissionRow('location',phoneLocationLabel(status));
     if(!phoneAllowed(status))throw Object.assign(Error('定位授权被拒绝'),{code:1});
     if(!status.enabled)throw Object.assign(Error('已授权，请打开系统定位服务后重试'),{disabled:true});
-    const fix=await phoneCommand('locate',{},11000);
+    const fix=await phoneCommand('locate');
+    if(epoch!==watchEpoch)throw Error('定位已停止');
     if(fix==='denied')throw Object.assign(Error('定位授权已撤销'),{code:1});
     if(fix==='disabled')throw Object.assign(Error('已授权，请打开系统定位服务后重试'),{disabled:true});
-    if(!validFix(fix))throw Object.assign(Error('已授权，等待系统提供新坐标'),{stale:true});
+    const usable=validFix(fix);
+    if(usable)fix.approximate=status.grant==='coarse';
+    phoneCoarse=!!(usable&&coarseFix(fix)&&!$('acceptCoarse').checked);
+    phoneHint=phoneCoarse&&status.grant==='fine'?'目前仅有大致位置，正在搜索卫星':phoneSearchHint(status,fix);
+    if(!usable||phoneCoarse)throw Object.assign(Error(phoneHint),{stale:true});
+    phoneHint='';
     return fix;
   })();
-  try{return await phoneFix;}finally{phoneFix=null;}
+  phoneFix=operation;
+  try{return await operation;}finally{if(phoneFix===operation)phoneFix=null;}
 }
 async function getMic(request){
   if(shell.os==='windows')return windowsMic(request);
@@ -335,6 +353,7 @@ function storageReport(s){
 let waitingForFix=false;
 async function freshWebFix(precise){
   const first=await webLocate(precise);
+  if(first?.waiting&&shell.os==='harmony')throw Object.assign(Error('正在搜索卫星'),{stale:true});
   if(validFix(first))return first;
   const geo=navigator.geolocation;
   let handle,timeout;

@@ -24,7 +24,7 @@ const wavePilotUpdates=(()=>{
     }
     invoke('app_update_info').then(info=>{
       $('appUpdateSource').textContent=info?.repository?
-        'GitHub · '+info.repository+' · 正式版'+(info.signed?' · 已启用更新验签':''):'GitHub · 此构建未绑定仓库';
+        'GitHub · '+info.repository+(info.signed?' · 已启用更新验签':''):'GitHub · 此构建未绑定仓库';
     }).catch(e=>status(error(e),true));
     auto.onchange=async()=>{
       try{await storage.setItem(option,auto.checked?'on':'off');}
@@ -51,7 +51,7 @@ const wavePilotUpdates=(()=>{
     if(!manual&&((!launchAttempted&&!started)||!auto.checked||document.hidden||Date.now()<next||
         document.querySelector('dialog[open]')))return;
     busy=$('checkAppUpdate').disabled=true;
-    status('正在检查 GitHub 正式版…');
+    status('正在检查更新');
     try{
       const item=await invoke('check_app_update');
       if(!manual&&!auto.checked)return;

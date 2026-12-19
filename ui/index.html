@@ -527,8 +527,10 @@
       <div class="location-settings-grid">
         <div class="card location-source-card">
           <div class="section-title"><div><span class="eyebrow">NATIVE LOCATION</span><h3>本机定位状态</h3></div><span class="status-badge neutral" id="locationSourceStatus">等待系统定位</span></div>
-          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle" checked>DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">优先调用系统高精度定位。设备支持北斗时优先使用北斗兼容的 GNSS 能力，并允许其他卫星参与融合；没有 GNSS 模块时使用系统 Wi-Fi / 蜂窝辅助定位。IP 只能作为区域级兜底，不代表精准位置。</p>
+          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle" checked>DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">Android 和鸿蒙 NEXT 在时效和精度相近时优先使用北斗参与的定位结果。卫星由系统和芯片选择。星座信息仅在系统提供时显示。</p>
           <div class="location-live-grid">
+            <div><span>经度</span><b id="locationLongitude">—</b></div>
+            <div><span>纬度</span><b id="locationLatitude">—</b></div>
             <div><span>本机行政区</span><b id="locationRegion">等待定位</b></div>
             <div><span>精度 / Accuracy</span><b id="locationAccuracy">—</b></div>
             <div><span>定位来源</span><b id="locationProvider">—</b></div>
@@ -536,7 +538,7 @@
             <div><span>最后更新</span><b id="locationUpdated">—</b></div>
             <div><span>状态</span><b id="locationLiveState">尚未启动</b></div>
           </div>
-          <div class="location-actions"><button class="primary-button" id="openOwnMap" disabled>地图定位到本机</button></div>
+          <div class="location-actions"><button class="secondary-button" id="allowApproximate" hidden>本次允许大致位置，继续搜索卫星</button><button class="primary-button" id="openOwnMap" disabled>地图定位到本机</button></div>
         </div>
       </div>
       </section>
@@ -553,7 +555,7 @@
       <div class="card app-update-card">
         <div class="section-title"><div><span class="eyebrow">GITHUB RELEASES</span><h3>软件更新</h3></div><button class="secondary-button" id="checkAppUpdate">检查更新</button></div>
         <label class="quick-toggle"><span><b>自动检查软件更新</b><small>启动后和运行期间每 6 小时检查一次</small></span><input id="autoAppUpdates" type="checkbox" checked><i></i></label>
-        <p id="appUpdateSource">GitHub · 正式版</p>
+        <p id="appUpdateSource">GitHub</p>
         <p id="appUpdateStatus" role="status">等待检查</p>
         <div class="wp-help"><a href="https://stephenjose-dai.github.io/WavePilot/" data-external-url="https://stephenjose-dai.github.io/WavePilot/">下载中心 ↗</a><a href="https://stephenjose-dai.github.io/WavePilot/manual.html" data-external-url="https://stephenjose-dai.github.io/WavePilot/manual.html">使用手册 ↗</a><a href="https://github.com/StephenJose-Dai/WavePilot/releases" data-external-url="https://github.com/StephenJose-Dai/WavePilot/releases">GitHub Releases ↗</a></div>
       </div>

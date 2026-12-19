@@ -78,7 +78,7 @@
    offer();
  }
  async function load(){
-   status='Checking GitHub Releases…';version=tag='';assets.clear();$('retry').hidden=true;
+   status='Loading packages…';version=tag='';assets.clear();$('retry').hidden=true;
    $('extras').hidden=true;$('release').href=releases+'/latest';offer();
    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),10000);
    try{

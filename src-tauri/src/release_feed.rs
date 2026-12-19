@@ -108,7 +108,7 @@ pub fn evaluate(
     let manual = data.get("tag_name").is_some();
     let label = if manual {
         if data["draft"] != false || data["prerelease"] != false {
-            return Err("仅检查正式版".into());
+            return Err("此条目不适用于自动更新".into());
         }
         data["tag_name"].as_str().unwrap_or("")
     } else {

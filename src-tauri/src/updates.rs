@@ -45,7 +45,7 @@ async fn get_json(client: &reqwest::Client, url: String) -> Result<Value, String
         })?;
     match response.status().as_u16() {
         200 => (),
-        404 => return Err("未找到公开的正式版，请确认仓库可公开访问并已发布 Release".into()),
+        404 => return Err("未找到可用更新，请确认仓库可公开访问并已发布安装包".into()),
         403 | 429 => return Err("GitHub 拒绝访问或请求过多，请稍后再试".into()),
         code => return Err(format!("获取 GitHub 更新信息失败（HTTP {code}）")),
     }

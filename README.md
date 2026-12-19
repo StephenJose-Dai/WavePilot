@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/web/icon.png" width="86" height="86" alt="频航图标">
   <h1>频航 WavePilot</h1>
-  <p><strong>面向数字业余无线电的跨平台客户端</strong></p>
+  <p><strong>频航 WavePilot 是一款符合国人操作习惯的跨平台数字语音电台软件。</strong></p>
   <p>连接节点，查看发言台站，按时间回看多人通联。</p>
   <p>
     <a href="https://stephenjose-dai.github.io/WavePilot/"><b>下载中心</b></a> ·
@@ -11,7 +11,7 @@
   </p>
   <p>
     <a href="https://github.com/StephenJose-Dai/WavePilot/actions/workflows/wavepilot.yml"><img alt="构建状态" src="https://github.com/StephenJose-Dai/WavePilot/actions/workflows/wavepilot.yml/badge.svg"></a>
-    <a href="https://github.com/StephenJose-Dai/WavePilot/releases/latest"><img alt="正式版本" src="https://img.shields.io/github/v/release/StephenJose-Dai/WavePilot?label=Release&amp;color=087e73"></a>
+    <a href="https://github.com/StephenJose-Dai/WavePilot/releases/latest"><img alt="最新版本" src="https://img.shields.io/github/v/release/StephenJose-Dai/WavePilot?label=Release&amp;color=087e73"></a>
     <a href="https://github.com/StephenJose-Dai/WavePilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/StephenJose-Dai/WavePilot?style=flat&amp;color=29857d"></a>
     <img alt="技术栈" src="https://img.shields.io/badge/Tauri_2-Rust-123752">
   </p>
@@ -19,19 +19,17 @@
 
 ![频航桌面控制台，可查看所选节点、通话组、当前发言者和双方位置](docs/web/console.png)
 
-**源码版本 <!-- build -->26.12.13.0003<!-- /build --> · 测试阶段**　当前可测试 DMR 节点登录、心跳、来话帧解析及多人日志。DMR 已接入实验性语音收发和[当前节点活动统计](docs/TGID-ACTIVITY.md)，尚未完成实网验证。DMR 支持分段录音，其他协议的 PTT 和通联录音暂不可用。编译、使用和分发前请阅读 [声码器声明](NOTICE.md)。截图来自客户端界面，使用测试数据。
-
 [快速入门](#快速入门) · [平台与安装](#平台与安装) · [功能与界面](#功能与界面) · [编译](#编译) · [自动发布与更新](#自动发布与更新) · [Star 趋势](#star-趋势)
 
 ## 快速入门
 
-1. 到 [下载中心](https://stephenjose-dai.github.io/WavePilot/#downloads) 选择设备和架构，或从 [GitHub Releases](https://github.com/StephenJose-Dai/WavePilot/releases/latest) 下载安装包。首次发布前可以使用 [GitHub Actions 自行编译](#编译)。
-2. 安装并启动客户端，允许系统定位。首次发射时可授权麦克风，监听不采音。按 [首次连接说明](https://stephenjose-dai.github.io/WavePilot/manual.html#connect) 配置呼号、数字 ID、通话组及节点凭据。
+1. 到 [下载中心](https://stephenjose-dai.github.io/WavePilot/#downloads) 选择设备和架构，或从 [GitHub Releases](https://github.com/StephenJose-Dai/WavePilot/releases/latest) 下载安装包。也可以使用 [GitHub Actions 自行编译](#编译)。
+2. 安装并启动客户端，按提示授权定位和麦克风。只有点击发射时才开始采音。按 [首次连接说明](https://stephenjose-dai.github.io/WavePilot/manual.html#connect) 配置呼号、数字 ID、通话组及节点凭据。
 3. 在「电台控制台」连接选定节点，收到来话后查看发言台站。打开「通联记录」，点击会话查看每段发言，可全部展开或全部收起，按网关 ID 搜索或导出 CSV。
 
 ## 平台与安装
 
-点击平台名称进入对应的下载页。也可直接打开 [最新正式版](https://github.com/StephenJose-Dai/WavePilot/releases/latest) 或 [历史版本](https://github.com/StephenJose-Dai/WavePilot/releases)。尚无正式版时可以自行编译。
+点击平台名称进入对应的下载页。也可直接打开 [最新版本](https://github.com/StephenJose-Dai/WavePilot/releases/latest) 或 [历史版本](https://github.com/StephenJose-Dai/WavePilot/releases)。
 
 | 平台 | 构建目标 | 安装方式 |
 |---|---|---|
@@ -88,7 +86,7 @@
 |---|---|
 | DMR | 登录、心跳、DMRD 帧元数据和发言分段 |
 | M17、YSF、P25、NXDN、REF、XRF、DCS | 部分控制或接收格式，覆盖程度因协议而异 |
-| FCS、IAX2 | 分别为连接与注册测试 |
+| FCS、IAX2 | 分别支持连接与注册 |
 
 更多说明见 [启动与操作](docs/STARTUP.md)、[通联日志](docs/QSO-SESSION-LOGGING.md)、[位置与地图](docs/LOCATION-AND-MAP.md) 和 [验证范围](docs/VERIFICATION.md)。
 
@@ -100,7 +98,7 @@
 
 | 参数 | 用途 |
 |---|---|
-| `version` | 例如 `26.12.13.0900`，仅构建可留空，正式发布必填 |
+| `version` | 例如 `26.12.13.0900`，仅构建可留空，发布必填 |
 | `publish` | 默认关闭。启用后全部选定平台构建和校验通过才发布 |
 | `iphone`、`ipad` | 默认都开启。可单独选择设备 |
 | `apple_ad_hoc` | 默认关闭。仅在有证书、描述文件且确认设备隐私时打开 |
@@ -121,7 +119,7 @@ python3 scripts/ci/linux_extra.py appimage arm64
 python3 scripts/ci/release.py hashes
 ```
 
-首次试编译不必配置密钥。下载本次运行底部的 **Artifacts**，解压后按平台安装或重签。正式发布前要先生成并保存 Android 长期签名。参见 [发布配置和常见错误](docs/WavePilot-GitHub-Setup.md)。
+首次编译不必配置密钥。下载本次运行底部的 **Artifacts**，解压后按平台安装或重签。发布前要先生成并保存 Android 长期签名。参见 [发布配置和常见错误](docs/WavePilot-GitHub-Setup.md)。
 
 ### 地图服务和卫星影像
 
@@ -215,7 +213,7 @@ npm run tauri -- android build --ci --apk
 python3 scripts/ci/mobile.py android-sign "$FLAVOR"
 ```
 
-构建平板版时将 `FLAVOR` 改为 `androidpad`，在另一份干净副本重跑。输出在 `out/`。没有长期密钥的本地测试运行会临时自签，不适合后续覆盖更新。
+构建平板版时将 `FLAVOR` 改为 `androidpad`，在另一份干净副本重跑。输出在 `out/`。没有长期密钥的本地构建会临时自签，不适合后续覆盖更新。
 
 ### iPhone 与 iPad
 
@@ -237,7 +235,7 @@ python3 scripts/ci/mobile.py apple-collect "$DEVICE"
 
 构建 iPad 时将 `DEVICE` 改为 `ipad`。待重签的 IPA 位于 `out/`。若使用个人团队部署，初始化后打开 `src-tauri/gen/apple/` 下的 Xcode 工程或工作区，配置自己的唯一 Bundle ID 和自动签名，再选择真机运行。
 
-### 回归测试
+### 回归检查
 
 ```bash
 node --test tests/map-config.test.mjs
@@ -252,12 +250,12 @@ python tests/site.py
 
 ## 自动发布与更新
 
-正式发布前运行 `python scripts/setup-android.py` 生成免费的自签名密钥。把四项密钥配置到 GitHub Actions Secrets，并离线备份 JKS 与密码。完整操作见 [配置教程](docs/WavePilot-GitHub-Setup.md)。
+发布前运行 `python scripts/setup-android.py` 生成免费的自签名密钥。把四项密钥配置到 GitHub Actions Secrets，并离线备份 JKS 与密码。完整操作见 [配置教程](docs/WavePilot-GitHub-Setup.md)。
 
 原生 HAP 默认参与构建，输出手机和平板通用的待签名开发预览包。请先查看[鸿蒙和 Apple 安装指南](docs/HARMONY-NEXT.md)。
 
 全选生成 36 个包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 Android APK、2 个鸿蒙兼容 APK、1 个原生鸿蒙开发预览 HAP、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
-- 客户端在「关于软件 → 软件更新」检查正式版，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。确认更新后才会下载或打开对应页面。
+- 客户端在「关于软件 → 软件更新」检查更新，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。确认更新后才会下载或打开对应页面。
 - 开启桌面更新签名后，程序在安装前验证版本与签名。未配置时，用户通过系统下载安装。Android 使用同一签名升级，iPhone 与 iPad 仍需按签名渠道处理。
 - 下载中心和手册使用 GitHub Pages。首次在 **Settings → Pages → Deploy from a branch** 选择默认分支和 `/docs` 目录。下载页从 GitHub 的 Latest Release 读取实际附件，不需要维护下载 URL。
 

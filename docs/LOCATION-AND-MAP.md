@@ -2,7 +2,7 @@
 
 ## Windows
 
-正式 Windows 适配层优先使用 `Windows.Devices.Geolocation.Geolocator` / Windows Location Service：
+Windows 适配层优先使用 `Windows.Devices.Geolocation.Geolocator` / Windows Location Service：
 
 1. 每次启动时调用 `Geolocator.RequestAccessAsync()` 检查系统位置访问状态。
 2. 请求高精度位置，目标精度为 30 米。原生定位最多等候 12 秒，首个结果较粗时在剩余时间内继续收集最多 7 秒。前台每 10 秒检查一次，上一轮未结束时跳过本轮。窗口重新获得焦点时也会复核。
@@ -22,8 +22,10 @@ Windows IP 表示系统按 IP 地址估算区域。即使关闭转送，主机�
 
 ## 北斗优先策略
 
-- 目标是设备支持时优先使用含北斗的 GNSS 定位能力，同时允许 GPS、Galileo、GLONASS 等其他星座参与融合，避免强制北斗单星座造成失锁。
-- Android `GnssStatus` 可报告 BeiDou/GPS/Galileo/GLONASS 等星座，并通过 `usedInFix()` 识别卫星是否参与最近一次定位解算；这属于观测能力，不等于应用可以强制芯片优先某个星座。
+- Android 手机和平板在前台持续订阅 GNSS、网络及可用的融合定位源。每 3 秒读取一次结果，进入后台后停止订阅。无需连接 Wi-Fi 或安装 Google 服务。
+- 仅将 `GnssStatus.usedInFix()` 报告的参与星座与时间相差不超过 1.5 秒的实时 GNSS 样本关联。可见卫星、缓存和网络定位均不能作为北斗参与的依据。实际选星由芯片和系统决定。
+- 用系统单调时钟计算样本年龄，丢弃超过 25 秒的坐标。先筛选误差在 500 米以内的样本，在与最新结果相差不超过 6 秒、误差不超过最佳值两倍或 50 米的候选中，优先选择有北斗参与的结果，再考虑其他 GNSS 和辅助定位。只收到大致位置时需用户同意才能显示，发射时不共享大致位置。
+- 鸿蒙 NEXT 在前台订阅位置和卫星状态，用 `satelliteAdditionalInfo` 的参与标记筛选星座。系统缺少卫星状态时仍接收定位结果。
 - Windows `PositionSource.Satellite` 只标识卫星来源；Windows 的公开定位接口并不保证暴露所用星座的完整列表。
 - Apple Core Location 采用系统融合定位，公开接口不保证提供星座选择或北斗优先控制。
 - 若将来接入可配置的 USB/Bluetooth GNSS 接收器，可在设备驱动或厂商协议支持时配置星座优先级。

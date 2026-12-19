@@ -189,7 +189,7 @@ function clearAddress(){
 function addressId(p){
   if(!addressAnchor||haversineMeters(addressAnchor.lat,addressAnchor.lon,p.lat,p.lon)>75){
     clearAddress();
-    addressAnchor={lat:p.lat,lon:p.lon,id:'host-'+(++addressSerial),retried:false};
+    addressAnchor={lat:p.lat,lon:p.lon,id:'host-'+(++addressSerial),retries:0};
   }
   return addressAnchor.id;
 }
@@ -197,18 +197,21 @@ function usableAddress(area){
   return !!area&&area!=='行政区信息待解析'&&!area.startsWith('已定位 · ')&&area!=='当前位置';
 }
 function scheduleAddressRetry(id){
-  if(addressAnchor?.id!==id||addressAnchor.retried||usableAddress(mapOwnPosition?.region))return;
-  addressAnchor.retried=true;
+  if(addressAnchor?.id!==id||addressAnchor.retries>=3||usableAddress(mapOwnPosition?.region))return;
+  const delay=[8000,20000,60000][addressAnchor.retries++];
   addressRetry=setTimeout(()=>{
     if(!mapOwnPosition||addressAnchor?.id!==id||usableAddress(mapOwnPosition.region)||state.gpsMode!=='system')return;
     addressAnchor.id='host-'+(++addressSerial);addressAnchor.resolving=false;
+    resolvePhoneAddress();
     renderStationMap();
-  },8000);
+  },delay);
 }
 function liveRegion(p){
   if(!p)return tr('localWaiting');
-  if(p===mapOwnPosition&&(coarseFix()))return fixQuality()+' · '+(p.region||'区域估算');
+  if(p===mapOwnPosition&&coarseFix())return fixQuality()+' · '+(usableAddress(p.region)?p.region:'区域估算');
   const area=p.region||'';
+  if(p===mapOwnPosition&&!usableAddress(area)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon))
+    return '经度 '+p.lon.toFixed(5)+'° · 纬度 '+p.lat.toFixed(5)+'°';
   if(!usableAddress(area))return area.startsWith('已定位 · ')?'地址暂不可用 · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4):'正在解析地址…';
   return area;
 }
@@ -995,7 +998,7 @@ async function refreshNetworkInfo(host=selectedHost()){
 }
 function setRemotePeerIp(ip){const value=String(ip||'').trim();networkInfo.remotePeerIp=value||null;renderNetworkInfo();}
 async function bindNetworkEvents(){if(!window.__TAURI__?.event?.listen)return;try{await window.__TAURI__.event.listen('wavepilot-network-info',event=>{const p=event.payload||{};if(Array.isArray(p.server_ips))networkInfo.serverIps=p.server_ips;if(Object.prototype.hasOwnProperty.call(p,'remote_peer_ip'))networkInfo.remotePeerIp=p.remote_peer_ip;renderNetworkInfo();});await window.__TAURI__.event.listen('wavepilot-lastheard',event=>{const p=event.payload||{};applyTgActivitySnapshot(p.records||p.events||[],p.source||'网络 Last-Heard');});await window.__TAURI__.event.listen('wavepilot-rx-start',event=>beginRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-rx-end',event=>endRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-station-metadata',event=>updateParticipantMetadata(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-start',event=>window.WavePilotRadioEvents.onTxStart(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-end',e=>window.WavePilotRadioEvents.onTxEnd(e.payload));}catch(e){addError(`网络地址 / Last-Heard / RX 事件监听失败：${String(e)}`);}}
-function clearGpsRuntime(){clearAddress();clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
+function clearGpsRuntime(){resetPhoneLocation();fixSystems='';approximateGrant=false;clearAddress();clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
 window.addEventListener('pagehide',()=>{clearGpsRuntime();if($('radioIdApiToken'))$('radioIdApiToken').value='';if($('bmApiKey'))$('bmApiKey').value='';});
 function setGpsSide(mode,text){/* GPS status is shown in the location page and permission dialog, not in a persistent footer. */}
 let accessSerial=0;
@@ -1089,8 +1092,54 @@ function updateStationProfileCoordinates(position){
 function composeAdminRegion(parts){return [...new Set((parts||[]).map(x=>String(x||'').trim()).filter(Boolean))].slice(0,3).join(' · ');}
 function renderLocationStatus(){
   $('mapFixQuality').textContent=fixQuality();
-  const lat=state.gpsLat,lon=state.gpsLon;const put=(id,v)=>{if($(id))$(id).textContent=v;};const region=mapOwnPosition?.region||(state.gpsMode==='ip'?'行政区级估算，待解析':'行政区信息待解析');put('locationRegion',lat==null?'等待定位':region);put('locationAccuracy',state.gpsMode==='ip'?'仅区域估算':gpsAccuracy==null?'—':`约 ${Math.round(gpsAccuracy)} 米`);put('locationProvider',state.gpsMode==='ip'?'IP 区域估算':state.gpsMode==='system'?(coarseFix()?fixProvider+' · 大致位置':fixProvider):'未获取');put('locationConstellation',state.gpsMode==='system'?'系统可报告时显示北斗 / GPS 等':'由系统报告');put('locationUpdated',gpsUpdatedAt||'—');put('locationLiveState',hostStatus?hostMessages[hostStatus]:state.gpsMode==='system'?'系统持续更新中':state.gpsMode==='ip'?'区域估算；网络变化时刷新':'尚未启动');put('locationSourceStatus',state.gpsMode==='system'?'系统定位已启用':state.gpsMode==='ip'?'IP 区域估算':'等待系统定位');put('ownGpsDisplay',lat==null?(waitingForFix?(hostStatus?'已授权 · 等待主机位置':'已授权 · 等待新坐标'):'等待 GPS 授权'):region);if($('openOwnMap'))$('openOwnMap').disabled=lat==null||lon==null;if($('stationMap')){if(lat!=null&&lon!=null)mapOwnPosition={...(mapOwnPosition||{}),lat:Number(lat),lon:Number(lon),region:mapOwnPosition?.region||region,callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode};updateStationDistance();if(currentPage==='radio'||currentPage==='location')renderStationMap();}if(lat!=null&&lon!=null)updateStationProfileCoordinates({lat,lon,region:mapOwnPosition?.region||region,source:state.gpsMode});else{if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';}refreshWeatherSummary();}
+  const lat=state.gpsLat,lon=state.gpsLon;
+  const put=(id,v)=>{if($(id))$(id).textContent=v;};
+  const region=mapOwnPosition?.region||(state.gpsMode==='ip'?'行政区级估算，待解析':'行政区信息待解析');
+  const waiting=hostStatus?hostMessages[hostStatus]:phoneHint||'已授权 · 等待新坐标';
+  const active=state.gpsMode==='system',ip=state.gpsMode==='ip';
+  put('locationLongitude',lon==null?'—':lon.toFixed(6)+'°');
+  put('locationLatitude',lat==null?'—':lat.toFixed(6)+'°');
+  put('locationRegion',lat==null?'等待定位':region);
+  put('locationAccuracy',ip?'仅区域估算':gpsAccuracy==null?'—':'约 '+Math.round(gpsAccuracy)+' 米');
+  put('locationProvider',ip?'IP 区域估算':active?(coarseFix()?fixProvider+' · 大致位置':fixProvider):'未获取');
+  put('locationConstellation',active?(fixSystems||'系统未报告'):'—');
+  put('locationUpdated',gpsUpdatedAt||'—');
+  put('locationLiveState',waitingForFix?waiting:active?(Date.now()-fixTimestamp>30000?'上次定位，正在重新获取':'系统持续更新中'):ip?'区域估算，网络变化时刷新':'尚未启动');
+  put('locationSourceStatus',waitingForFix?'已授权 · 定位中':active?'系统定位已启用':ip?'IP 区域估算':'等待系统定位');
+  put('ownGpsDisplay',lat==null?(waitingForFix?waiting:'等待 GPS 授权'):region);
+  $('allowApproximate').hidden=!phoneCoarse||(!waitingForFix&&!!state.gpsMode);
+  $('openOwnMap').disabled=lat==null||lon==null;
+  if(lat!=null&&lon!=null){
+    mapOwnPosition={...(mapOwnPosition||{}),lat,lon,region,
+      callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode};
+    updateStationProfileCoordinates(mapOwnPosition);
+    resolvePhoneAddress();
+  }else{
+    $('profileLat').value=$('profileLon').value='等待定位';
+    if(!$('accountCallsign')?.value&&$('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';
+  }
+  updateStationDistance();
+  if(currentPage==='radio'||currentPage==='location')renderStationMap();
+  refreshWeatherSummary();
+}
 
+// Coordinate delivery does not depend on map tiles, the current tab or a
+// network response. Reuse the active provider and its existing request cache.
+function resolvePhoneAddress(){
+  if(shell.desktop||!nativeApp||state.gpsMode!=='system'||!mapOwnPosition||
+      usableAddress(mapOwnPosition.region)||$('gpsGate').classList.contains('visible')||
+      $('gridView').getAttribute('aria-pressed')==='true')return;
+  if(isTdt()){
+    if(tdtKey())void tdtResolve();
+    return;
+  }
+  const key=window.WAVEPILOT_MAP_CONFIG?.amapServiceKey||(usesWebService()?standardMapKey():'');
+  const id=addressId(mapOwnPosition);
+  if(key&&restRegion!==id){
+    restRegion=id;
+    void serviceRegion(id,key);
+  }
+}
 
 async function getIpFallbackLocation(){const response=await bounded(fetch('https://ipwho.is/?lang=zh-CN&fields=success,message,ip,country,country_code,region,city,latitude,longitude',{cache:'no-store',credentials:'omit'}),10000);if(!response.ok)throw new Error(`IP 定位服务返回 HTTP ${response.status}`);const data=await response.json();if(!data.success||!Number.isFinite(Number(data.latitude))||!Number.isFinite(Number(data.longitude)))throw new Error(data.message||'IP 定位服务没有返回有效坐标');return data;}
 async function activateIpFallback(){const data=await getIpFallbackLocation();state.gpsMode='ip';state.gpsLat=Number(data.latitude);state.gpsLon=Number(data.longitude);gpsAccuracy=null;gpsUpdatedAt=dateTime()+'（IP估算）';mapOwnPosition={lat:state.gpsLat,lon:state.gpsLon,region:[data.region,data.city,data.country].filter(Boolean).join(' · ')||'IP 区域估算，行政区待解析',callsign:$('accountCallsign')?.value||'本机',source:'IP',countryCode:data.country_code};updateStationProfileCoordinates(mapOwnPosition);addSystem(`已通过 IPWhois 获取区域级位置：${data.city||''} ${data.region||''} ${data.country||''}；公网 IP 未写入日志`,'INFO');renderLocationStatus();if(ipRefreshTimer!==null)clearInterval(ipRefreshTimer);ipRefreshTimer=setInterval(()=>refreshIpFallback(),30*60*1000);window.addEventListener('online',refreshIpFallback);}
@@ -1200,7 +1249,7 @@ async function requestGps(){
       state.gpsMode='system';state.gpsLat=latitude;state.gpsLon=longitude;
       gpsAccuracy=accuracy;gpsUpdatedAt=dateTime();
     }
-    fixProvider=pos?.source||'系统定位';
+    rememberSource(pos);
     const verified=await readMicrophoneStatus();
     showMicStatus(verified);
     if(accessRefused||quitting)return;
@@ -1240,6 +1289,12 @@ async function requestGps(){
   }
 }
 let gpsWatchId=null,lastGpsBroadcast=null,fixTimestamp=0,watchEpoch=0;
+let fixSystems='',approximateGrant=false;
+function rememberSource(pos){
+  fixProvider=pos?.source||'系统定位';
+  approximateGrant=pos?.approximate===true;
+  fixSystems=Array.isArray(pos?.systems)?pos.systems.join(' / '):'';
+}
 function validFix(pos){
   const c=pos?.coords;
   return !hostProblem(pos)&&c&&[c.latitude,c.longitude,c.accuracy].every(Number.isFinite)&&
@@ -1247,13 +1302,13 @@ function validFix(pos){
     (pos.timestamp==null||Math.abs(Date.now()-pos.timestamp)<=30000);
 }
 function coarseFix(pos){
-  return pos ? pos.source==='Windows IP'||pos.coords.accuracy>500 :
-    state.gpsMode==='ip'||fixProvider==='Windows IP'||gpsAccuracy>500;
+  return pos ? pos.approximate===true||pos.source==='Windows IP'||pos.coords.accuracy>500 :
+    approximateGrant||state.gpsMode==='ip'||fixProvider==='Windows IP'||gpsAccuracy>500;
 }
 function fixQuality(){
   if(state.gpsMode==='ip')return 'IP 区域估算';
   if(hostStatus)return '等待主机定位';
-  if(!gpsAccuracy)return waitingForFix?'已授权 · 等待新坐标':'等待定位';
+  if(!gpsAccuracy)return waitingForFix?(phoneHint||'已授权 · 等待新坐标'):'等待定位';
   return (coarseFix()?fixProvider+' · 大致位置':fixProvider)+' ±'+Math.round(gpsAccuracy)+' 米';
 }
 function applyFix(pos){
@@ -1263,10 +1318,21 @@ function applyFix(pos){
   const {latitude:lat,longitude:lon,accuracy}=pos.coords;
   if(coarseFix(pos)&&!$('acceptCoarse').checked){
     if(hostStatus)hostWarning('coarse');
+    else if(!shell.desktop&&waitingForFix){
+      phoneCoarse=true;
+      phoneHint='目前仅有大致位置，正在等待更精确的坐标';
+      renderLocationStatus();
+    }
     return;
   }
   if(state.gpsMode==='system'&&gpsAccuracy!=null){
-    if(stamp<fixTimestamp&&!(coarseFix()&&!coarseFix(pos)))return;
+    if(androidDevice()&&Math.abs(stamp-fixTimestamp)<5&&state.gpsLat===lat&&state.gpsLon===lon&&
+        accuracy===gpsAccuracy&&pos.source===fixProvider&&(pos.systems||[]).join(' / ')===fixSystems&&
+        !!pos.approximate===approximateGrant)return;
+    // A contemporaneous GNSS fix may arrive just behind the cellular fix.
+    const upgrade=pos.systems?.includes('北斗')&&!fixSystems.includes('北斗')&&
+      fixTimestamp-stamp<=6000&&accuracy<=Math.max(50,gpsAccuracy*2);
+    if(stamp<fixTimestamp&&!upgrade&&!(coarseFix()&&!coarseFix(pos)))return;
     if(coarseFix(pos)&&!coarseFix())return;
     if(!coarseFix()&&stamp-fixTimestamp<60000&&accuracy>Math.max(50,gpsAccuracy*2))return;
   }
@@ -1275,10 +1341,12 @@ function applyFix(pos){
     window.removeEventListener('online',refreshIpFallback);
     mapAutoFit=true;
   }
+  phoneCoarse=false;phoneHint='';
   const firstAfterWait=waitingForFix;
+  if(firstAfterWait)mapAutoFit=true;
   if(hostStatus){hostWarning('');mapAutoFit=true;}
   waitingForFix=false;
-  fixProvider=pos.source||'系统定位';
+  rememberSource(pos);
   fixTimestamp=stamp;gpsUpdatedAt=dateTime();gpsAccuracy=accuracy;
   const same=mapOwnPosition&&state.gpsMode==='system'&&addressId(mapOwnPosition)===addressId({lat,lon});
   state.gpsLat=lat;state.gpsLon=lon;state.gpsMode='system';
@@ -1302,9 +1370,15 @@ function watchGps(){
       if(document.hidden||pending||epoch!==watchEpoch)return;
       pending=true;
       try{const pos=await locate(true,false);if(epoch===watchEpoch)applyFix(pos);}
-      catch(e){handleWindowsError(e,epoch);}
+      catch(e){
+        handleWindowsError(e,epoch);
+        if(epoch===watchEpoch&&androidDevice()&&e.code!==1){
+          if(e.disabled){phoneHint='系统定位服务已关闭';phoneCoarse=false;}
+          if(waitingForFix||fixTimestamp&&Date.now()-fixTimestamp>30000)renderLocationStatus();
+        }
+      }
       finally{pending=false;}
-    },10000);
+    },androidDevice()?3000:10000);
     return;
   }
   if(!navigator.geolocation)return;
@@ -1330,6 +1404,7 @@ async function refreshFix(){
     if(epoch!==watchEpoch)return;
     if(e.hostStatus){hostWarning(e.hostStatus);toast(fixQuality(),'warn');return;}
     if(e.code===1&&(state.gpsMode==='system'||waitingForFix))forceGpsExit('定位授权已撤销');
+    else if(waitingForFix){renderLocationStatus();toast(phoneHint||'已授权，正在获取新坐标','warn');}
     else toast('暂时无法取得新的系统定位，已保留原位置','warn');
   }
 }
@@ -1569,12 +1644,12 @@ function showMapError(){
 let regionTicket=0;
 async function serviceRegion(id,key){
   if(isTdt())return;
-  const ticket=++regionTicket,port=amapPort;
+  const ticket=++regionTicket;
   const [lon,lat]=amapPosition(mapOwnPosition);
   let response;
   try{response={type:'region',parts:await invoke('amap_region',{key,lon,lat})};}
   catch(e){response={type:'geocode-failed',reason:String(e)};}
-  if(port!==amapPort||ticket!==regionTicket)return;
+  if(isTdt()||ticket!==regionTicket)return;
   // Geocoding cannot decide whether a different endpoint can draw the map.
   mapMessage({...response,id,service:true});
 }
@@ -2343,7 +2418,12 @@ function bindEvents(){
   $('saveAccounts').onclick=saveAccounts;syncAccountInputs();$('lookupRadioIdentity').onclick=()=>lookupRadioIdentity(false);$('identityLookupQuery').addEventListener('change',persist);for(const id of ['accountCallsign','accountDmrId','accountEssid','accountTgid','mycall','urcall','rptr1','rptr2','userText'])$(id).addEventListener('input',()=>{updateOperatorCards();});
   $('serverSearch').addEventListener('input',renderServers);$('qsoFilters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;qsoFilter=b.dataset.filter;$all('#qsoFilters button').forEach(x=>x.classList.toggle('selected',x===b));renderQso();});$('qsoSearch').addEventListener('input',renderQso);$('exportQso').onclick=exportCsv;
   $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=exportLogs;$('saveRetentionPolicy').onclick=saveRetentionPolicy;
-  $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息；正式版需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
+  $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息。加载前需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
+  $('allowApproximate').onclick=()=>{
+    $('acceptCoarse').checked=true;
+    $('allowApproximate').hidden=true;
+    void refreshFix();
+  };
   $('allowGps').onclick=requestGps;$('exitWithoutGps').onclick=exitWithoutGps;$('refreshLocation').onclick=refreshFix;if($('openOwnMap'))$('openOwnMap').onclick=()=>{if(mapOwnPosition){$('stationMapLocateOwn').click();$('stationMap').scrollIntoView({behavior:'smooth',block:'center'});}};if($('ipFallbackConsent')){$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';$('ipFallbackConsent').onchange=e=>{storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');if($('ipFallbackToggle'))$('ipFallbackToggle').checked=e.target.checked;};}if($('ipFallbackToggle')){$('ipFallbackToggle').checked=$('ipFallbackConsent')?.checked||false;$('ipFallbackToggle').onchange=e=>{if($('ipFallbackConsent'))$('ipFallbackConsent').checked=e.target.checked;storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');};}
   $('locationBroadcastToggle').onchange=e=>{
     const on=e.target.checked;
