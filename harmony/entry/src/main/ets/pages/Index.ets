@@ -82,21 +82,21 @@ struct Index {
   private ctx: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
   private db: Vault = new Vault();
   private mic: Mic = new Mic();
-  private position: PositionReceiver = new PositionReceiver();
+  private gnssReceiver: PositionReceiver = new PositionReceiver();
   private active: string = '';
   private pending: number = 0;
   @StorageLink('foreground') @Watch('foregroundChanged') foreground: boolean = true;
 
   foregroundChanged(): void {
     if (!this.foreground) {
-      this.position.stop();
+      this.gnssReceiver.stop();
       this.mic.stop().catch(() => {});
       this.port?.postMessageEvent('{"background":true}');
     }
   }
 
   aboutToDisappear(): void {
-    this.position.stop();
+    this.gnssReceiver.stop();
     this.port?.close();
     this.port = undefined;
     this.mic.stop().catch(() => {});
@@ -306,15 +306,15 @@ struct Index {
       case 'device_access':
         return JSON.stringify(await this.permission(a.kind === 'mic', a.request));
       case 'stop_location':
-        this.position.stop();
+        this.gnssReceiver.stop();
         return 'null';
       case 'locate':
         if (await this.permission(false, a.request) !== 'granted') {
-          this.position.stop();
+          this.gnssReceiver.stop();
           throw Error('denied');
         }
         if (!this.foreground) return '{"waiting":true}';
-        return this.position.read();
+        return this.gnssReceiver.read();
       case 'mic':
         if (a.op === 'stop') { await this.mic.stop(a.id); return 'null'; }
         if (!this.foreground || !this.active || this.active !== a.token) throw Error('当前不能发射');
