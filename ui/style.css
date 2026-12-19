@@ -1366,3 +1366,23 @@ html,body{touch-action:pan-x pan-y}
 .recording-card .recording-note{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .recording-card #recordHint{font-size:.72rem;line-height:1.5;color:var(--muted);flex:1 1 240px;min-width:0}
 .recording-card .field{min-width:0}
+
+/* Narrow phones and split-screen tablets need a full row for parameters. */
+@media(max-width:1180px){
+  .radio-controls .protocol-advanced-content{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+  .radio-controls .protocol-option-help{grid-column:1/-1;min-width:0;font-size:max(12px,.76rem);line-height:1.6}
+  .radio-controls .protocol-advanced-content .protocol-fields:not(.hidden){
+    display:grid;grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0;width:100%
+  }
+  .radio-controls .protocol-fields .field{width:100%;min-width:0;gap:6px;font-size:max(13px,.8rem)}
+  #dmrFields .field:nth-child(3){grid-column:1/-1}
+  .radio-controls .protocol-fields .field :is(select,input){
+    min-width:0;width:100%;height:44px;padding-left:10px;font-size:max(15px,.9rem)
+  }
+  .radio-controls .protocol-fields .check-field{min-width:0;min-height:44px;justify-content:center;font-size:max(13px,.8rem)}
+}
+@media(min-width:600px) and (max-width:1180px){
+  .radio-controls .protocol-advanced-content #dmrFields:not(.hidden){grid-template-columns:repeat(4,minmax(0,1fr))}
+  #dmrFields .field:nth-child(3){grid-column:3/-1}
+}
+#qsoDuration,[data-running-id]{font-variant-numeric:tabular-nums}

@@ -6,6 +6,41 @@ const mobileDevice=/Android|iPhone|iPad|iPod|Mobile|OpenHarmony|HarmonyOS/i.test
 let shell={desktop:!mobileDevice,tray:false,maximized:false};
 let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken='',loginTimer,retryTimer;
 let automatic=false,retries=0,stopping=false;
+let pendingRecovery=null,linkGeneration=0,linkProfile='',recovering=false;
+function cancelRecovery(){
+  clearTimeout(retryTimer);
+  pendingRecovery=null;
+  ++linkGeneration;
+}
+function resumeRecovery(){
+  const next=pendingRecovery;
+  if(!next||!navigator.onLine||stopping)return;
+  cancelRecovery();
+  updateConnectionUI();
+  if(connected||connecting||quitting||accessRefused||$('gpsGate').classList.contains('visible'))return;
+  if(next.auto&&!next.established&&!$('autoConnect').checked)return;
+  try{
+    if(JSON.stringify(nodeConfig())!==next.profile)throw Error();
+  }catch{showLinkHint('节点或账户已更改，请手动连接');return;}
+  void connectLink(next.auto,next);
+}
+function scheduleRecovery(next,delay){
+  cancelRecovery();
+  pendingRecovery=next;
+  updateConnectionUI();
+  if(navigator.onLine){
+    showLinkHint('网络中断，'+delay/1000+' 秒后重连 · '+$('radioHost').value);
+    retryTimer=setTimeout(resumeRecovery,delay);
+  }else showLinkHint('等待网络恢复，恢复后将重连当前节点');
+}
+window.addEventListener('online',resumeRecovery);
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&pendingRecovery&&navigator.onLine)resumeRecovery();
+});
+function transientLinkFailure(reason){
+  if(/拒绝|不正确|密码|凭据|账号|取消|服务器已断开|denied|unauthorized|invalid password/i.test(reason))return false;
+  return /超时|域名解析|不可达|无法访问网络|接收失败|发送控制帧失败|network (?:is )?unreachable|no route to host|network (?:is )?down|timed? ?out|os error (?:51|64|65|100|101|113|10050|10051|10060|10065)\b/i.test(reason);
+}
 const errorText=e=>String(e?.message||e);
 
 let trayChannel;
@@ -28,7 +63,7 @@ async function initTray(){
     if(payload==='pin')await setPinned(!shell.pinned,true);
     else if(payload==='link'){
       if(!connecting&&!quitting&&!$('gpsGate').classList.contains('visible')){
-        if(connected)await disconnectLink();else await connectLink(false);
+        if(connected||pendingRecovery)await disconnectLink();else await connectLink(false);
       }
     }else if(['radio','servers','status','permissions','logs','qso'].includes(payload))navigate(payload);
     syncTray();
@@ -152,7 +187,7 @@ async function bindShell(){
     finally{paintStartup();}
   };
   $('autoConnect').onchange=()=>{
-    if(!$('autoConnect').checked)clearTimeout(retryTimer);
+    if(!$('autoConnect').checked&&pendingRecovery?.auto&&!pendingRecovery.established){cancelRecovery();updateConnectionUI();}
     persist();$('autoConnectHint').textContent=$('autoConnect').checked?'下次启动自动登录当前节点':'下次启动保持离线';
   };
   $('accountTgid').oninput=()=>{$('tgidInput').value=$('accountTgid').value;updateProtocolAdvancedSummary();};
@@ -244,41 +279,45 @@ async function launchAfterAccess(){
   }
   if(!connected&&!connecting&&$('autoConnect').checked)connectLink(true);
 }
-async function connectLink(auto){
+async function connectLink(auto,recovery=null){
   if(connected||connecting||quitting||stopping||$('gpsGate').classList.contains('visible'))return;
-  clearTimeout(retryTimer);
+  cancelRecovery();
+  if(!recovery)retries=0;
   let config;
   try{config=nodeConfig();}catch(e){
     showLinkHint(errorText(e));if(!auto)toast(errorText(e),'warn');return;
   }
   if(radioIdentityLookupBusy){showLinkHint('请等待登记信息同步完成');return;}
   if(!nativeApp){showLinkHint('请使用已安装的客户端');return;}
-  if(!navigator.onLine){showLinkHint('等待网络恢复');if(auto)waitForNetwork();return;}
+  linkProfile=JSON.stringify(config);
+  recovering=!!recovery?.established;
+  if(!navigator.onLine){
+    scheduleRecovery({auto,profile:linkProfile,established:recovering},2000);return;
+  }
   automatic=auto;persist();
   const token=linkToken=makeHistoryId('connection');
   connecting=true;updateConnectionUI();
   showLinkHint((auto?'正在自动连接 · ':'正在连接 · ')+config.name);
-  addServerLog((auto?'启动自动连接':'手动连接')+' · '+config.mode+' / '+config.name);
+  addServerLog((recovery?'网络恢复重连':auto?'启动自动连接':'手动连接')+' · '+config.mode+' / '+config.name);
   loginTimer=setTimeout(()=>failLink('服务器登录超时',token),config.mode==='DMR'?38000:30000);
   try{
     const password=['DMR','IAX'].includes(config.mode)&&config.auth!=='none'?$(config.auth+'Password')?.value||null:null;
     await invoke('start_link',{config,password,token});
   }catch(e){failLink(errorText(e),token);}
 }
-function waitForNetwork(){
-  window.addEventListener('online',()=>{
-    if($('autoConnect').checked&&!connected&&!connecting&&!quitting)connectLink(true);
-  },{once:true});
-}
 async function failLink(reason,token){
   if(!token||token!==linkToken)return;
-  const retry=automatic&&!reason.includes('已停止重试')&&/超时|域名解析|不可达|接收失败|发送控制帧失败/.test(reason)&&retries<2;
-  await disconnectLink(reason,false);
+  const next={auto:automatic,established:connected||recovering,profile:linkProfile};
+  const delays=next.established?[2000,5000,10000,20000,30000]:[5000,15000];
+  const retry=transientLinkFailure(reason)&&retries<delays.length&&
+    (next.established||(next.auto&&!reason.includes('已停止重试')));
+  const stopped=disconnectLink(reason,false);
+  const generation=linkGeneration;
+  await stopped;
+  if(generation!==linkGeneration||quitting||accessRefused)return;
   addServerLog(reason,'ERROR');showLinkHint(reason);toast(reason,'error');
-  if(retry&&!quitting&&$('autoConnect').checked){
-    const delay=[5000,15000][retries++];
-    showLinkHint(reason+'，'+delay/1000+' 秒后重试');
-    retryTimer=setTimeout(()=>{if($('autoConnect').checked)connectLink(true);},delay);
+  if(retry&&(next.established||$('autoConnect').checked)){
+    scheduleRecovery(next,delays[retries++]);
   }
 }
 function handleLink({token,event,data={}}){
@@ -351,8 +390,8 @@ async function resolveCaller(id,token){
   }
 }
 async function disconnectLink(reason='已断开连接',log=true){
-  clearTimeout(loginTimer);clearTimeout(retryTimer);
-  if(!connected&&!connecting&&!linkToken)return;
+  clearTimeout(loginTimer);cancelRecovery();recovering=false;
+  if(!connected&&!connecting&&!linkToken){updateConnectionUI();showLinkHint(reason);return;}
   stopTransmit('disconnect');closeDmr();seenDmr.clear();lastHeardSnapshot=[];
   linkToken='';automatic=false;stopping=true;
   connected=false;connecting=false;sessionStart=null;
@@ -368,11 +407,15 @@ async function disconnectLink(reason='已断开连接',log=true){
   finally{stopping=false;}
 }
 async function startAccessCheck(){
-  $('refreshInputs').hidden=shell.os!=='windows';
+  lockGate(true);
+  if(shell.os==='android'&&!window.WaveAccess){
+    await bounded(legacyAndroidBridge,4500).catch(()=>{});
+    if(androidDevice())void loadDeviceResources();
+  }
+  $('refreshInputs').hidden=shell.os!=='windows'&&!androidDevice();
   $('restoreFolder').hidden=!shell.desktop;
   $('recordPath').readOnly=!shell.desktop;
   if(!shell.desktop)$('recordPath').value='Recordings/';
-  lockGate(true);
   const fresh=!approvedDevice();
   if(fresh){
     try{if(!await requestDevicePermissions())return;}

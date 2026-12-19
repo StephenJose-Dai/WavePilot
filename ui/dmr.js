@@ -9,19 +9,34 @@ $('captureDevice').addEventListener('change',()=>{
 const remoteAudio=label=>/remote audio|remote desktop|remote sound|远程音频|遠端音訊|遠端音效|远程桌面|遠端桌面|\brdp\b|anydesk|teamviewer|rustdesk|todesk|向日葵|sunlogin|splashtop|parsec|citrix|vmware virtual microphone/i.test(label||'');
 const nativeLabel=s=>s.toLowerCase().replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i,'').trim();
 function winInput(op,c){
+  if(androidDevice())return phoneCommand(op,{session:c?.nativeId,device:c?.device,
+    ...(op==='start'?{agc:$('agcToggle').checked,noise:$('noiseSuppression').checked,echo:$('echoCancellation').checked}:{})});
   return invoke(shell.os==='harmony'?'mic':'windows_input',{op,id:c?.nativeId||'',device:c?.device||'',token:c?.args.token||''});
 }
 async function syncMicInputs(){
   const serial=++inputSerial,box=$('captureDevice');
   const [devices,native]=await Promise.all([
     bounded(Promise.resolve().then(()=>navigator.mediaDevices.enumerateDevices()),3500).catch(()=>[]),
-    shell.os==='windows'?bounded(winInput('list'),3500).catch(()=>[]):[]
+    shell.os==='windows'||androidDevice()?bounded(winInput('list'),3500).catch(()=>[]):[]
   ]);
   if(serial!==inputSerial)return true;
   speakerFound=devices.some(d=>d.kind==='audiooutput');
   setPermissionRow('speaker',speakerFound?'可用':'应用已允许 · 系统管理');
   const web=devices.filter(d=>d.kind==='audioinput');
   const nativeInputs=Array.isArray(native)?native.filter(d=>d.deviceId?.startsWith('wasapi:')&&d.label):[];
+  if(androidDevice()){
+    const choices=Array.isArray(native)?native.filter(d=>d.deviceId?.startsWith('android:')):[];
+    const selected=box.value||state.captureDevice;
+    // Some vendor ROMs hide all input labels until the first AudioRecord opens.
+    box.replaceChildren(...(choices.length?choices.map((d,i)=>new Option('本机 · '+d.label+(i?' ('+(i+1)+')':''),d.deviceId)):
+      [new Option('本机 · 系统默认麦克风','android:auto')]));
+    if(choices.some(d=>d.deviceId===selected))box.value=selected;
+    inputProblem='';$('inputHelp').hidden=true;
+    $('deviceStatus').textContent='当前输入 · '+box.selectedOptions[0].textContent;
+    paintDmr();
+    if(currentPage==='permissions')void refreshAccess();
+    return false;
+  }
   const named=web.filter(d=>d.deviceId&&d.label&&!['communications','default'].includes(d.deviceId));
   const choices=[...named];
   // Preserve independent endpoints with identical labels, but merge WebView /
@@ -76,7 +91,7 @@ window.addEventListener('focus',()=>{
 $('soundSettings').onclick=()=>invoke('device_access',{kind:'sound-settings',request:true})
   .catch(()=>toast('请检查 Windows 设置 → 系统 → 声音 → 输入','warn'));
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
-  if(shell.os==='windows'&&!$('gpsGate').classList.contains('visible'))void syncMicInputs();
+  if((shell.os==='windows'||androidDevice())&&!$('gpsGate').classList.contains('visible')&&!capture)void syncMicInputs();
 });
 function measureLevel(samples){
   let sum=0;
@@ -189,10 +204,11 @@ function playDmr(data){
 function endCapture(){
   const c=capture;capture=null;txMeter=0;
   if(!c)return;
+  if(c.frames)c.frames.length=0;
   if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
   c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
   if(c.nativeId)winInput('stop',c).catch(()=>{});
-  c.context.close().catch(()=>{});
+  c.context?.close().catch(()=>{});
   invoke('dmr_pcm',{...c.args,pcm:[]}).catch(()=>{});
   paintDmr();
 }
@@ -206,13 +222,34 @@ function txPosition(){
     Math.abs(state.gpsLat)>90||Math.abs(state.gpsLon)>180||gpsAccuracy<=0||coarseFix()||age<0||age>30000)return null;
   return [state.gpsLat,state.gpsLon,gpsAccuracy];
 }
+// One IPC call in flight. A short WebView pause can deliver several 60 ms
+// frames together, even though the server and the selected CC are fine.
 function sendTx(c,pcm){
   if(c!==capture||document.hidden||linkToken!==c.args.token){if(c===capture)stopTransmit();return;}
-  if(c.pending>4){stopTransmit();toast('音频队列拥堵，发射已停止','error');return;}
-  c.pending++;
-  invoke('dmr_pcm',{...c.args,pcm,position:txPosition()}).catch(e=>{
-    if(c===capture){stopTransmit();toast(errorText(e),'error');}
-  }).finally(()=>c.pending--);
+  if(c.frames.length>=5){
+    c.frames.shift();
+    if(!c.lastDrop||Date.now()-c.lastDrop>5000){
+      c.lastDrop=Date.now();
+      addSystem('本机发射音频处理延迟，已丢弃过期帧 · '+qsoTargetLabel(),'WARN');
+    }
+  }
+  c.frames.push(pcm);
+  if(!c.sending)void drainTx(c);
+}
+async function drainTx(c){
+  c.sending=true;
+  try{
+    while(c===capture&&c.args.token===linkToken&&c.frames.length){
+      if(document.hidden){stopTransmit();return;}
+      await bounded(invoke('dmr_pcm',{...c.args,pcm:c.frames.shift(),position:txPosition()}),1500);
+    }
+  }catch(e){
+    if(c===capture){
+      const detail=errorText(e);
+      const msg=detail==='检查超时'?'本机音频处理超时，发射已停止':detail;
+      stopTransmit();addSystem(msg,'WARN');toast(msg,'error');
+    }
+  }finally{c.sending=false;}
 }
 async function captureNative(c,device){
   c.nativeId=makeHistoryId('mic');c.device=device;
@@ -232,8 +269,25 @@ async function toggleDmr(){
   if(document.hidden||$('gpsGate').classList.contains('visible')||!connected||!dmrReady||!$('swtxToggle').checked)return;
   let c;
   try{
-    c={pending:0,context:new (window.AudioContext||window.webkitAudioContext)(),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
+    c={frames:[],sending:false,args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
     resetPlayback();capture=c;paintDmr();
+    if(androidDevice()){
+      const status=await readMicrophoneStatus();
+      if(c!==capture)return;
+      if(!micAllowed(status)){endCapture();showMicStatus(status);revokeMic();return;}
+      if(!$('captureDevice').value.startsWith('android:'))await syncMicInputs();
+      if(c!==capture||document.hidden){if(c===capture)endCapture();return;}
+      try{await captureNative(c,$('captureDevice').value);return;}
+      catch(e){
+        if(c!==capture)return;
+        if(c.nativeLive||document.hidden||!navigator.mediaDevices?.getUserMedia)throw e;
+        await winInput('stop',c).catch(()=>{});
+        c.nativeId='';
+        if(c!==capture||document.hidden){if(c===capture)endCapture();return;}
+        addSystem('系统音频输入启动失败，改用 WebView 默认麦克风 · '+errorText(e),'WARN');
+      }
+    }
+    c.context=new (window.AudioContext||window.webkitAudioContext)();
     await c.context.resume();
     if(c!==capture)return;
     if(shell.os==='harmony'){await captureNative(c,'system');return;}

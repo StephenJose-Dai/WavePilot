@@ -180,17 +180,119 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="build">
 <h2>编译与发布</h2>
-<p>推荐从仓库 Actions 运行 <b>WavePilot Packages</b>。不勾选发布时可无密钥试编译，在本次运行的 Artifacts 下载结果。Android 测试密钥仅当前运行有效。</p>
-<h3>本地启动</h3>
-<p>安装 Node.js 24、Rust stable、Python 3.12 和 <a href="https://v2.tauri.app/start/prerequisites/">对应平台的 Tauri 构建依赖</a>，在项目根目录运行以下命令。</p>
+<p>只需安装客户端的用户，请返回下载中心。自行编译时，先选地图和填密钥，再用 GitHub Actions 打包，或按下面对应平台的步骤在本机编译。</p>
+<h3>1　选择底图和卫星影像</h3>
+<p>打开项目根目录，与 <code>package.json</code> 同级。编辑并保存 <code>map-build.json</code>。仓库当前同时启用两种底图和两种卫星影像。</p>
+<pre><code>{
+  "provider": "both",
+  "satellite": "both"
+}</code></pre>
+<p><code>provider</code> 选 <code>amap</code>（仅高德）、<code>tianditu</code>（仅天地图）或 <code>both</code>（用户可切换，默认高德）。<code>satellite</code> 也能用这三个值，或用 <code>none</code> 关闭卫星影像。只有已启用的地图才会加载对应密钥。</p>
+<p>例如保留两张地图、只在天地图显示卫星按钮，可改为下面这一行。</p>
+<pre><code>{"provider":"both","satellite":"tianditu"}</code></pre>
+<h3>2　填写高德 Key 和天地图 Key</h3>
+<p>本地编译时，在项目根目录新建 <code>map-keys.local.json</code>，使用 UTF-8 保存。把下方双引号内的示例值换成自己的密钥，保留字段名和引号。未启用的项目可省略，最后一行不要加逗号。</p>
+<pre><code>{
+  "AMAP_KEY": "YOUR_AMAP_WEB_SERVICE_KEY",
+  "AMAP_JS_KEY": "YOUR_AMAP_JS_API_KEY",
+  "AMAP_SECURITY_CODE": "YOUR_AMAP_JS_SECURITY_CODE",
+  "TIANDITU_KEY": "YOUR_TIANDITU_TOKEN"
+}</code></pre>
+<ul>
+<li><code>AMAP_KEY</code> 填高德 Web 服务 Key，用于标准底图和地址查询。</li>
+<li>启用高德卫星时，<code>AMAP_JS_KEY</code> 填 Web 端 JS API Key，<code>AMAP_SECURITY_CODE</code> 填与该 JS Key 配对的安全密钥。</li>
+<li>只有旧项目把 JS Key 填在 <code>AMAP_KEY</code> 时，才需用 <code>AMAP_WEB_SERVICE_KEY</code> 单独提供 Web 服务 Key。</li>
+<li><code>TIANDITU_KEY</code> 填天地图应用密钥，确认已开通 WMTS 图层和地名服务。</li>
+</ul>
+<p>在根目录运行下面的命令。检查终端打印的地图组合，打开客户端试切换底图、卫星图和地址查询。<code>ui/map-config.local.js</code> 是自动生成的文件，每次打包都会覆盖。</p>
 <pre><code>npm ci --ignore-scripts
+node scripts/prepare-map-config.mjs
 npm run dev</code></pre>
-<p>桌面本地发布包使用 <code>npm run build</code>。</p>
-<h3>配置地图服务</h3>
-<p>修改根目录 map-build.json。provider 选择 amap、tianditu 或 both，satellite 还可设为 none。天地图使用 TIANDITU_KEY，高德 Web 服务使用 AMAP_KEY，高德卫星另配 AMAP_JS_KEY 和 AMAP_SECURITY_CODE。密钥填写到 Actions Secrets。</p>
-<h3>第一次公开发布</h3>
-<ol><li>安装 JDK，运行 <code>python scripts/setup-android.py</code>，按说明配置四个 Android Secrets，备份密钥和密码。</li><li>输入递增版本号，勾选发布。默认 iPhone 和 iPad 均生成需用户个人重签的 IPA。没有 Apple 付费证书时请保持 Ad Hoc 关闭。</li><li>检查 Release 中的源码、安装包、更新清单和校验文件。再通过本网站试下载。</li></ol>
-<p>查看 <a href="https://github.com/StephenJose-Dai/WavePilot#readme">README 中的完整编译命令</a> 和 <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布配置</a>。</p>
+<p><strong>不要提交密钥文件。</strong>只提交地图选择文件。客户端包含启用的服务凭据，请限制可用服务、来源和配额。若加载失败，核对 Key 类型、安全密钥配对和服务额度。</p>
+<h3>3　用 GitHub Actions 打包</h3>
+<ol>
+<li>进入自己仓库的 Settings → Secrets and variables → Actions → Secrets → New repository secret。将上面的字段名逐个用作 Name，Secret 只填对应值，不带引号。云端不会读取本机密钥文件。</li>
+<li>进入 Actions → WavePilot Packages → Run workflow，选择包含改动的分支。首次试编译可留空版本号，关闭 <code>publish</code>。按需选择 iPhone、iPad、HarmonyOS NEXT 和 Linux。AppImage 与玲珑均需同时勾选 Linux。</li>
+<li>等待各项完成，在 Summary → Artifacts 下载目标平台的压缩包，解压后取安装包。正式发布要填写递增版本号，如 <code>26.12.19.1326</code>，配置长期 Android 签名并开启 <code>publish</code>。</li>
+</ol>
+<h3>4　本地打包前的准备</h3>
+<p>安装 Node.js 24、Python 3.12、Rust stable 和目标平台的 Tauri 依赖。以下命令使用 Bash，Windows 可用 Git Bash。每个平台、每种客户端用一份干净源码副本，放好本地地图配置，再从根目录执行。按实际仓库和版本调整变量。</p>
+<pre><code>export GITHUB_REPOSITORY=StephenJose-Dai/WavePilot
+export WP_VERSION=26.12.19.1326
+export PUBLISH=false
+npm ci --ignore-scripts
+rustup default stable</code></pre>
+<h3>5　Windows 安装包和便携版</h3>
+<p>安装 Visual Studio C++ 桌面开发工具、Windows SDK、WebView2、Strawberry Perl 和 7-Zip。保留 VC++ v14 运行库组件。下面以 x64 为例，Windows 中如无 python3 命令可用 python。</p>
+<pre><code>target=x86_64-pc-windows-msvc
+label=Windows-x64
+rustup target add "$target"
+python3 scripts/ci/release.py configure desktop
+npm run tauri -- icon WaveTrail-App-Icon.png
+npm run tauri -- build --ci --target "$target" --bundles nsis
+python3 scripts/ci/release.py desktop "$target" "$label"</code></pre>
+<p>x86 使用 <code>i686-pc-windows-msvc</code> 和 <code>Windows-x86</code>。ARM64 使用 <code>aarch64-pc-windows-msvc</code> 和 <code>Windows-arm64</code>，另装 MSVC ARM64 工具。检查 <code>out/</code> 中的 EXE 和 Portable ZIP。</p>
+<h3>6　macOS 通用版</h3>
+<p>在装有 Xcode 命令行工具的 Mac 上执行。下例使用本地签名，输出双架构 DMG。公开分发所需的 Developer ID 和公证配置见本章末尾的发布说明。</p>
+<pre><code>rustup target add x86_64-apple-darwin aarch64-apple-darwin
+python3 scripts/ci/release.py configure desktop
+npm run tauri -- icon WaveTrail-App-Icon.png
+APPLE_SIGNING_IDENTITY="-" npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg
+python3 scripts/ci/release.py desktop universal-apple-darwin macOS-universal</code></pre>
+<h3>7　Android 手机和平板</h3>
+<p>以 Linux x64 为例。安装 JDK 21，设置 <code>ANDROID_HOME</code>。用 SDK Manager 安装 Android 平台 36 和 37.0、Build Tools 36.0.0 和 37.0.0、NDK 28.2.13676358。手机用 <code>android</code>，平板改用 <code>androidpad</code>。</p>
+<pre><code>export FLAVOR=android
+export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export ANDROID_NDK_HOME="$NDK_HOME" ANDROID_NDK_ROOT="$NDK_HOME"
+export PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+python3 scripts/ci/release.py configure "$FLAVOR"
+npm run tauri -- android init --ci --skip-targets-install
+npm run tauri -- icon WaveTrail-App-Icon.png
+python3 scripts/ci/mobile.py android-init
+npm run tauri -- android build --ci --apk --split-per-abi
+npm run tauri -- android build --ci --apk
+python3 scripts/ci/mobile.py android-sign "$FLAVOR"</code></pre>
+<p>保留两次 build，生成四种架构及通用 APK。<code>android-init</code> 会注入权限、定位和录音代码。无固定密钥时测试签名无法用于下次覆盖升级。首次发布可用 <code>python3 scripts/setup-android.py</code> 生成签名并备份。已有签名的应用继续用原密钥。</p>
+<p>在 Actions 中设置四个 Secrets，或在本地设置同名环境变量。</p>
+<pre><code>ANDROID_KEYSTORE_BASE64
+ANDROID_KEY_ALIAS
+ANDROID_STORE_PASSWORD
+ANDROID_KEY_PASSWORD</code></pre>
+<h3>8　iPhone 和 iPad</h3>
+<p>在 Mac 安装完整 Xcode、iOS SDK、XcodeGen 和 CocoaPods。将 <code>DEVICE</code> 设为 <code>iphone</code> 或 <code>ipad</code>。</p>
+<pre><code>export DEVICE=iphone IOS_SIGNED=false
+rustup target add aarch64-apple-ios
+python3 scripts/ci/release.py configure "$DEVICE"
+npm run tauri -- ios init --ci
+npm run tauri -- icon WaveTrail-App-Icon.png
+python3 scripts/ci/mobile.py apple-init "$DEVICE"
+npm run tauri -- ios build --ci --target aarch64 --no-sign
+python3 scripts/ci/mobile.py apple-collect "$DEVICE"</code></pre>
+<p>生成的 Unsigned IPA 需先签名才能安装。要用 Actions 生成 Ad Hoc 包，请先登记设备，设置变量 <code>APPLE_DEVELOPMENT_TEAM</code> 和 Secrets <code>IOS_CERTIFICATE</code>、<code>IOS_CERTIFICATE_PASSWORD</code>、<code>IOS_MOBILE_PROVISION</code>，再开启 <code>apple_ad_hoc</code>。</p>
+<h3>9　Linux 安装包、免安装版和玲珑</h3>
+<p>在 Linux 上安装 Docker、squashfs-tools 和 desktop-file-utils。<code>cpu</code> 可选 <code>x86</code>、<code>x64</code>、<code>armv7</code> 或 <code>arm64</code>。先生成 DEB 和 RPM，再用 DEB 制作 AppImage。</p>
+<pre><code>cpu=x64
+mkdir -p out
+python3 scripts/ci/release.py configure desktop
+docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh "$cpu"
+python3 scripts/ci/linux_extra.py appimage "$cpu"</code></pre>
+<p>玲珑 UAB 需在相同架构的 Linux 主机上继续。x64 用 <code>amd64</code>，ARM64 把下方的 <code>cpu</code> 和 <code>arch</code> 都设为 <code>arm64</code>。</p>
+<pre><code>arch=amd64
+python3 scripts/ci/linux_extra.py prepare "$cpu"
+bash scripts/ci/linglong-build.sh "registry.cn-hangzhou.aliyuncs.com/linyaps/builder:1.13.8_$arch"
+python3 scripts/ci/linux_extra.py collect "$cpu"</code></pre>
+<h3>10　HarmonyOS NEXT 手机和平板</h3>
+<p>两个设备类型共用 ARM64 HAP。在 Linux x64 上准备 DevEco 命令行工具、配套 SDK 和 JDK 17 或更高版本。按安装目录调整下面的路径。</p>
+<pre><code>export DEVECO_SDK_HOME=/opt/command-line-tools/sdk
+export PATH=/opt/command-line-tools/bin:$PATH
+rustup target add aarch64-unknown-linux-ohos
+python3 scripts/ci/harmony.py build --version "$WP_VERSION"
+python3 tests/harmony.py</code></pre>
+<p>也可单独运行 WavePilot HarmonyOS NEXT 工作流。自备工具链时同时设置变量 <code>HARMONY_CLI_URL</code> 和 <code>HARMONY_CLI_SHA256</code>。下载的 Unsigned HAP 需针对已登记设备签名。</p>
+<h3>11　核对输出</h3>
+<p>构建完成后运行 <code>python3 scripts/ci/release.py hashes</code>。在 <code>out/</code> 核对版本、架构、签名状态及对应的 SHA-256。公开发布前在目标设备试装，确认地图切换、首次授权和通联收发。</p>
+<p><a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/MAP-LAYERS.md">地图配置</a> · <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">签名与发布</a> · <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/HARMONY-NEXT.md">鸿蒙安装</a></p>
 </article>
 <div class="pager"><a class="link" id="prev" hidden></a><a class="link" id="next" hidden></a></div>
 </div>

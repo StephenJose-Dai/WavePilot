@@ -50,7 +50,122 @@
 <article id="desktop"><h2>Window and startup</h2><p>Use the pin to keep the console on top. Closing the window offers Exit or Hide to tray. Left-click the tray icon to check your callsign and connection, restore the window, navigate or quit.</p><p>Enable startup in Permissions. Automatic connection is separate and requires saved credentials for the same identity, ESSID and node. Open Permissions to check microphone or location access and review LAN settings. Right-click menus are disabled. Only Ctrl+C and Ctrl+V are enabled as app shortcuts.</p><figure><img alt="Window and startup screenshot" loading="lazy" src="../web/tray.png" style="max-width:330px;width:100%"/></figure><figure><img alt="Window and startup screenshot" loading="lazy" src="../web/permissions.png"/></figure></article>
 <article id="updates"><h2>Updates</h2><p>In About, select Check for updates or enable automatic checks. The client checks at startup and every six hours in the foreground. It checks the latest stable release on GitHub and asks before updating.</p><p>If the manifest is unreachable the client tries the GitHub Releases API. Use the download page for manual installation. Keep the same platform, architecture, package family and signing identity.</p><figure><img alt="Updates screenshot" loading="lazy" src="../web/about.png"/></figure></article>
 <article id="help"><h2>Troubleshooting</h2><h3>Quiet or missing audio</h3><p>Raise output volume gradually, check the system mixer and enable SWRX. Confirm the selected group is forwarded by your node. For transmission check DMR login, microphone access and SWTX. Run the built-in codec check. Downloaded plugins are backups only.</p><h3>Cannot connect or update</h3><p>Check network access, node address, credentials, firewall, proxy and system time. Look for the failed login stage in the log. If a package is missing check GitHub Releases. Re-sign an expired IPA with the correct account.</p><h3>Reporting problems</h3><p>Include the app version, OS, processor, protocol and steps to reproduce. Remove IP addresses, coordinates, tokens and passwords from screenshots and logs.</p></article>
-<article id="build"><h2>Build and release</h2><p>Install Node.js 24, stable Rust, Python 3.12 and the Tauri prerequisites for the target platform. Run npm ci --ignore-scripts followed by npm run dev. Use npm run build for a local desktop build.</p><p>Set provider and satellite in map-build.json. Use tianditu, amap or both. Set satellite to none to hide imagery. Dual builds start with AMap. Configure TIANDITU_KEY for Tianditu, AMAP_KEY for AMap Web Service and AMAP_JS_KEY with AMAP_SECURITY_CODE for AMap satellite imagery. Do not commit secrets. For Android install a JDK and run python scripts/setup-android.py. Back up the keystore.</p><p>Run WavePilot Packages in Actions with publishing disabled for a test build. Download the artifacts. For release, configure the signing secrets, enter an increasing version and release notes, then enable publishing. Review codec licensing before distribution.</p><a href="https://github.com/StephenJose-Dai/WavePilot#readme">Build instructions on GitHub</a></article>
+<article id="build">
+<h2>Build and release</h2>
+<p>To install an existing package, return to Downloads. To build your own, choose the map services and set their keys first. Then use GitHub Actions or follow the local instructions for your platform.</p>
+<h3>1　Select map providers and satellite imagery</h3>
+<p>In the project root, next to <code>package.json</code>, edit <code>map-build.json</code>. The current settings enable both maps and both satellite layers.</p>
+<pre><code>{
+  "provider": "both",
+  "satellite": "both"
+}</code></pre>
+<p>Set <code>provider</code> to <code>amap</code>, <code>tianditu</code> or <code>both</code>. The last option shows a switch and starts with AMap. Use the same values for <code>satellite</code>, or <code>none</code> to hide satellite imagery. Only enabled providers get keys.</p>
+<p>For both maps with satellite imagery only on TianDiTu, use this line.</p>
+<pre><code>{"provider":"both","satellite":"tianditu"}</code></pre>
+<h3>2　Enter AMap and TianDiTu keys</h3>
+<p>For local builds, create <code>map-keys.local.json</code> in the project root and save it as UTF-8. Replace the sample values inside the quotes. Keep the field names and quotes, omit unused fields and leave the last line without a trailing comma.</p>
+<pre><code>{
+  "AMAP_KEY": "YOUR_AMAP_WEB_SERVICE_KEY",
+  "AMAP_JS_KEY": "YOUR_AMAP_JS_API_KEY",
+  "AMAP_SECURITY_CODE": "YOUR_AMAP_JS_SECURITY_CODE",
+  "TIANDITU_KEY": "YOUR_TIANDITU_TOKEN"
+}</code></pre>
+<ul>
+<li>Use an AMap Web Service key for <code>AMAP_KEY</code> to load standard maps and look up addresses.</li>
+<li>For AMap satellite imagery, put the Web JS API key in <code>AMAP_JS_KEY</code> and its matching security code in <code>AMAP_SECURITY_CODE</code>.</li>
+<li>For older setups that put the JS key in <code>AMAP_KEY</code>, supply the service key separately in <code>AMAP_WEB_SERVICE_KEY</code>.</li>
+<li>Use a TianDiTu application token with WMTS and place search enabled for <code>TIANDITU_KEY</code>.</li>
+</ul>
+<p>Run these commands from the root. Check the printed policy, then try the map selector, satellite layers and address lookup. The build regenerates <code>ui/map-config.local.js</code> each time.</p>
+<pre><code>npm ci --ignore-scripts
+node scripts/prepare-map-config.mjs
+npm run dev</code></pre>
+<p><strong>Keep key files out of Git.</strong> Commit the map policy only. Enabled credentials ship with the client. Restrict their scope, origins and quotas. For blank layers, check the key type, the security code pairing and remaining quota.</p>
+<h3>3　Build with GitHub Actions</h3>
+<ol>
+<li>Open Settings → Secrets and variables → Actions → Secrets → New repository secret. Create one secret per field above, using the field name and its raw value without quotes. The runner cannot read your local key file.</li>
+<li>Go to Actions → WavePilot Packages → Run workflow. Choose the branch with your changes. For a test, leave the version blank and <code>publish</code> off. Select iPhone, iPad, HarmonyOS NEXT and Linux as needed. AppImage and Linglong both require Linux.</li>
+<li>When the jobs finish, download the platform archive from Summary → Artifacts and extract the installer. For a release, enter an increasing version such as <code>26.12.19.1326</code>, configure permanent Android signing and enable <code>publish</code>.</li>
+</ol>
+<h3>4　Prepare a local build</h3>
+<p>Install Node.js 24, Python 3.12, stable Rust and the platform prerequisites for Tauri. Use Bash or Git Bash on Windows. Each target and app variant needs a clean project copy with its local map configuration. Start in the root and adjust the repository and version.</p>
+<pre><code>export GITHUB_REPOSITORY=StephenJose-Dai/WavePilot
+export WP_VERSION=26.12.19.1326
+export PUBLISH=false
+npm ci --ignore-scripts
+rustup default stable</code></pre>
+<h3>5　Windows installer and portable ZIP</h3>
+<p>Install Visual Studio Desktop development with C++, Windows SDK, WebView2, Strawberry Perl and 7-Zip. Keep the VC++ v14 redistributable components. This example builds x64. On Windows, substitute python for python3 if necessary.</p>
+<pre><code>target=x86_64-pc-windows-msvc
+label=Windows-x64
+rustup target add "$target"
+python3 scripts/ci/release.py configure desktop
+npm run tauri -- icon WaveTrail-App-Icon.png
+npm run tauri -- build --ci --target "$target" --bundles nsis
+python3 scripts/ci/release.py desktop "$target" "$label"</code></pre>
+<p>For x86 use <code>i686-pc-windows-msvc</code> and <code>Windows-x86</code>. For ARM64 use <code>aarch64-pc-windows-msvc</code> and <code>Windows-arm64</code> with MSVC ARM64 tools. Find the EXE and portable ZIP in <code>out/</code>.</p>
+<h3>6　macOS Universal</h3>
+<p>Run on a Mac with Xcode command line tools. This produces a locally signed DMG for both architectures. The release guide below covers Developer ID signing and notarization.</p>
+<pre><code>rustup target add x86_64-apple-darwin aarch64-apple-darwin
+python3 scripts/ci/release.py configure desktop
+npm run tauri -- icon WaveTrail-App-Icon.png
+APPLE_SIGNING_IDENTITY="-" npm run tauri -- build --ci --target universal-apple-darwin --bundles app,dmg
+python3 scripts/ci/release.py desktop universal-apple-darwin macOS-universal</code></pre>
+<h3>7　Android phones and tablets</h3>
+<p>On Linux x64, install JDK 21 and set <code>ANDROID_HOME</code>. Use SDK Manager to install platforms 36 and 37.0, Build Tools 36.0.0 and 37.0.0, and NDK 28.2.13676358. Use <code>android</code> for phones or <code>androidpad</code> for tablets.</p>
+<pre><code>export FLAVOR=android
+export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+export ANDROID_NDK_HOME="$NDK_HOME" ANDROID_NDK_ROOT="$NDK_HOME"
+export PATH="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+python3 scripts/ci/release.py configure "$FLAVOR"
+npm run tauri -- android init --ci --skip-targets-install
+npm run tauri -- icon WaveTrail-App-Icon.png
+python3 scripts/ci/mobile.py android-init
+npm run tauri -- android build --ci --apk --split-per-abi
+npm run tauri -- android build --ci --apk
+python3 scripts/ci/mobile.py android-sign "$FLAVOR"</code></pre>
+<p>Keep both build steps for four CPU packages and one universal APK. The <code>android-init</code> step injects permissions, location and recording code. Temporary test keys cannot sign future upgrades. For a first release, run <code>python3 scripts/setup-android.py</code> and back up the key. Keep the original key for existing apps.</p>
+<p>Set four Actions secrets or local environment variables with these names.</p>
+<pre><code>ANDROID_KEYSTORE_BASE64
+ANDROID_KEY_ALIAS
+ANDROID_STORE_PASSWORD
+ANDROID_KEY_PASSWORD</code></pre>
+<h3>8　iPhone and iPad</h3>
+<p>On a Mac install Xcode, the iOS SDK, XcodeGen and CocoaPods. Set <code>DEVICE</code> to <code>iphone</code> or <code>ipad</code>.</p>
+<pre><code>export DEVICE=iphone IOS_SIGNED=false
+rustup target add aarch64-apple-ios
+python3 scripts/ci/release.py configure "$DEVICE"
+npm run tauri -- ios init --ci
+npm run tauri -- icon WaveTrail-App-Icon.png
+python3 scripts/ci/mobile.py apple-init "$DEVICE"
+npm run tauri -- ios build --ci --target aarch64 --no-sign
+python3 scripts/ci/mobile.py apple-collect "$DEVICE"</code></pre>
+<p>Sign the unsigned IPA before installing it. For Ad Hoc builds in Actions, register the devices, set the variable <code>APPLE_DEVELOPMENT_TEAM</code> and secrets <code>IOS_CERTIFICATE</code>, <code>IOS_CERTIFICATE_PASSWORD</code>, <code>IOS_MOBILE_PROVISION</code>, then enable <code>apple_ad_hoc</code>.</p>
+<h3>9　Linux packages, AppImage and Linglong</h3>
+<p>On Linux install Docker, squashfs-tools and desktop-file-utils. Set <code>cpu</code> to <code>x86</code>, <code>x64</code>, <code>armv7</code> or <code>arm64</code>. Build DEB and RPM first. AppImage uses the DEB.</p>
+<pre><code>cpu=x64
+mkdir -p out
+python3 scripts/ci/release.py configure desktop
+docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh "$cpu"
+python3 scripts/ci/linux_extra.py appimage "$cpu"</code></pre>
+<p>Continue on a matching Linux host for a Linglong UAB. For x64 set <code>arch</code> to <code>amd64</code>. For ARM64 set both <code>cpu</code> and <code>arch</code> to <code>arm64</code>.</p>
+<pre><code>arch=amd64
+python3 scripts/ci/linux_extra.py prepare "$cpu"
+bash scripts/ci/linglong-build.sh "registry.cn-hangzhou.aliyuncs.com/linyaps/builder:1.13.8_$arch"
+python3 scripts/ci/linux_extra.py collect "$cpu"</code></pre>
+<h3>10　HarmonyOS NEXT phones and tablets</h3>
+<p>Both device types use one ARM64 HAP. On Linux x64 install DevEco command line tools, the matching SDK and JDK 17 or later. Adjust the installation paths below.</p>
+<pre><code>export DEVECO_SDK_HOME=/opt/command-line-tools/sdk
+export PATH=/opt/command-line-tools/bin:$PATH
+rustup target add aarch64-unknown-linux-ohos
+python3 scripts/ci/harmony.py build --version "$WP_VERSION"
+python3 tests/harmony.py</code></pre>
+<p>You can also run WavePilot HarmonyOS NEXT separately. To supply a toolchain, set both <code>HARMONY_CLI_URL</code> and <code>HARMONY_CLI_SHA256</code>. Sign the unsigned HAP for registered devices.</p>
+<h3>11　Verify the output</h3>
+<p>Run <code>python3 scripts/ci/release.py hashes</code>. In <code>out/</code>, check the version, architecture, signing status and SHA-256 files. Test the map selector, first-launch permissions and radio operation on the target devices before publishing.</p>
+<p><a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/MAP-LAYERS.md">Map settings</a> · <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/WavePilot-GitHub-Setup.md">Signing and releases</a> · <a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/HARMONY-NEXT.md">HarmonyOS installation</a></p>
+</article>
 <div class="pager"><a class="link" hidden="" id="prev"></a><a class="link" hidden="" id="next"></a></div>
 </div>
 </main>

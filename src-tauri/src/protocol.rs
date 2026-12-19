@@ -154,14 +154,15 @@ impl Config {
         } else {
             ""
         };
-        // Virtual simplex profile metadata only. No RF device is configured.
-        // The voice frame color code is independent of this terminal declaration.
+        // RPTC bytes 36..38 carry two ASCII digits. Use the same CC as
+        // the slot type in the voice header, embedded signalling and EOT.
+        let color_code = format!("{:02}", self.cc);
         for (s, len) in [
             (&self.callsign[..], 8),
             ("438800000", 9),
             ("438800000", 9),
             ("01", 2),
-            ("01", 2),
+            (color_code.as_str(), 2),
             ("0.000000", 8),
             (" 0.000000", 9),
             ("000", 3),
@@ -282,18 +283,19 @@ fn send(s: &UdpSocket, b: &[u8]) -> Result<(), String> {
     Ok(())
 }
 fn receive(s: &UdpSocket, buf: &mut [u8]) -> Result<usize, String> {
+    read_datagram(s, buf).map_err(|e| format!("接收失败：{e}"))
+}
+fn read_datagram(s: &UdpSocket, buf: &mut [u8]) -> std::io::Result<usize> {
     match s.recv(buf) {
-        Ok(n) => Ok(n),
-        Err(e)
-            if matches!(
-                e.kind(),
-                ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted
-            ) =>
-        {
-            Ok(0)
-        }
-        Err(e) => Err(format!("接收失败：{e}")),
+        Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(0),
+        other => other,
     }
+}
+// A brief route change (e.g. Wi-Fi handover) need not end an established
+// session. Never replay speech, retry an explicit NAK or extend the heartbeat.
+fn route_changed(e: &std::io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NetworkUnreachable | ErrorKind::HostUnreachable |
+        ErrorKind::NetworkDown | ErrorKind::AddrNotAvailable)
 }
 fn dmr_rejection(c: &Config, stage: usize) -> String {
     let peer = u32::from_be_bytes(c.peer());
@@ -652,6 +654,7 @@ pub fn run_audio(
     emit("online", json!({"dmrAudio":live}));
     let mut buf = [0; 2048];
     let mut last = Instant::now();
+    let mut route_loss = None::<Instant>;
     let mut ping = last;
     let mut heard = last;
     let mut active = None::<Value>;
@@ -661,14 +664,37 @@ pub fn run_audio(
             if last.elapsed() > Duration::from_secs(35) {
                 return Err("服务器心跳超时".into());
             }
-            if c.mode != "M17" && ping.elapsed() >= Duration::from_secs(5) {
-                send(&s, &p.ping)?;
+            let ping_period = if route_loss.is_some() {
+                Duration::from_millis(500)
+            } else {
+                Duration::from_secs(5)
+            };
+            if c.mode != "M17" && ping.elapsed() >= ping_period {
+                if let Err(e) = s.send(&p.ping) {
+                    if route_changed(&e) && route_loss.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(2) {
+                        std::thread::sleep(Duration::from_millis(80));
+                        continue;
+                    }
+                    return Err(format!("发送控制帧失败：{e}"));
+                }
                 ping = Instant::now();
             }
             if live {
                 audio.pump(&s, c, input.unwrap(), &mut emit)?;
             }
-            let n = receive(&s, &mut buf)?;
+            let n = match read_datagram(&s, &mut buf) {
+                Ok(n) => n,
+                Err(e) if route_changed(&e) && route_loss.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(2) => {
+                    std::thread::sleep(Duration::from_millis(80));
+                    0
+                }
+                Err(e) => return Err(format!("接收失败：{e}")),
+            };
+            if n > 0 {
+                route_loss = None;
+            } else if c.mode != "M17" && route_loss.is_some_and(|start| start.elapsed() >= Duration::from_secs(2)) {
+                return Err("网络不可达，请检查当前路由".into());
+            }
             let b = &buf[..n];
             if live { drain_speech!(false); }
             if active.is_some() && heard.elapsed() > Duration::from_millis(1500) {
@@ -977,6 +1003,13 @@ mod tests {
         let b = c.profile();
         assert_eq!(b.len(), 302);
         assert_eq!(&b[4..8], &123456703u32.to_be_bytes());
+        for cc in 0..=15 {
+            c.cc = cc;
+            let profile = c.profile();
+            assert_eq!(&profile[36..38], format!("{cc:02}").as_bytes());
+            assert_eq!(&profile[..36], &b[..36]);
+            assert_eq!(&profile[38..], &b[38..]);
+        }
         assert_eq!(&b[78..97], field("WavePilot", 19));
         assert_eq!(&b[98..222], field("https://www.qrz.com", 124));
         assert_eq!(&b[262..], field("MMDVM_WavePilot", 40));

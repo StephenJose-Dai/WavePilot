@@ -47,7 +47,7 @@ git push -u origin main
 
 ### 地图服务和卫星影像
 
-编辑根目录 `map-build.json`。`provider` 支持 `tianditu`、`amap`、`both`，`satellite` 还支持 `none`。默认仅天地图，支持标准图和卫星影像。双地图版默认高德。
+编辑根目录 `map-build.json`。`provider` 支持 `tianditu`、`amap`、`both`，`satellite` 还支持 `none`。当前配置启用高德和天地图，两者均支持卫星影像。双地图版默认高德。
 
 在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 添加 `TIANDITU_KEY`。如需高德标准图可沿用 `AMAP_KEY`，高德卫星另配 `AMAP_JS_KEY` 和 `AMAP_SECURITY_CODE`。详见[地图配置与验证](MAP-LAYERS.md)。启用的密钥会进入安装包，请设置用量限制。
 

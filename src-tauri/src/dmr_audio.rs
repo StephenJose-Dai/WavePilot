@@ -403,36 +403,44 @@ impl Audio {
         {
             guard.queue.clear();
             guard.last = None;
+            drop(guard);
             if self.tx.is_some() {
                 self.stop(s)?;
                 emit("tx-end", json!({}));
             }
             return Ok(());
         }
+        // Encoding, network I/O and frontend events can block. Producers
+        // need the queue lock only for handing over one frame.
+        let (slot, private, position) = (guard.slot, guard.private, guard.position);
+        let pcm = if self.tx.is_some() && Instant::now() >= self.next {
+            guard.queue.pop_front()
+        } else {
+            None
+        };
+        drop(guard);
         if self.tx.is_none() {
-            let mut tx = Stream::new(c, guard.slot, guard.private);
+            let mut tx = Stream::new(c, slot, private);
             let h = tx.boundary(false);
             send(s, &h)?;
             self.tx = Some(tx);
             self.next = Instant::now() + Duration::from_millis(60);
             emit("tx", voice("DMR", &h).unwrap().0);
-        } else if Instant::now() >= self.next {
-            if let Some(pcm) = guard.queue.pop_front() {
-                let tx = self.tx.as_mut().unwrap();
-                if tx.phase == 0 {
-                    tx.position = if tx.cycle == 1 {
-                        guard.position.and_then(gps_lc)
-                    } else {
-                        None
-                    };
-                    tx.cycle = (tx.cycle + 1) % 8;
-                }
-                let pkt = tx.speech(&pcm)?;
-                send(s, &pkt)?;
-                emit("tx-pcm",json!({"samples":pcm}));
-                self.next = (self.next + Duration::from_millis(60))
-                    .max(Instant::now() + Duration::from_millis(45));
+        } else if let Some(pcm) = pcm {
+            let tx = self.tx.as_mut().unwrap();
+            if tx.phase == 0 {
+                tx.position = if tx.cycle == 1 {
+                    position.and_then(gps_lc)
+                } else {
+                    None
+                };
+                tx.cycle = (tx.cycle + 1) % 8;
             }
+            let pkt = tx.speech(&pcm)?;
+            send(s, &pkt)?;
+            emit("tx-pcm",json!({"samples":pcm}));
+            self.next = (self.next + Duration::from_millis(60))
+                .max(Instant::now() + Duration::from_millis(45));
         }
         Ok(())
     }
@@ -460,6 +468,24 @@ impl Audio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn all_colour_codes_survive_header_voice_and_terminator() {
+        let (_, mut c) = super::super::tests::setup("DMR");
+        for cc in 0..=15 {
+            c.cc = cc;
+            let mut stream = Stream::new(&c, 2, false);
+            let header = stream.boundary(false);
+            let _sync = stream.speech(&[0; 480]).unwrap();
+            let audio = stream.speech(&[0; 480]).unwrap();
+            let end = stream.boundary(true);
+            for (packet, offset) in [(&header, 98), (&audio, 108), (&end, 98)] {
+                let data = unpack(&packet[20..53]);
+                let field = data[offset..offset + 4].iter().fold(0, |n, bit| 2 * n + *bit);
+                assert_eq!(field, cc);
+            }
+        }
+    }
+
     #[test]
     fn embedded_gps() {
         let (_, c) = super::super::tests::setup("DMR");

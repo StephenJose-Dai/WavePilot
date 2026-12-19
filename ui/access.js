@@ -114,6 +114,66 @@ async function windowsMic(request){
   await storage.setItem('wp-mic-consent','1');
   return 'granted';
 }
+// Android 7+ can still use platform message ports on WebViews which
+// lack the AndroidX listener feature. Subframes cannot supply native ports.
+let portsReady;
+const legacyAndroidBridge=new Promise(resolve=>{portsReady=resolve;});
+if(window===top&&!window.WaveDevice&&['http://tauri.localhost','https://tauri.localhost'].includes(location.origin)){
+  window.addEventListener('message',event=>{
+    if(window.WaveDevice||event.source!==null||event.data!=='wavepilot-device-ports'||event.ports.length!==3)return;
+    [window.WaveDevice,window.WaveFolders,window.WaveAccess]=event.ports;
+    portsReady();
+  });
+  window.wpPortsReady=true;
+}
+// One dispatcher per main-frame bridge. Concurrent resume, capture, storage
+// and UI probes must not steal each other's callbacks.
+const androidDevice=()=>typeof window.WaveDevice?.postMessage==='function';
+let deviceSequence=0,phoneFix=null;
+const phoneReplies=new Map();
+function phoneCommand(cmd,args={},timeout=3500){
+  const id=++deviceSequence;
+  return bounded(new Promise((resolve,reject)=>{
+    phoneReplies.set(id,{resolve,reject});
+    WaveDevice.onmessage=({data})=>{
+      let msg;
+      try{msg=JSON.parse(data);}catch{return;}
+      const pending=phoneReplies.get(msg.id);
+      if(!pending)return;
+      phoneReplies.delete(msg.id);
+      if(msg.ok)pending.resolve(msg.value);else pending.reject(Error(msg.value));
+    };
+    WaveDevice.postMessage(JSON.stringify({id,cmd,...args}));
+  }),timeout).finally(()=>phoneReplies.delete(id));
+}
+const phoneAllowed=p=>p?.grant==='fine'||p?.grant==='coarse';
+function phoneLocationLabel(p){
+  if(!p)return '系统状态读取失败';
+  if(!phoneAllowed(p))return p.grant==='denied'?'已拒绝':'待授权';
+  if(!p.enabled)return '已授权 · 系统定位服务关闭';
+  const grant=p.grant==='fine'?'已授权':'已授权 · 大致位置';
+  return grant+' · '+(waitingForFix||!fixTimestamp?'等待新坐标':fixQuality());
+}
+async function locateAndroid(request){
+  if(phoneFix)return phoneFix;
+  phoneFix=(async()=>{
+    let status=await phoneCommand(request?'authorize':'permission',{},request?95000:3500);
+    if(request&&!phoneAllowed(status)){
+      // A vendor dialog may close before PackageManager publishes the grant.
+      await new Promise(resolve=>setTimeout(resolve,400));
+      status=await phoneCommand('permission');
+    }
+    setPermissionRow('location',phoneLocationLabel(status));
+    if(!phoneAllowed(status))throw Object.assign(Error('定位授权被拒绝'),{code:1});
+    if(!status.enabled)throw Object.assign(Error('已授权，请打开系统定位服务后重试'),{disabled:true});
+    const fix=await phoneCommand('locate',{},11000);
+    if(fix==='denied')throw Object.assign(Error('定位授权已撤销'),{code:1});
+    if(fix==='disabled')throw Object.assign(Error('已授权，请打开系统定位服务后重试'),{disabled:true});
+    if(!validFix(fix))throw Object.assign(Error('已授权，等待系统提供新坐标'),{stale:true});
+    return fix;
+  })();
+  try{return await phoneFix;}finally{phoneFix=null;}
+}
 async function getMic(request){
   if(shell.os==='windows')return windowsMic(request);
 
@@ -163,12 +223,12 @@ async function authorizeMicrophone(){
       }
       const reply=await readMicrophoneStatus(true);
       status=await readMicrophoneStatus();
-      if(reply==='已拒绝')status=reply;
+      if(reply==='已拒绝'&&(!androidDevice()||!micAllowed(status)))status=reply;
     }
     showMicStatus(status);
     if(status==='已拒绝'||status==='WebView2 未授权')denyAccess('麦克风授权被拒绝，请检查系统麦克风设置');
     if(micAllowed(status)){
-      if(shell.os==='windows')await syncMicInputs();
+      if(shell.os==='windows'||androidDevice())await syncMicInputs();
       else{
         try{
           const devices=await bounded(navigator.mediaDevices.enumerateDevices(),2000);
@@ -336,6 +396,7 @@ function handleWindowsError(e,epoch){
 document.getElementById('hostLocationSettings').onclick=()=>invoke('device_access',{kind:'location-settings',request:true})
   .catch(()=>toast('请打开 Windows 设置 → 隐私和安全性 → 位置','warn'));
 async function locate(precise,request=true){
+  if(androidDevice())return locateAndroid(request);
   if(shell.os!=='windows'){
     if(!navigator.geolocation)throw Error('系统定位接口不可用');
     return freshWebFix(precise);
@@ -369,9 +430,18 @@ async function checkStartupPermissionStates(){
   showMicStatus(mic);
   if((mic==='已拒绝'||mic==='WebView2 未授权')&&!approvedMicThisCheck&&!$('allowGps').disabled){denyAccess('系统已拒绝麦克风访问');return false;}
   if(!micAllowed(mic)&&!$('allowGps').disabled)revokeMic();
-  else if(shell.os==='windows'&&micAllowed(mic))void syncMicInputs();
+  else if((shell.os==='windows'||androidDevice())&&micAllowed(mic)&&!capture)void syncMicInputs();
   let allowed=shell.os==='windows'&&state.gpsMode==='system';
-  if(shell.os!=='windows'){
+  if(androidDevice()){
+    const p=await phoneCommand('permission').catch(()=>null);
+    allowed=phoneAllowed(p)&&p.enabled;
+    setPermissionRow('location',phoneLocationLabel(p));
+    if(p&&!phoneAllowed(p)&&!$('allowGps').disabled&&(state.gpsMode==='system'||waitingForFix)){
+      forceGpsExit('定位权限已被系统撤销');
+    }
+    if(currentPage==='permissions')void refreshAccess();
+    return allowed&&micAllowed(mic)&&storage.ready&&navigator.onLine;
+  }else if(shell.os!=='windows'){
     try{
       const geo=await bounded(navigator.permissions.query({name:'geolocation'}),1200);
       geo.onchange=()=>{if(geo.state==='denied'&&(state.gpsMode==='system'||waitingForFix))forceGpsExit('定位权限已被系统撤销');};
@@ -394,8 +464,10 @@ function initGpsGate(){
 }
 function recheckOnResume(){
   if(!accessRefused&&!askingDevice&&approvedDevice()&&!document.hidden&&storage.ready&&!$('allowGps').disabled&&!$('grantAudio').disabled&&!quitting){
-    checkStartupPermissionStates();
-    if(shell.os==='windows'&&(state.gpsMode==='system'||waitingForFix)&&!$('gpsGate').classList.contains('visible')){
+    checkStartupPermissionStates().then(allowed=>{
+      if(androidDevice()&&allowed&&!accessRefused&&!document.hidden&&$('gpsGate').classList.contains('visible')&&!treePicking&&!$('allowGps').disabled)void requestGps();
+    });
+    if((shell.os==='windows'||androidDevice())&&(state.gpsMode==='system'||waitingForFix)&&!$('gpsGate').classList.contains('visible')){
       const epoch=watchEpoch;
       locate(true,false).then(p=>{if(epoch===watchEpoch)applyFix(p);})
         .catch(e=>handleWindowsError(e,epoch));
