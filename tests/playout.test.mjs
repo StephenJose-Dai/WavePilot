@@ -23,10 +23,10 @@ test('DMR speech buffers jitter, plays short tails and resets without leaking au
   const {node,send,push,play}=receiver();
   push(0.5);push(0.5);
   assert.ok(play(128).every(v=>v===0));
-  push(0.5);
-  assert.ok(play(8000).every(v=>v===0.5));
+  push(0.5);push(0.5);
+  assert.ok(play(11000).every(v=>v===0.5));
   play(1000);
-  assert.ok(node.target>1440);
+  assert.ok(node.target>1920);
   send('reset');push(-0.5);send('end');
   assert.ok(play(128).every(v=>v===-0.5));
   send('reset');
@@ -40,4 +40,54 @@ test('queued speech beyond 450ms is retained and the live queue is bounded',()=>
   for(let i=0;i<240;i++)push(0.25);
   assert.ok(node.count<=12000);
   assert.ok(play(1000).every(Number.isFinite));
+});
+
+for(const hz of [44100,48000]){
+  test('repeated 200 ms UI stalls with burst delivery at '+hz+' Hz',()=>{
+    const {node,push,play}=receiver(hz);
+    const blocks=seconds=>{
+      let remaining=Math.round(seconds*hz);
+      while(remaining>0){
+        const n=Math.min(128,remaining);
+        assert.ok(play(n).every(v=>v>0.45));
+        remaining-=n;
+      }
+    };
+    for(let i=0;i<4;i++)push(0.5);
+    for(let i=0;i<20;i++){
+      blocks(.2);
+      for(let j=0;j<3;j++)push(0.5);
+      blocks(.04);push(0.5);
+    }
+    assert.equal(node.target,1920);
+    play(hz/2);
+    assert.ok(node.recovering);
+    push(0.5);push(0.5);
+    assert.ok(play(512).at(-1)>0.45);
+  });
+}
+
+test('suspended device keeps ordered PCM, resumes once and bridges a short compatibility underrun',async()=>{
+  const dmr=readFileSync(new URL('../ui/dmr.js',import.meta.url),'utf8');
+  const code=dmr.slice(dmr.indexOf('let rxNode='),dmr.indexOf('function endCapture'));
+  const starts=[];
+  let wake,attempts=0;
+  const speaker={
+    state:'suspended',currentTime:0,
+    resume(){attempts++;return new Promise(done=>{wake=()=>{speaker.state='running';done();};});},
+    createBuffer(){return {getChannelData:()=>new Float32Array(480)};},
+    createBufferSource(){return {connect(){},start(t){starts.push(t);},stop(){}};}
+  };
+  const ctx={speaker,cursor:0,rxMeter:0,rxTime:0,performance,measureLevel:()=>0,paintDmr(){},
+    connected:true,dmrReady:true,capture:null,$:()=>({checked:true,value:'100'})};
+  vm.runInNewContext(code,ctx);
+  const packet={samples:Array(480).fill(12000)};
+  ctx.playDmr(packet);ctx.playDmr(packet);ctx.playDmr(packet);
+  assert.equal(attempts,1);assert.equal(starts.length,0);
+  wake();await Promise.resolve();
+  assert.deepEqual(starts,[.24,.30,.36]);
+  speaker.currentTime=.435;
+  ctx.playDmr(packet);
+  assert.ok(starts[3]>.435&&starts[3]<.47);
+  ctx.resetPlayback();assert.equal(ctx.cursor,0);
 });

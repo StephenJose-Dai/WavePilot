@@ -5,6 +5,17 @@ on:
       version:
         type: string
         required: true
+    secrets:
+      AMAP_KEY:
+        required: false
+      AMAP_WEB_SERVICE_KEY:
+        required: false
+      AMAP_SECURITY_CODE:
+        required: false
+      AMAP_JS_KEY:
+        required: false
+      TIANDITU_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -32,18 +43,44 @@ jobs:
           SDK_SHA: ${{ vars.HARMONY_CLI_SHA256 }}
         run: |
           set -euo pipefail
+          # Immutable mirror revision + the LFS SHA-256 of the Linux x64 archive.
+          if [[ -z "$SDK_URL" && -z "$SDK_SHA" ]]; then
+            SDK_URL=https://huggingface.co/csukuangfj/harmonyos-commandline-tools/resolve/9fddf73bec2217cb16aee23a4179100f2f055bfa/commandline-tools-linux-x64-5.0.5.200.zip
+            SDK_SHA=c9a9bcba9f6a924f46f038d7d51b7e627bbabf66c8ee91527809a1fdeb549620
+          fi
           if [[ "$SDK_URL" != https://* || ! "$SDK_SHA" =~ ^[A-Fa-f0-9]{64}$ ]]; then
             echo "::error::Set HARMONY_CLI_URL and HARMONY_CLI_SHA256 in Repository Variables. See docs/HARMONY-NEXT.md."
             exit 1
           fi
           cd "$RUNNER_TEMP"
-          curl --proto '=https' --proto-redir '=https' --location --fail --retry 3 "$SDK_URL" -o tools.zip
+          curl --proto '=https' --proto-redir '=https' --location --fail --retry 4 --retry-all-errors "$SDK_URL" -o tools.zip
           echo "$SDK_SHA  tools.zip" | sha256sum --check -
-          unzip -q tools.zip
+          # The ARM64 bridge uses OpenHarmony clang. Exclude the unused 3.5 GB BiSheng compiler.
+          unzip -q tools.zip -x 'command-line-tools/sdk/default/hms/native/BiSheng/*'
+          rm tools.zip
           test -x command-line-tools/bin/ohpm
           echo "$RUNNER_TEMP/command-line-tools/bin" >> "$GITHUB_PATH"
           echo "DEVECO_SDK_HOME=$RUNNER_TEMP/command-line-tools/sdk" >> "$GITHUB_ENV"
           if [[ -z "$WP_VERSION" ]]; then echo "WP_VERSION=$(TZ=Asia/Shanghai date +%y.%m.%d.%H%M)" >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Select map providers
+        id: map_policy
+        run: node scripts/prepare-map-config.mjs --policy
+      - name: Configure selected maps
+        env:
+          AMAP_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_KEY || '' }}
+          AMAP_WEB_SERVICE_KEY: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_WEB_SERVICE_KEY || '' }}
+          AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
+          AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
+          TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+        run: |
+          if [[ -n "$AMAP_KEY$AMAP_JS_KEY$AMAP_WEB_SERVICE_KEY$TIANDITU_KEY" ]]; then
+            node scripts/prepare-map-config.mjs --from-actions
+          else
+            node scripts/prepare-map-config.mjs
+          fi
       - name: Build and validate native ARM64 HAP
         run: |
           rustup update stable --no-self-update

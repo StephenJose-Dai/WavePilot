@@ -19,6 +19,21 @@ BUNDLE = 'tw.roc.wavepilot'
 LIB = 'libs/arm64-v8a/libwavepilot.so'
 
 
+def read_policy(text):
+    match = re.fullmatch(r'window\.WAVEPILOT_MAP_CONFIG = Object\.freeze\((.+)\);', text.strip())
+    require(match, 'Malformed map configuration')
+    cfg = json.loads(match[1])
+    policy = json.loads((ROOT/'map-build.json').read_text())
+    require(all(cfg.get(k)==policy[k] for k in ('provider','satellite')), 'Map policy mismatch')
+    allowed = {'provider','satellite'}
+    if cfg['provider'] != 'tianditu':
+        allowed.update(['amapJs','amapServiceKey','amapKey','amapSecurityCode'])
+    if cfg['provider'] != 'amap':
+        allowed.add('tdtKey')
+    require(set(cfg)<=allowed, 'Unselected map configuration')
+    return cfg
+
+
 def prepare(version):
     app = json.loads(APP.read_text())
     app['app'].update(versionCode=version['code'], versionName=version['display'])
@@ -28,18 +43,30 @@ def prepare(version):
     shutil.copytree(ROOT/'ui', RAW, ignore=shutil.ignore_patterns(
         'tray.*', 'map-config.*', 'build-info.json', '*.local.*', '.*'))
     shutil.copyfile(PROJECT/'bridge.js', RAW/'harmony.js')
-    # The privileged radio port must never be exposed to scripts from external map providers.
-    (RAW/'map-config.local.js').write_text(
-        "window.WAVEPILOT_MAP_CONFIG=Object.freeze({provider:'amap',satellite:'none'});\n")
+    # Generate only the selected providers. Never ship the private build inputs.
+    config = ROOT/'ui/map-config.local.js'
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        require(config.is_file(), 'Run the selected map configuration step first')
+    else:
+        subprocess.run(['node', 'scripts/prepare-map-config.mjs', '--harmony'], cwd=ROOT, check=True)
+        config = RAW/'map-config.local.js'
+    cfg = read_policy(config.read_text())
+    if config.parent != RAW:
+        shutil.copyfile(config, RAW/config.name)
+    if cfg['provider'] != 'tianditu':
+        shutil.copyfile(ROOT/'src-tauri/src/amap.html', RAW/'amap.html')
+    catalog = json.loads((ROOT/'plugins/sources.json').read_text())
+    (RAW/'backup-sources.js').write_text('window.wpBackupSources='+json.dumps(catalog)+';\n')
     path = RAW/'index.html'
     body = path.read_text()
     old = re.search(r'name="app-version" content="([^"]+)"', body).group(1)
     body = body.replace(old, version['display'])
-    body = body.replace('<script src="storage.js">', '<script src="harmony.js"></script>\n<script src="storage.js">')
-    body = re.sub('id="gridView" +aria-pressed="false"', 'id="gridView" hidden aria-pressed="true"', body)
+    body = body.replace('<script src="storage.js">', '<script src="backup-sources.js"></script><script src="harmony.js"></script>\n<script src="storage.js">')
+    if not any(cfg.get(k) for k in ('amapKey','amapServiceKey','tdtKey')):
+        body = re.sub('id="gridView" +aria-pressed="false"', 'id="gridView" hidden aria-pressed="true"', body)
     policy = ("default-src 'self' resource:; script-src 'self' resource:; style-src 'self' resource: 'unsafe-inline'; "
               "img-src 'self' resource: data: blob: https:; connect-src 'self' resource: https:; "
-              "worker-src 'self' resource: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+              "worker-src 'self' resource: blob:; frame-src 'self' resource:; object-src 'none'; base-uri 'none'; form-action 'none'")
     path.write_text(body.replace('<head>', '<head>\n  <meta http-equiv="Content-Security-Policy" content="'+policy+'">'))
 
 
@@ -63,6 +90,12 @@ def verify(hap, version=None):
         require(len(z.read('ets/modules.abc')) > 1000, 'Missing ArkTS bytecode')
         prefix = 'resources/rawfile/ui/'
         html = z.read(prefix+'index.html').decode()
+        if version:
+            cfg = read_policy(z.read(prefix+'map-config.local.js').decode())
+            require((prefix+'amap.html' in names)==(cfg['provider']!='tianditu'), 'Incorrect map frame')
+            for resource in ('rx-worklet.js','tracks.js','dmr.js','registered-places.js','maps.js','harmony.js'):
+                require(prefix+resource in names,'Missing '+resource)
+            require('id="txGps"' not in html and html.count('id="locationBroadcastToggle"')==1,'GPS switch mismatch')
         require('src="harmony.js"' in html and app['versionName'] in html, 'Missing UI bridge or app version')
         for obj in re.findall(r'(?:src|href)="([a-zA-Z0-9_.\-/]+\.(?:js|css|png|webp))"', html):
             require(prefix+obj in names, 'Missing resource '+obj)

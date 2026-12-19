@@ -101,7 +101,7 @@ function paintDmr(){
     $('vocoderStatus').textContent='内置 DMR';
   }
 }
-let rxNode=null,openingRx=false;
+let rxNode=null,openingRx=false,resumingRx=null;
 const rxQueue=[],scheduledRx=new Set();
 function resetPlayback(){
   rxQueue.length=0;
@@ -109,36 +109,61 @@ function resetPlayback(){
   for(const src of scheduledRx)try{src.stop();}catch{}
   scheduledRx.clear();cursor=0;rxMeter=0;
 }
-function resumeSpeaker(){
+function flushRx(){
+  if(openingRx||speaker?.state!=='running')return;
+  if(rxQueue.length){
+    for(const packet of rxQueue.splice(0))enqueueRx(packet);
+    paintDmr();
+  }
+}
+function resumeSpeaker(gesture=false){
   if(!connected||!dmrReady||!$('swrxToggle').checked)return;
   if(!speaker){
     const ctx=speaker=new (window.AudioContext||window.webkitAudioContext)();
+    ctx.onstatechange=()=>{if(ctx===speaker)flushRx();};
     if(ctx.audioWorklet&&window.AudioWorkletNode){
       openingRx=true;
-      ctx.audioWorklet.addModule('rx-worklet.js').then(()=>{
+      let timeout;
+      Promise.race([
+        ctx.audioWorklet.addModule('rx-worklet.js'),
+        new Promise((_,reject)=>{timeout=setTimeout(reject,1000);})
+      ]).then(()=>{
         if(ctx!==speaker)return;
         const node=new AudioWorkletNode(ctx,'wp-dmr-rx',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[1]});
+        node.onprocessorerror=()=>{
+          if(rxNode!==node)return;
+          node.disconnect();rxNode=null;cursor=0;
+          addSystem('音频工作线程中断，已切换兼容播放','WARN');
+        };
         node.connect(ctx.destination);rxNode=node;
       }).catch(()=>{if(ctx===speaker)addSystem('音频工作线程不可用，启用兼容播放','WARN');})
         .finally(()=>{
+          clearTimeout(timeout);
           if(ctx!==speaker)return;
           openingRx=false;
-          for(const packet of rxQueue.splice(0))enqueueRx(packet);
+          flushRx();
         });
     }
   }
-  if(speaker.state==='suspended')speaker.resume().catch(()=>{});
+  if(['suspended','interrupted'].includes(speaker.state)){
+    const ctx=speaker;
+    if(resumingRx===ctx&&!gesture)return;
+    resumingRx=ctx;
+    ctx.resume().then(()=>{if(ctx===speaker)flushRx();}).catch(()=>{})
+      .finally(()=>{if(resumingRx===ctx)resumingRx=null;});
+  }else if(rxQueue.length)flushRx();
 }
 function enqueueRx(packet){
   if(!speaker)return;
-  if(openingRx){
+  if(openingRx||speaker.state!=='running'){
     if(rxQueue.length>=25)rxQueue.shift();
     rxQueue.push(packet);return;
   }
   if(rxNode){rxNode.port.postMessage(packet);return;}
   if(packet==='end')return;
   const t=speaker.currentTime;
-  if(cursor<t||cursor===0)cursor=t+0.18;
+  if(!cursor||t-cursor>0.4)cursor=t+0.24;
+  else if(cursor<t+0.005)cursor=t+0.025;
   if(cursor>t+1.5)return;
   const src=speaker.createBufferSource();
   src.buffer=speaker.createBuffer(1,480,8000);
@@ -150,8 +175,12 @@ function enqueueRx(packet){
 }
 function playDmr(data){
   if(capture||!$('swrxToggle').checked||data.samples?.length!==480)return;
-  resumeSpeaker();
-  if(!speaker||speaker.state!=='running'){$('voiceStateText').textContent='点击界面启用声音';return;}
+  try{resumeSpeaker();}catch{
+    $('voiceStateText').textContent='无法打开系统音频输出';
+    return;
+  }
+  if(!speaker)return;
+  if(speaker.state!=='running')$('voiceStateText').textContent='点击界面启用声音';
   const dest=new Float32Array(480),volume=Number($('outputVolume').value)/100;
   for(let i=0;i<480;i++)dest[i]=Math.tanh(data.samples[i]*volume*2/32768);
   rxMeter=measureLevel(dest);rxTime=performance.now();
@@ -168,7 +197,7 @@ function endCapture(){
   paintDmr();
 }
 function closeDmr(){
-  dmrReady=false;endCapture();resetPlayback();rxNode=null;openingRx=false;speaker?.close().catch(()=>{});speaker=null;cursor=0;
+  dmrReady=false;endCapture();resetPlayback();rxNode=null;openingRx=false;resumingRx=null;speaker?.close().catch(()=>{});speaker=null;cursor=0;
 }
 function txPosition(){
   const age=Date.now()-fixTimestamp;
@@ -277,7 +306,7 @@ async function toggleDmr(){
 $('pttButton').onclick=toggleDmr;
 $('swtxToggle').addEventListener('change',()=>{if(!$('swtxToggle').checked)stopTransmit();paintDmr();});
 $('swrxToggle').addEventListener('change',()=>{if(!$('swrxToggle').checked)resetPlayback();paintDmr();});
-document.addEventListener('pointerdown',()=>{if(dmrReady)resumeSpeaker();});
+document.addEventListener('pointerdown',()=>{if(dmrReady)resumeSpeaker(true);});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture)stopTransmit();});
 window.addEventListener('pagehide',endCapture);
 const seenDmr=new Map();

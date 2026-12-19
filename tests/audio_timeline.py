@@ -31,16 +31,23 @@ def timeline(b,width,height):
       $('qsoDetailSegmentCount').textContent.endsWith('/ 80 段')"""),'active session retains reading position and row state')
     p.click('#talkFirst')
     wait_ui(p,"$('qsoTalkTimeline').scrollTop===0")
+    p.click('#talkExpand')
+    wait_ui(p,"$('talkExpand').disabled&&document.querySelectorAll('#qsoTalkTimeline details[open]').length===80")
+    p.evaluate("qsoSegments.push({...qsoSegments.at(-1),id:'t81',sequence:81});refreshQsoViews()")
+    wait_ui(p,"document.querySelectorAll('#qsoTalkTimeline details[open]').length===81")
+    p.click('#talkCollapse')
+    wait_ui(p,"$('talkCollapse').disabled&&!document.querySelector('#qsoTalkTimeline details[open]')")
+    check(p.evaluate("$('talkExpand').getBoundingClientRect().right<=innerWidth"),'expand and collapse all with live refresh')
     p.close()
 
 def checks(b):
     p=client(b)
     check(p.evaluate("""state.fontScale===100&&$('fontValue').textContent==='100%'&&
-      $('locationBroadcastToggle').checked&&$('txGps').checked&&txPosition()?.length===3"""),'100% and GPS sharing default')
-    p.evaluate("$('txGps').click()")
+      $('locationBroadcastToggle').checked&&!$('txGps')&&txPosition()?.length===3"""),'100% and GPS sharing default')
+    p.evaluate("$('locationBroadcastToggle').click()")
     check(p.evaluate("!$('locationBroadcastToggle').checked&&!txPosition()"),'single-click location opt out')
     p.evaluate("$('locationBroadcastToggle').click();fixTimestamp=Date.now()-31000")
-    check(p.evaluate("$('txGps').checked&&!txPosition()"),'stale fix excluded')
+    check(p.evaluate("$('locationBroadcastToggle').checked&&!txPosition()"),'stale fix excluded')
     p.evaluate("fixTimestamp=Date.now();fixProvider='Windows IP'")
     check(p.evaluate("!txPosition()"),'Windows IP excluded')
     p.evaluate("""async()=>{
@@ -76,7 +83,7 @@ def checks(b):
     wait_ui(p,'sends.length>0')
     check(p.evaluate("""micOps[0].op==='start'&&micOps[0].device==='wasapi:real'&&
        !web&&sends[0].pcm.length===480&&sends[0].position?.length===3"""),'only PTT starts native PCM and shares valid position')
-    p.evaluate("$('txGps').click()")
+    p.evaluate("$('locationBroadcastToggle').click()")
     wait_ui(p,'sends.some(a=>a.pcm.length===480&&a.position===null)')
     p.evaluate("endCapture()")
     p.wait_for_timeout(130)

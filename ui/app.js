@@ -40,7 +40,7 @@ if(oldDescription&&oldDescription!=='WavePilot'){
 }
 applyFontScale(state.fontScale);
 if(!['wav','flac','aiff','mulaw'].includes(state.recordFormat))state.recordFormat='wav';
-$('locationBroadcastToggle').checked=$('txGps').checked=true;
+$('locationBroadcastToggle').checked=true;
 if(state.callsign==='N0CALL'){state.callsign='';if(state.mycall==='N0CALL')state.mycall='';}
 if(!state.pluginSource||state.pluginSource==='builtin')state.pluginSource='pizzanbeer';
 // TX is permanently click-to-toggle; discard any former time-limit and press/hold preferences.
@@ -145,8 +145,14 @@ async function fetchWeatherSnapshot(pos,label){
 
   try{
     const url=`https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(pos.lat)}&longitude=${encodeURIComponent(pos.lon)}&current=temperature_2m,weather_code&timezone=auto`;
-    const res=await fetch(url,{headers:{accept:'application/json'}}); if(!res.ok)throw new Error(`weather ${res.status}`);
-    const data=await res.json(); const code=Number(data.current?.weather_code); const temp=Math.round(Number(data.current?.temperature_2m));
+    let data;
+    if(shell.os==='harmony')data=await invoke('weather',{lat:pos.lat,lon:pos.lon});
+    else{
+      const res=await fetch(url,{headers:{accept:'application/json'}});
+      if(!res.ok)throw Error('天气服务 HTTP '+res.status);
+      data=await res.json();
+    }
+    const code=Number(data.current?.weather_code); const temp=Math.round(Number(data.current?.temperature_2m));
     const txt=(weatherCodeText[getLang()]||weatherCodeText['zh-CN'])[code]||tr('weatherPending');
     if(!Number.isFinite(temp)||!Number.isFinite(code))throw Error('没有天气数据');
     const snap={temp,text:txt,place:pos.region||pos.callsign||'',updated:now()};
@@ -299,6 +305,7 @@ function radioValues(seg){
 }
 function radioFields(seg){
   const list=document.createElement('div');list.className='radio-fields';
+  if(seg?.id&&seg.id===activeQsoSegment?.id)list.dataset.live=seg.id;
   const values=radioValues(seg);
   ['SrcID','DestID','GWID','Info'].forEach((label,i)=>{
     const row=document.createElement('div'),caption=document.createElement('span'),value=document.createElement('b');
@@ -317,10 +324,13 @@ function refreshQsoViews(){
   if($('modalBackdrop').classList.contains('visible')&&$('qsoDetailTitle')&&activeQsoSession?.id===$('qsoDetailTitle').dataset.session){
     const scroll=$('qsoTalkTimeline').scrollTop,top=$('qsoOverview').scrollTop;
     const overview=$('qsoOverview').open;
+    const expandAll=$('qsoTalkTimeline').dataset.expandAll==='1'&&!$('qsoTalkTimeline').querySelector('details:not([open])');
     const expanded=new Set([...$('qsoTalkTimeline').querySelectorAll('details[open]')].map(x=>x.dataset.seq));
     showQsoDetail(activeQsoSession);
     $('qsoOverview').open=overview;$('qsoOverview').scrollTop=top;
-    for(const row of $('qsoTalkTimeline').querySelectorAll('details'))row.open=expanded.has(row.dataset.seq);
+    $('qsoTalkTimeline').dataset.expandAll=expandAll?'1':'0';
+    for(const row of $('qsoTalkTimeline').querySelectorAll('details'))row.open=expandAll||expanded.has(row.dataset.seq);
+    updateFoldButtons();
     $('qsoTalkTimeline').scrollTop=scroll;
     updateTimelineRange();
   }
@@ -1598,10 +1608,12 @@ function renderAmapStationMap(){
   mapNotice('正在连接高德地图…');
   const frame=amapFrame=document.createElement('iframe');
   frame.title='高德地图';
-  frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+  // ArkWeb serves both documents locally. Keep the SDK isolated from the radio bridge.
+  const localFrame=shell.os==='harmony';
+  frame.setAttribute('sandbox',localFrame?'allow-scripts':'allow-scripts allow-same-origin');
   const proto=location.protocol;
   const base=proto==='tauri:'?'wpmap://localhost':(proto==='https:'?'https':'http')+'://wpmap.localhost';
-  frame.src=base+'/map';
+  frame.src=localFrame?'amap.html':base+'/map';
   frame.onload=()=>{
     if(amapFrame!==frame||amapPort)return;
     const channel=new MessageChannel();
@@ -1611,7 +1623,7 @@ function renderAmapStationMap(){
     // WKWebView's custom URL scheme uses an opaque origin.
     frame.contentWindow.postMessage({type:'wp-map',view,compat:satelliteCompat,key:amapKeyValue(),
       code:String(window.WAVEPILOT_MAP_CONFIG?.amapSecurityCode||'').trim()},
-      base.startsWith('wpmap:')?'*':base,[channel.port2]);
+      localFrame||base.startsWith('wpmap:')?'*':base,[channel.port2]);
   };
   frame.onerror=()=>{if(amapFrame===frame)failAmap('script');};
   amapTimeout=setTimeout(()=>{if(amapFrame===frame&&!amapComplete)failAmap(amapDiagnostic||'timeout');},satelliteOn&&!satelliteRetried?5000:12000);
@@ -1954,6 +1966,7 @@ function showQsoDetail(record){
       <div class="qso-detail-grid" id="qsoDetailGrid"></div><div class="qso-detail-participants" id="qsoDetailParticipants"></div>
     </details>
     <div class="timeline-toolbar"><b>发言时间轴</b><span id="qsoDetailSegmentCount"></span>
+      <div class="timeline-fold"><button id="talkExpand" aria-controls="qsoTalkTimeline">全部展开</button><button id="talkCollapse" aria-controls="qsoTalkTimeline">全部收起</button></div>
       <nav aria-label="时间轴翻页"><button id="talkFirst">最早</button><button id="talkPrev">上一页</button><button id="talkNext">下一页</button><button id="talkLast">最新</button></nav>
     </div>
     <div class="timeline-body">
@@ -1986,6 +1999,18 @@ function showQsoDetail(record){
     const qth=document.createElement('small');qth.textContent='QTH '+(seg.liveQth||seg.registeredQth||'未记录');
     qth.textContent+=[seg.localFix&&'本机 '+seg.localFix,seg.remoteFix&&'对方 '+seg.remoteFix,seg.device&&'设备 '+seg.device].filter(Boolean).map(x=>' · '+x).join('');
     const rec=document.createElement('small');rec.textContent='录音 '+(seg.recordingStatus||'无文件');
+    if(shell.os==='harmony'&&seg.recording&&seg.endTime&&/\/WP-[\w-]+\.(wav|aiff|flac)$/.test(seg.recordingStatus)){
+      const save=document.createElement('button');
+      save.type='button';save.className='secondary-button';save.textContent='导出录音';
+      save.onclick=async()=>{
+        save.disabled=true;
+        try{
+          if(await invoke('export_file',{name:seg.recordingStatus.split('/').pop()}))toast('录音已导出');
+        }catch(e){toast('导出失败 · '+errorText(e),'error');}
+        finally{save.disabled=false;}
+      };
+      rec.append(' ',save);
+    }
     item.append(top,radioFields(seg),timing,qth,rec);list.append(item);
   }
   $('talkFirst').onclick=()=>{list.scrollTop=0;};
@@ -1994,9 +2019,35 @@ function showQsoDetail(record){
   $('talkNext').onclick=()=>{list.scrollTop+=Math.max(1,list.clientHeight-42);};
   $('talkScroll').oninput=e=>{list.scrollTop=e.target.valueAsNumber;};
   list.onscroll=updateTimelineRange;
-  list.addEventListener('toggle',updateTimelineRange,true);
+  let queued=false;
+  list.addEventListener('toggle',()=>{
+    if(queued)return;
+    queued=true;
+    requestAnimationFrame(()=>{
+      queued=false;
+      if(list.isConnected){updateFoldButtons();updateTimelineRange();}
+    });
+  },true);
+  function foldAll(open){
+    const anchor=list.children[Number(list.dataset.first)||0];
+    list.dataset.expandAll=open?'1':'0';
+    for(const row of list.querySelectorAll('details'))row.open=open;
+    if(anchor)list.scrollTop=anchor.offsetTop;
+    updateFoldButtons();updateTimelineRange();
+  }
+  const labels={'zh-TW':['全部展開','全部收起'],en:['Expand all','Collapse all']}[getLang()];
+  if(labels)[$('talkExpand').textContent,$('talkCollapse').textContent]=labels;
+  $('talkExpand').onclick=()=>foldAll(true);
+  $('talkCollapse').onclick=()=>foldAll(false);
+  updateFoldButtons();
   $('qsoOverview').ontoggle=updateTimelineRange;
   updateTimelineRange();
+}
+function updateFoldButtons(){
+  const list=$('qsoTalkTimeline');
+  $('talkExpand').disabled=!list.querySelector('details:not([open])');
+  $('talkCollapse').disabled=!list.querySelector('details[open]');
+  if(!$('talkExpand').disabled)list.dataset.expandAll='0';
 }
 function updateTimelineRange(){
   const list=$('qsoTalkTimeline');
@@ -2011,6 +2062,7 @@ function updateTimelineRange(){
     return l;
   }
   const start=firstAfter(list.scrollTop),end=firstAfter(list.scrollTop+list.clientHeight-1);
+  list.dataset.first=String(start);
   $('qsoDetailSegmentCount').textContent=n?(start+1)+'–'+Math.min(end+1,n)+' / '+n+' 段':'0 段';
   const bar=$('talkScroll');
   const range=list.scrollHeight-list.clientHeight;
@@ -2021,7 +2073,7 @@ function updateTimelineRange(){
   $('talkFirst').disabled=$('talkPrev').disabled=list.scrollTop<1;
   $('talkLast').disabled=$('talkNext').disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;
 }
-function exportCsv(){
+async function exportCsv(){
   const header=['记录类型','会话ID','开始时间','结束时间','方向','发言呼号','SrcID','DestID','GWID','Info','DMR ID','QTH','发言时长','本机呼号','协议','服务器','TG/目标','本机QTH','会话时长','录音','结果','本机坐标','对方坐标','对方设备'];
   const rows=[],groups=groupSegments();
   for(const r of qsoRecords){
@@ -2037,7 +2089,7 @@ function exportCsv(){
     return '"'+s.replaceAll('"','""')+'"';
   };
   const csv=[header,...rows].map(row=>row.map(quote).join(',')).join('\r\n');
-  downloadFile('WavePilot-QSO-and-Talkspurts.csv','\ufeff'+csv,'text/csv;charset=utf-8');toast('通联会话与逐次发言明细 CSV 已导出');
+  if(await downloadFile('WavePilot-QSO-and-Talkspurts.csv','\ufeff'+csv,'text/csv;charset=utf-8'))toast('通联会话与逐次发言明细 CSV 已导出');
 }
 function renderLogs(){
   const q=$('logSearch').value.trim().toLowerCase();
@@ -2063,11 +2115,20 @@ function renderLogs(){
     const empty=document.createElement('div');empty.style.color='#71899e';empty.textContent=hidden&&!q?'已清屏，后续新日志将在这里显示。历史记录仍可恢复。':'暂无匹配日志';$('logConsole').append(empty);
   }
 }
-function downloadFile(name,content,type){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
-function exportLogs(){const text=Object.entries(logs).map(([type,entries])=>`=== ${type.toUpperCase()} ===\n`+entries.map(e=>`${e.time} [${e.level}] ${e.message}`).join('\n')).join('\n\n');downloadFile('WavePilot-system-logs.txt',text,'text/plain;charset=utf-8');toast('系统日志已导出');}
+async function downloadFile(name,content,type){
+  if(shell.os==='harmony'){
+    try{return await invoke('export_file',{name,content});}
+    catch(e){toast('导出失败 · '+errorText(e),'error');return false;}
+  }
+  const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);return true;}
+async function exportLogs(){const text=Object.entries(logs).map(([type,entries])=>`=== ${type.toUpperCase()} ===\n`+entries.map(e=>`${e.time} [${e.level}] ${e.message}`).join('\n')).join('\n\n');if(await downloadFile('WavePilot-system-logs.txt',text,'text/plain;charset=utf-8'))toast('系统日志已导出');}
 function showModal(html){$('modalContent').innerHTML=html;$('modalBackdrop').classList.add('visible');}
 function closeModal(){$('modalBackdrop').classList.remove('visible');}
-function drawWave(){const canvas=$('voiceCanvas');if(!canvas)return;const rect=canvas.getBoundingClientRect();const dpr=Math.min(window.devicePixelRatio||1,2);const w=Math.max(300,Math.floor(rect.width*dpr)),h=Math.max(100,Math.floor(rect.height*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);const mid=h/2;const mic=capture?.stream?txMeter:0;const rx=performance.now()-rxTime<250?rxMeter:0;$('txLevelText').textContent=String(Math.round(mic*100)).padStart(2,'0')+'%';$('rxLevelText').textContent=String(Math.round(rx*100)).padStart(2,'0')+'%';$('inputMeter').style.width=Math.round(mic*100)+'%';$('inputMeterText').textContent=Math.round(mic*100)+'%';$('outputMeter').style.width=Math.round(rx*100)+'%';$('outputMeterText').textContent=Math.round(rx*100)+'%';const draw=(amp,color,phase,offset)=>{ctx.beginPath();for(let x=0;x<w;x+=2){const t=x/w;const envelope=.22+Math.sin(t*Math.PI)*.78;const noise=Math.sin(x*.035+frame*.12+phase)*.36+Math.sin(x*.081-frame*.073+phase)*.21+Math.sin(x*.014+frame*.05)*.2;const pulse=Math.sin(x*.16+frame*.2+phase)*.12;const y=mid+offset+(noise+pulse)*amp*h*.75*envelope;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=color;ctx.lineWidth=Math.max(1.3,dpr*1.3);ctx.shadowBlur=9*dpr;ctx.shadowColor=color;ctx.stroke();ctx.shadowBlur=0;};draw(mic,transmitting?'#ff8791':'#62e4c7',0,-h*.08);draw(rx,'#69aaff',2.1,h*.09);ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(w,mid);ctx.strokeStyle='rgba(102,142,162,.14)';ctx.lineWidth=1;ctx.stroke();frame++;animationFrame=requestAnimationFrame(drawWave);}
+function drawWave(){
+  const tick=performance.now();
+  if(document.hidden||tick-(drawWave.last||0)<32){animationFrame=requestAnimationFrame(drawWave);return;}
+  drawWave.last=tick;
+  const canvas=$('voiceCanvas');if(!canvas)return;const rect=canvas.getBoundingClientRect();const dpr=Math.min(window.devicePixelRatio||1,2);const w=Math.max(300,Math.floor(rect.width*dpr)),h=Math.max(100,Math.floor(rect.height*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);const mid=h/2;const mic=(capture?.stream||capture?.nativeLive)?txMeter:0;const rx=performance.now()-rxTime<250?rxMeter:0;$('txLevelText').textContent=String(Math.round(mic*100)).padStart(2,'0')+'%';$('rxLevelText').textContent=String(Math.round(rx*100)).padStart(2,'0')+'%';$('inputMeter').style.width=Math.round(mic*100)+'%';$('inputMeterText').textContent=Math.round(mic*100)+'%';$('outputMeter').style.width=Math.round(rx*100)+'%';$('outputMeterText').textContent=Math.round(rx*100)+'%';const draw=(amp,color,phase,offset)=>{ctx.beginPath();for(let x=0;x<w;x+=2){const t=x/w;const envelope=.22+Math.sin(t*Math.PI)*.78;const noise=Math.sin(x*.035+frame*.12+phase)*.36+Math.sin(x*.081-frame*.073+phase)*.21+Math.sin(x*.014+frame*.05)*.2;const pulse=Math.sin(x*.16+frame*.2+phase)*.12;const y=mid+offset+(noise+pulse)*amp*h*.75*envelope;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=color;ctx.lineWidth=Math.max(1.3,dpr*1.3);ctx.shadowBlur=9*dpr;ctx.shadowColor=color;ctx.stroke();ctx.shadowBlur=0;};draw(mic,transmitting?'#ff8791':'#62e4c7',0,-h*.08);draw(rx,'#69aaff',2.1,h*.09);ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(w,mid);ctx.strokeStyle='rgba(102,142,162,.14)';ctx.lineWidth=1;ctx.stroke();frame++;animationFrame=requestAnimationFrame(drawWave);}
 function syncUi(){updateOperatorCards();syncGainLabels();syncRecordingUI();updateRadioContext();updateConnectionUI();applyTheme();applyLanguage();renderWeatherSummary();}
 
 let radioIdentityLookupBusy=false;
@@ -2216,9 +2277,8 @@ function bindEvents(){
   $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=exportLogs;$('saveRetentionPolicy').onclick=saveRetentionPolicy;
   $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息；正式版需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
   $('allowGps').onclick=requestGps;$('exitWithoutGps').onclick=exitWithoutGps;$('refreshLocation').onclick=refreshFix;if($('openOwnMap'))$('openOwnMap').onclick=()=>{if(mapOwnPosition){$('stationMapLocateOwn').click();$('stationMap').scrollIntoView({behavior:'smooth',block:'center'});}};if($('ipFallbackConsent')){$('ipFallbackConsent').checked=storage.getItem('wavepilot-ip-fallback-consent')==='1';$('ipFallbackConsent').onchange=e=>{storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');if($('ipFallbackToggle'))$('ipFallbackToggle').checked=e.target.checked;};}if($('ipFallbackToggle')){$('ipFallbackToggle').checked=$('ipFallbackConsent')?.checked||false;$('ipFallbackToggle').onchange=e=>{if($('ipFallbackConsent'))$('ipFallbackConsent').checked=e.target.checked;storage.setItem('wavepilot-ip-fallback-consent',e.target.checked?'1':'0');};}
-  for(const id of ['txGps','locationBroadcastToggle'])$(id).onchange=e=>{
+  $('locationBroadcastToggle').onchange=e=>{
     const on=e.target.checked;
-    $('txGps').checked=$('locationBroadcastToggle').checked=on;
     addSystem(on?'DMR 发射时共享本机 GPS 已开启':'本次启动已关闭位置共享');
     toast(on?'发射时将共享有效的本机坐标':'已关闭 GPS 共享');
   };

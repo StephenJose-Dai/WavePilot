@@ -291,6 +291,7 @@ function handleLink({token,event,data={}}){
   if(event==='online'&&connecting){
     clearTimeout(loginTimer);connecting=false;connected=true;sessionStart=Date.now();retries=0;
     seenDmr.clear();lastHeardSnapshot=[];dmrReady=data.dmrAudio===true;
+    try{resumeSpeaker();}catch{addSystem('系统音频输出暂不可用','WARN');}
     updateConnectionUI();showRadioFields(null);
     $('remoteCallsignDisplay').textContent='等待远端发言';$('remoteSpeakerState').textContent='监听中';
     $('lastUpdate').textContent='最后更新：'+now();
@@ -325,8 +326,11 @@ function handleLink({token,event,data={}}){
     // Update the live counter without a database write or a new log entry per packet.
     seg.info=String(data.info);
     if($('liveFields').dataset.segment===seg.id)$('remoteInfo').textContent=seg.info;
-    if(currentPage==='qso'&&Date.now()-(handleLink.lastPaint||0)>500){
-      handleLink.lastPaint=Date.now();refreshQsoViews();
+    if((currentPage==='qso'||$('qsoTalkTimeline'))&&Date.now()-(handleLink.lastPaint||0)>500){
+      handleLink.lastPaint=Date.now();
+      for(const field of document.querySelectorAll('.radio-fields[data-live]')){
+        if(field.dataset.live===seg.id)field.lastElementChild.lastElementChild.textContent=seg.info;
+      }
     }
   }
   if(event==='end'){enqueueRx('end');endRxTalkspurt(data);paintDmr();}

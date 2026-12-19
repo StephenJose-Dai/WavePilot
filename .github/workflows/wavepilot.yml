@@ -25,9 +25,9 @@ on:
         type: boolean
         default: true
       harmony_next:
-        description: '原生 HarmonyOS NEXT 手机及平板 HAP（待签名，先配置官方 SDK 地址及 SHA-256）'
+        description: '原生 HarmonyOS NEXT 手机及平板 HAP（待签名，默认校验固定版本 SDK）'
         type: boolean
-        default: false
+        default: true
       linux:
         description: '构建 Linux DEB / RPM（x86、x64、ARMv7、ARM64）'
         type: boolean
@@ -517,6 +517,12 @@ jobs:
     uses: ./.github/workflows/harmony-next.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
+    secrets:
+      AMAP_KEY: ${{ secrets.AMAP_KEY }}
+      AMAP_WEB_SERVICE_KEY: ${{ secrets.AMAP_WEB_SERVICE_KEY }}
+      AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
+      AMAP_JS_KEY: ${{ secrets.AMAP_JS_KEY }}
+      TIANDITU_KEY: ${{ secrets.TIANDITU_KEY }}
 
   publish:
     needs: [prepare, desktop, android, apple, linux, linglong, harmony_next]

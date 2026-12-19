@@ -1,3 +1,8 @@
+import { util } from '@kit.ArkTS';
+import { fileIo as fs, picker } from '@kit.CoreFileKit';
+import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import statvfs from '@ohos.file.statvfs';
+import hidebug from '@ohos.hidebug';
 import { webview } from '@kit.ArkWeb';
 import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
 import { geoLocationManager } from '@kit.LocationKit';
@@ -16,7 +21,24 @@ class Config {
   essid: string = '';
   iaxUser: string = '';
 }
+function capacity(bytes: number): string {
+  return (bytes / 1073741824).toFixed(2) + ' GiB';
+}
+
+async function writeAll(fd: number, bytes: ArrayBuffer): Promise<void> {
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    const written = await fs.write(fd, offset ? bytes.slice(offset) : bytes);
+    if (!written) throw Error('文件写入失败');
+    offset += written;
+  }
+  await fs.fsync(fd);
+}
+
 class Args {
+  useSaved: boolean = false;
+  content: string = '';
+  name: string = '';
   host: string = '';
   lat: number = 0;
   lon: number = 0;
@@ -89,7 +111,7 @@ struct Index {
   }
 
   async fetchData(a: Args): Promise<string> {
-    const httpRequest = http.createHttp();
+    let raster = false;
     let url = '';
     let credential = '';
     switch (a.service) {
@@ -98,7 +120,7 @@ struct Index {
         const field = /^[0-9]+$/.test(a.query) ? 'id' : 'callsign';
         url = 'https://database.radioid.net/api/dmr/user/?page=1&per_page=10&' + field + '=' +
           encodeURIComponent(a.query) + '&' + field + '_sel=%3D';
-        credential = await this.db.read('credential:radioid');
+        if (a.useSaved) credential = await this.db.read('credential:radioid');
         break;
       case 'bm':
       case 'bmdevices':
@@ -107,7 +129,7 @@ struct Index {
         url = 'https://api.brandmeister.network/v2/' + (a.service === 'bm' ?
           'user/byCall/' + a.query.toLowerCase() : a.service === 'bmdevices' ?
           'device/byCall?callsign=' + a.query : 'device/' + a.query + '/profile');
-        credential = await this.db.read('credential:brandmeister');
+        if (a.useSaved) credential = await this.db.read('credential:brandmeister');
         break;
       case 'directory':
         if (!/^[a-zA-Z0-9-]+\.(txt|csv)$/.test(a.query)) throw Error('无效目录');
@@ -116,8 +138,27 @@ struct Index {
       case 'release': url = 'https://api.github.com/repos/StephenJose-Dai/WavePilot/releases/latest'; break;
       case 'ipv4': url = 'https://api.ipify.org'; break;
       case 'ipv6': url = 'https://api6.ipify.org'; break;
-      default: throw Error('未知服务');
+      case 'custom_directory':
+        if (!/^https?:\/\/[a-zA-Z0-9.[\]:_-]+\//.test(a.query)) throw Error('无效目录地址');
+        url = a.query;
+        break;
+      case 'weather': url = 'https://api.open-meteo.com/v1/forecast?'; break;
+      case 'amap_static': url = 'https://restapi.amap.com/v3/staticmap?'; raster = true; break;
+      case 'amap_registered': url = 'https://restapi.amap.com/v3/geocode/geo?'; break;
+      case 'amap_region': url = 'https://restapi.amap.com/v3/geocode/regeo?'; break;
+      case 'tdt_registered':
+      case 'tdt_region': url = 'https://api.tianditu.gov.cn/geocoder?'; break;
+      default:
+        const tile = /^tdt_tile_([0-7])_(vec|cva|img|cia)$/.exec(a.service);
+        if (!tile) throw Error('未知服务');
+        url = 'https://t' + tile[1] + '.tianditu.gov.cn/' + tile[2] + '_w/wmts?';
+        raster = true;
     }
+    if (url.endsWith('?')) {
+      if (!/^[a-zA-Z0-9%&=+.*_-]{1,4096}$/.test(a.query)) throw Error('查询参数无效');
+      url += a.query;
+    }
+    const httpRequest = http.createHttp();
     try {
       const headers: Record<string, string> = { 'User-Agent': 'WavePilot/26.12' };
       if (credential.length) {
@@ -125,14 +166,104 @@ struct Index {
         else headers['Authorization'] = 'Bearer ' + credential;
       }
       const response = await httpRequest.request(url, {
-        method: http.RequestMethod.GET, header: headers, expectDataType: http.HttpDataType.STRING,
+        method: http.RequestMethod.GET, header: headers,
+        expectDataType: raster ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
+        maxLimit: 8 * 1024 * 1024,
         usingCache: false, connectTimeout: 8000, readTimeout: 14000
       });
+      if (a.service === 'bm' && response.responseCode === 404) return JSON.stringify('null');
       if (response.responseCode !== 200) throw Error('查询失败 · HTTP ' + response.responseCode);
+      if (raster) {
+        const bytes = new Uint8Array(response.result as ArrayBuffer);
+        return JSON.stringify(await new util.Base64Helper().encodeToString(bytes));
+      }
       return JSON.stringify(response.result);
     } finally {
       httpRequest.destroy();
     }
+  }
+
+  async exportFile(a: Args): Promise<string> {
+    const recording = /^WP-[a-zA-Z0-9_-]{1,147}\.(flac|aiff|wav)$/.test(a.name);
+    if (!recording && !['WavePilot-QSO-and-Talkspurts.csv', 'WavePilot-system-logs.txt'].includes(a.name)) {
+      throw Error('无效的导出名称');
+    }
+    const path = this.ctx.filesDir + '/Recordings/' + a.name;
+    if (recording && !await fs.access(path)) throw Error('未找到录音文件');
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [a.name];
+    const files = await new picker.DocumentViewPicker(this.ctx).save(options);
+    if (!files.length) return 'false';
+    const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      if (recording) await fs.copyFile(path, out.fd);
+      else await writeAll(out.fd, new util.TextEncoder().encodeInto(a.content).buffer as ArrayBuffer);
+    } finally {
+      await fs.close(out);
+    }
+    return 'true';
+  }
+
+  async backup(url: string): Promise<string> {
+    if (!/^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\//.test(url)) throw Error('仅接受 HTTPS 文件地址');
+    const req = http.createHttp();
+    try {
+      const response = await req.request(url, {
+        expectDataType: http.HttpDataType.ARRAY_BUFFER, maxLimit: 16 * 1024 * 1024,
+        connectTimeout: 4000, readTimeout: 8000
+      });
+      const data = response.result as ArrayBuffer;
+      const bytes = new Uint8Array(data);
+      if (response.responseCode !== 200 || bytes.length < 64 || bytes[0] !== 127 || bytes[1] !== 69 ||
+        bytes[2] !== 76 || bytes[3] !== 70 || bytes[4] !== 2 || bytes[5] !== 1 ||
+        bytes[16] !== 3 || bytes[17] !== 0 || bytes[18] !== 183 || bytes[19] !== 0) {
+        throw Error('未找到匹配的 ARM64 动态库');
+      }
+      // The downloaded bytes remain an inert backup. Use the built-in codec for all radio traffic.
+      const md = cryptoFramework.createMd('SHA256');
+      await md.update({ data: bytes });
+      const hash = (await md.digest()).data;
+      let sha = '';
+      for (let i = 0; i < hash.length; ++i) sha += hash[i].toString(16).padStart(2, '0');
+      const dir = this.ctx.filesDir + '/PluginBackups';
+      if (!await fs.access(dir)) await fs.mkdir(dir);
+      const path = dir + '/vocoder_plugin.ohos.arm64-' + sha + '.bin';
+      const output = await fs.open(path, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      try {
+        await writeAll(output.fd, data);
+      } finally {
+        await fs.close(output);
+      }
+      return JSON.stringify({ path: path, sha256: sha });
+    } finally {
+      req.destroy();
+    }
+  }
+
+  async resources(): Promise<string> {
+    const info: Record<string, string> = {
+      'os': 'HarmonyOS', 'arch': 'arm64', 'model': deviceInfo.productModel,
+      'osVersion': deviceInfo.osFullName, 'status': '设备信息已读取'
+    };
+    try {
+      const mem = hidebug.getSystemMemInfo();
+      info['ramTotal'] = capacity(Number(mem.totalMem) * 1024);
+      info['ramAvailable'] = capacity(Number(mem.availableMem) * 1024);
+      info['ramAvailableNote'] = '系统可用内存';
+    } catch {
+      info['status'] = '部分信息不可用';
+    }
+    try {
+      const size = await statvfs.getTotalSize(this.ctx.filesDir);
+      const free = await statvfs.getFreeSize(this.ctx.filesDir);
+      info['storageTotal'] = capacity(size);
+      info['storageUsed'] = capacity(size - free);
+      info['storageAvailable'] = capacity(free);
+      info['note'] = '存储数据为应用所在分区的容量';
+    } catch {
+      info['status'] = '部分信息不可用';
+    }
+    return JSON.stringify(info);
   }
 
   async handle(m: Message): Promise<string> {
@@ -147,6 +278,12 @@ struct Index {
       case 'store_secret': await this.db.put(scope(a.config), a.password); return 'null';
       case 'has_secret': return JSON.stringify((await this.db.read(scope(a.config))).length > 0);
       case 'fetch': return this.fetchData(a);
+      case 'plugin_backup': return this.backup(a.query);
+      case 'export_file': return this.exportFile(a);
+      case 'open_https':
+        if (!/^https:\/\/[a-zA-Z0-9.-]+(\/|$)/.test(a.query)) throw Error('仅支持 HTTPS 网页');
+        await this.ctx.openLink(a.query);
+        return 'null';
       case 'shell_action': await this.ctx.terminateSelf(); return 'null';
       case 'prepare_app_update':
         await this.ctx.openLink('https://github.com/StephenJose-Dai/WavePilot/releases/latest');
@@ -161,9 +298,7 @@ struct Index {
         if (places.length === 0) return '[]';
         const g = places[0];
         return JSON.stringify([g.administrativeArea, g.locality, g.subAdministrativeArea, g.subLocality]);
-      case 'get_device_resources':
-        return JSON.stringify({ os: 'HarmonyOS', arch: 'arm64', model: deviceInfo.productModel,
-          osVersion: deviceInfo.osFullName, status: '设备信息已读取' });
+      case 'get_device_resources': return this.resources();
       case 'device_access':
         return JSON.stringify(await this.permission(a.kind === 'mic', a.request));
       case 'locate':

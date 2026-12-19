@@ -1,7 +1,8 @@
 import {readFile,writeFile,appendFile,rm} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 const file=name=>fileURLToPath(new URL('../'+name,import.meta.url));
-const local=file('ui/map-config.local.js');
+const local=file(process.argv.includes('--harmony')?
+  'harmony/entry/src/main/resources/rawfile/ui/map-config.local.js':'ui/map-config.local.js');
 const actions=process.argv.includes('--from-actions');
 if(actions&&process.env.GITHUB_ACTIONS!=='true')throw Error('Requires Actions');
 const policyOnly=process.argv.includes('--policy');

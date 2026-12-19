@@ -1317,8 +1317,6 @@ html,body{touch-action:pan-x pan-y}
   display:block;overflow:visible;white-space:normal;text-overflow:clip;overflow-wrap:anywhere;line-height:1.4
 }
 #stationMapMarkers .station-map-marker.remote small{font-size:.625rem}
-.tx-gps{display:flex;gap:.35rem;align-items:center;justify-content:center;font-size:.7rem;cursor:pointer;color:var(--muted)}
-.tx-gps input{accent-color:var(--mint);margin:0}
 #modalContent:has(.qso-detail-modal){
   width:min(1080px,100%);height:90vh;height:90dvh;max-height:calc(100% - 12px);padding:clamp(12px,2vw,24px);overflow:auto
 }
@@ -1331,7 +1329,8 @@ html,body{touch-action:pan-x pan-y}
 #qsoOverview summary{cursor:pointer;padding:10px 0}
 #qsoDetailParticipantCount,#qsoDetailSegmentCount{font-size:.74rem;color:var(--muted);margin-left:6px;font-variant-numeric:tabular-nums}
 .timeline-toolbar{flex-wrap:wrap;font-size:.85rem}
-.timeline-toolbar nav{margin-left:auto;gap:5px}
+.timeline-fold,.timeline-toolbar nav{display:flex;gap:5px}
+.timeline-fold{margin-left:auto}
 .timeline-toolbar button{border:1px solid var(--line);border-radius:9px;padding:7px 12px;background:var(--panel3);color:inherit;cursor:pointer;font-size:.76rem}
 .timeline-toolbar button:disabled{opacity:.45;cursor:default}
 .timeline-toolbar button:not(:disabled):hover{border-color:var(--mint)}
@@ -1360,7 +1359,7 @@ html,body{touch-action:pan-x pan-y}
   #qsoTalkTimeline .qso-talk-item-top{grid-template-columns:3em 2em 1fr 5em 1em;gap:5px;padding:6px 0}
   #qsoTalkTimeline .qso-talk-item-top time{grid-column:3 / span 2;grid-row:2;font-size:.69rem}
   #qsoTalkTimeline .qso-talk-item-top span:nth-child(5){display:none}
-  .timeline-toolbar nav{margin:0;flex:1 0 100%}
+  .timeline-fold,.timeline-toolbar nav{margin:0;flex:1 0 100%}
   .timeline-toolbar button{flex:1;padding:8px 4px;white-space:nowrap}
 }
 
