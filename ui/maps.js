@@ -23,9 +23,10 @@ function initMapOptions(){
     activeMap=e.target.value;satelliteOn=false;legacyJs=false;
     paintMapOptions();
     if(mapOwnPosition&&state.gpsMode==='system'){clearAddress();mapOwnPosition.region='行政区信息待解析';}
-    if(mapRemotePosition?.source==='登记地估算')mapRemotePosition=null;
+    if(mapRemotePosition&&!recentStations.get(displayedStation)?.area)mapRemotePosition=null;
     for(const rec of recentStations.values()){
-      if(rec.point?.source==='登记地估算')rec.point=null;
+      if(rec.area)refreshStationArea(rec);
+      else {rec.point=null;rec.placeRequest?.finish(null);}
       if(!rec.point)showRegistered(rec.person);
     }
     fitStationMap();renderLocationStatus();refreshWeatherSummary();

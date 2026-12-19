@@ -476,7 +476,26 @@ def amap_credentials(b):
         if mode=='paired':
             p.click('#mapSatellite')
             wait_ui(p,"amapComplete&&satelliteOn")
-            check(p.frame(url='http://wpmap.localhost/map').evaluate("layerNames.join(',')==='sat,road'"),'AMap satellite and road labels')
+            child=p.frame(url='http://wpmap.localhost/map')
+            check(child.evaluate("layerNames.join(',')==='sat,road'"),'AMap satellite and road labels')
+            child.evaluate("""()=>{AMap.Geocoder=class{
+              getLocation(query,cb){if(query==='测试路')cb('complete',{geocodes:[
+                {level:'道路',location:{getLng:()=>117.5,getLat:()=>28.9}}]})}
+              getAddress(xy,cb){const city=xy[0]<115?'甲市':'乙市';
+              setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'测试省',city}}}),city==='甲市'?90:10)}
+            }}""")
+            p.evaluate("""()=>{connected=true;createQsoSession();
+              beginRxTalkspurt({sourceId:10,callsign:'AX',lat:26,lon:111,liveQth:'对方 DMR 定位'});
+              beginRxTalkspurt({sourceId:11,callsign:'BX',lat:29,lon:119});
+            }""")
+            wait_ui(p,"recentStations.get('10').point.region.includes('甲市')&&mapRemotePosition.region.includes('乙市')")
+            check(p.evaluate("""mapOwnPosition.region.includes('泉州市')&&$('remoteAddressDisplay').textContent.includes('乙市')&&
+                  $('stationRoster').textContent.includes('甲市')&&!ops.some(([n])=>n==='amap_region')"""),
+                  'JS-only AMap handles independent simultaneous remote lookups')
+            p.evaluate("beginRxTalkspurt({sourceId:12,callsign:'CX',registeredQth:'测试路 · Fujian · China'})")
+            wait_ui(p,"mapRemotePosition?.xy?.[0]===117.5")
+            check(p.evaluate("mapRemotePosition.region==='登记地 · 测试路 · Fujian · China'&&!ops.some(([n])=>n==='amap_registered')"),
+                  'JS-only forward geocoding retains the full registry entry')
             p.click('#mapSatellite')
             wait_ui(p,"amapComplete&&!satelliteOn")
         p.close()

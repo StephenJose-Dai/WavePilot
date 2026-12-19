@@ -286,11 +286,16 @@ impl GpsReader {
         let scale = 180. / 16777216.;
         let lon = (((d << 15) as i64) >> 39) as f64 * scale;
         let lat = (((d << 40) as i64) >> 40) as f64 * scale;
+        // A number of radios transmit an empty fix before acquiring a lock.
+        // A single zero axis (equator or prime meridian) is valid.
+        if lat == 0. && lon == 0. {
+            return None;
+        }
         let acc = [2, 20, 200, 2000, 20000, 200000]
             .get(((d >> 49) & 7) as usize)
             .copied();
         Some(
-            json!({"sourceId":id24(&b[5..8]),"streamId":u32::from_be_bytes(b[16..20].try_into().ok()?).to_string(),"lat":lat,"lon":lon,"accuracyMeters":acc,"liveQth":"对方 DMR 定位"}),
+            json!({"sourceId":id24(&b[5..8]),"streamId":u32::from_be_bytes(b[16..20].try_into().ok()?).to_string(),"lat":lat,"lon":lon,"accuracyMeters":acc}),
         )
     }
 }
@@ -504,6 +509,34 @@ mod tests {
                 assert!(p.is_none());
             }
         }
+    }
+    #[test]
+    fn gps_info_signed_fields_and_invalid_frames() {
+        // Raw GPS Info LC octets, independent of the transmitter's gps_lc().
+        let read = |lc: [u8; 9], corrupt: bool| {
+            let mut reader = GpsReader::default();
+            let mut coded = embedded(&lc);
+            if corrupt { coded[17] ^= 1; }
+            let mut result = None;
+            for (i, part) in coded.chunks_exact(32).enumerate() {
+                let mut packet = [0; 55];
+                packet[..4].copy_from_slice(b"DMRD");
+                packet[15] = 1 + i as u8;
+                let mut payload = vec![0; 264];
+                payload[116..148].copy_from_slice(part);
+                packet[20..53].copy_from_slice(&bytes(&payload));
+                result = reader.read(&packet);
+            }
+            result
+        };
+        let south = [8, 0, 2, 0xa0, 0, 0, 0xe0, 0, 0];
+        let p = read(south, false).unwrap();
+        assert_eq!((p["lon"].as_f64(), p["lat"].as_f64()), (Some(112.5), Some(-22.5)));
+        assert!(p.get("liveQth").is_none());
+        assert!(read(south, true).is_none());
+        assert!(read([8, 0, 0, 0, 0, 0, 0, 0, 0], false).is_none());
+        let p = read([8, 0, 0x0f, 0x60, 0, 0, 0, 0, 0], false).unwrap();
+        assert_eq!((p["lon"].as_f64(), p["lat"].as_f64()), (Some(-112.5), Some(0.0)));
     }
     #[test]
     fn voice_loopback() {

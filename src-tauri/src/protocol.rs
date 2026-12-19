@@ -636,13 +636,16 @@ pub fn run_audio(
             .map_err(|e| e.to_string())?;
     }
     let mut audio = dmr_audio::Audio::new();
-    let mut gps=dmr_audio::GpsReader::default();
+    let mut gps = dmr_audio::GpsReader::default();
+    let mut play_audio = false;
     let mut playout = dmr_audio::Playout::default();
     macro_rules! drain_speech {
         ($finish:expr) => {{
             while let Some(packet) = playout.pop(Instant::now(), $finish) {
                 if let Some(info) = gps.read(&packet) { emit("position", info); }
-                if let Some(pcm) = audio.listen(&packet) { emit("pcm", json!({"samples":pcm})); }
+                if play_audio {
+                    if let Some(pcm) = audio.listen(&packet) { emit("pcm", json!({"samples":pcm})); }
+                }
             }
             if $finish {
                 playout = dmr_audio::Playout::default();
@@ -696,7 +699,7 @@ pub fn run_audio(
                 return Err("网络不可达，请检查当前路由".into());
             }
             let b = &buf[..n];
-            if live { drain_speech!(false); }
+            if c.mode == "DMR" { drain_speech!(false); }
             if active.is_some() && heard.elapsed() > Duration::from_millis(1500) {
                 drain_speech!(true);
                 emit("end", active.take().unwrap());
@@ -750,7 +753,10 @@ pub fn run_audio(
                         emit("frame", meta.clone());
                         active = Some(meta);
                     }
-                    if play {
+                    // Embedded LC belongs to the received station even if this
+                    // stream is metadata-only. Keep the audio destination filter.
+                    if c.mode == "DMR" {
+                        play_audio = play;
                         playout.push(b, Instant::now());
                         drain_speech!(false);
                     }
@@ -1043,11 +1049,18 @@ mod tests {
             assert_eq!(b[97], b'4');
             assert!(b[262..].starts_with(b"MMDVM_WavePilot"));
             s.send(&ok).unwrap();
-            for (i, flags) in [0xa1, 0x81, 0x82, 0xa2].into_iter().enumerate() {
-                let mut packet = frame(flags);
-                packet[4] = 0x33 + i as u8;
+            // Metadata-only receiver: GPS Info at 112.5 E, 22.5 N, with two
+            // fragments arriving out of order. No PCM should be emitted.
+            let parts = [0x21002100u32, 0xa0000000, 0x09002109, 0x88a08128];
+            s.send(&frame(0xa1)).unwrap();
+            for n in [1, 3, 2, 4] {
+                let mut packet = frame(0x80 | n);
+                packet[4] = 0x33 + n;
+                let payload = (parts[n as usize - 1] as u64) << 4;
+                packet[34..39].copy_from_slice(&payload.to_be_bytes()[3..]);
                 s.send(&packet).unwrap();
             }
+            s.send(&frame(0xa2)).unwrap();
             let n = s.recv(&mut b).unwrap();
             assert_eq!(&b[..n], [&b"RPTPING"[..], &peer].concat());
             s.send(&[&b"MSTPONG"[..], &peer].concat()).unwrap();
@@ -1067,14 +1080,18 @@ mod tests {
         master.join().unwrap();
         assert_eq!(
             events.iter().map(|e| &e.0[..]).collect::<Vec<_>>(),
-            ["online", "rx", "frame", "frame", "end", "rx", "end"]
+            ["online", "rx", "frame", "frame", "frame", "frame", "position", "end", "rx", "end"]
         );
         let meta = &events[1].1;
         assert_eq!(meta["sourceId"], 4613253);
         assert_eq!(meta["destinationId"], 46001);
         assert_eq!(meta["gatewayId"], 123456702);
         assert_eq!(meta["info"], "Slot2 Group 33");
-        assert_eq!(events[4].1["info"], "Slot2 Group 35");
+        assert_eq!(events[6].1["sourceId"], meta["sourceId"]);
+        assert_eq!(events[6].1["streamId"], meta["streamId"]);
+        assert_eq!(events[6].1["lon"], 112.5);
+        assert_eq!(events[6].1["lat"], 22.5);
+        assert_eq!(events[7].1["info"], "Slot2 Group 37");
     }
     #[test]
     fn iax_registration() {

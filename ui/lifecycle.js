@@ -341,7 +341,12 @@ function handleLink({token,event,data={}}){
   }
   if(!connected)return;
   if(event==='tx-pcm'){recordAudio('TX',data.samples);return;}
-  if(event==='position'){if(!capture)updateParticipantMetadata(data);return;}
+  if(['position','gps','location'].includes(event)){
+    const m=normalizeStationMeta(data);
+    m.liveQth=m.liveQth||reportedArea(data.address)||reportedArea(data.location);
+    if(m.sourceId||m.streamId||m.callsign||!capture)updateParticipantMetadata(m);
+    return;
+  }
   if(event==='pcm'){recordAudio('RX',data.samples);playDmr(data);return;}
   if(event==='tx'){
     if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
@@ -350,17 +355,20 @@ function handleLink({token,event,data={}}){
   if(event==='tx-end'){if(transmitting)stopTransmit();return;}
   if(['rx','frame','end'].includes(event))hearDmr(event,data);
   if(capture&&['rx','frame','end'].includes(event))return;
-  if(event==='rx'||(event==='frame'&&!activeQsoSegment&&!transmitting)){
+  const starts=event==='rx'||(event==='frame'&&!activeQsoSegment&&!transmitting);
+  if(starts){
     beginRxTalkspurt(data);paintDmr();
     if(data.sourceId&&$('modeSelect').value==='DMR')resolveCaller(data.sourceId,token);
   }
   if(event==='frame'){
+    // Location metadata may omit the gateway/destination fields of a voice
+    // counter. Match it by station and stream before applying the stricter UI filter.
+    if(!starts&&(reportedCoords(data)||reportAddress(data)))updateParticipantMetadata(data);
     const seg=activeQsoSegment;
     if(seg?.direction!=='RX'||seg.streamId!==String(data.streamId)||seg.sourceId!==String(data.sourceId)
       ||seg.destinationId!==String(data.destinationId)||seg.gatewayId!==String(data.gatewayId))return;
     const rec=recentStations.get(seg.participantKey);
     if(rec)rec.last=Date.now();
-    if(data.lat!=null&&data.lon!=null)updateParticipantMetadata(data);
     if(!data.info)return;
     // Update the live counter without a database write or a new log entry per packet.
     seg.info=String(data.info);

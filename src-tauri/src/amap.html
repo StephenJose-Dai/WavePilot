@@ -28,7 +28,7 @@ function blockWindowShortcuts(){
 }
 blockWindowShortcuts();
 
-let port, map, latest, initialized=false, geocoded='', drawn=false;
+let port, map, latest, initialized=false, drawn=false;
 const send=(type,data={})=>port.postMessage({type,...data});
 const fail=reason=>send('failed',{reason});
 // Only relay predefined categories. Never forward URLs or SDK diagnostics containing a Key.
@@ -41,13 +41,21 @@ function reasonFor(error){
   if(/OVER_LIMIT|OVER_QUOTA|EXCEEDED|CUQPS|QPS_HAS_EXCEEDED/.test(text))return 'quota';
   return '';
 }
-let querySerial=0;
-function geocode(own){
-  if(!own?.resolve){geocoded='';querySerial++;return;}
-  if(geocoded===own.id)return;
-  geocoded=own.id;
-  const serial=++querySerial;
-  const current=()=>serial===querySerial&&latest?.own?.id===own.id;
+const geocoded=new Map();
+function geocode(){
+  const points=[latest.own,...(latest.stations||[])].filter(p=>p?.resolve);
+  points.push(...(latest.places||[]));
+  const ids=new Set(points.map(p=>p.id));
+  for(const id of geocoded.keys())if(!ids.has(id))geocoded.delete(id);
+  for(const p of points){
+    if(geocoded.get(p.id)?.key===p.key&&geocoded.has(p.id))continue;
+    geocoded.set(p.id,p);
+    lookupPoint(p);
+  }
+}
+function lookupPoint(point){
+  const current=()=>geocoded.get(point.id)===point;
+  const target={id:point.id,stationKey:point.key};
   function lookup(attempt){
     if(!current())return;
     let settled=false;
@@ -57,10 +65,19 @@ function geocode(own){
       settled=true;
       clearTimeout(timer);
       if(!current())return;
+      if(point.address){
+        const list=result?.geocodes;
+        const place=list?.length===1&&list[0];
+        const loc=place?.location;
+        const xy=status==='complete'&&loc&&place.level&&!['国家','省','未知'].includes(place.level)?
+          [loc.getLng?.()??loc.lng,loc.getLat?.()??loc.lat]:null;
+        send('station-place',{id:point.id,xy});
+        return;
+      }
       const a=result?.regeocode?.addressComponent;
       const parts=[a?.province,a?.city,a?.district].map(v=>Array.isArray(v)?v.join(''):v);
       if(status==='complete'&&parts.some(v=>typeof v==='string'&&v.trim())){
-        send('region',{id:own.id,parts});
+        send('region',{...target,parts});
         return;
       }
       const reason=reasonFor(result)||(['complete','no_data','no_data_found'].includes(status)?'empty':
@@ -69,14 +86,16 @@ function geocode(own){
         setTimeout(()=>lookup(1),600);
         return;
       }
-      send('geocode-failed',{id:own.id,reason});
+      send('geocode-failed',{...target,reason});
       if(reasonFor(result))send('diagnostic',{reason});
     }
     function ready(){
       if(settled||!current())return;
       try{
         if(!AMap.Geocoder)return finish('plugin');
-        new AMap.Geocoder({radius:1000,extensions:'base'}).getAddress(own.xy,finish);
+        const service=new AMap.Geocoder({radius:1000,extensions:'base'});
+        if(point.address)service.getLocation(point.address,finish);
+        else service.getAddress(point.xy,finish);
       }catch(e){finish('error',e);}
     }
     try{
@@ -107,7 +126,7 @@ function update(){
   if(fit&&objects.length>1)map.setFitView(objects,false,[70,54,52,54]);
   else if(fit||!drawn)map.setZoomAndCenter(zoom,center,false);
   drawn=true;
-  geocode(own);
+  geocode();
 }
 function draw(){
   try{update();}catch{fail('draw');}
@@ -149,7 +168,7 @@ function create(){
       if(!completed)fail(reasonFor(e)||'init');
       else if(latest.satellite)send('road-error');
     });
-    geocode(latest.own);
+    geocode();
     window.addEventListener('resize',()=>map.resize?.());
   }catch{fail('init');}
 }
@@ -188,7 +207,7 @@ function start(e){
     if(data.type==='update'){
       latest=data.view;
       if(drawn)draw();
-      else if(map)geocode(latest.own);
+      else if(map)geocode();
     }
     if(data.type==='zoom'&&map)map.setZoom(Math.max(2,Math.min(18,map.getZoom()+data.delta)),false);
     if(data.type==='locate'&&map)map.setZoomAndCenter(12,data.xy,false);

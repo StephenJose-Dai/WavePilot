@@ -1,7 +1,7 @@
 """Additional regressions, using synthetic positions and PCM. Run with CHROMIUM set."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os, threading
-from ui import app_url, app_asset, root, csp, client, new, stub, wait_ui, issues, sync_playwright, check
+from ui import app_url, app_asset, root, csp, client, receive_first, new, stub, wait_ui, issues, sync_playwright, check
 
 
 def stations(b):
@@ -48,6 +48,106 @@ def stations(b):
     p.evaluate("disconnectLink()")
     check(p.evaluate("!recentStations.size&&mapOwnPosition"),'disconnect clears remote positions only')
     p.close()
+
+
+def station_reports(b):
+    for width in (1440,390):
+        p=new(b,width,865)
+        p.add_init_script('('+stub+')({ready:true,login:false,auto:true,desktop:'+str(width>800).lower()+'})')
+        p.route('**/map-config.local.js',lambda r:r.fulfill(content_type='application/javascript',
+            body="window.WAVEPILOT_MAP_CONFIG={provider:'both',amapServiceKey:'rest',tdtKey:'synthetic'}"))
+        p.goto(app_url)
+        receive_first(p)
+        wait_ui(p,"mapOwnPosition?.region.includes('泉州市')")
+        p.evaluate("""()=>{
+          window.pending=[];window.dir=[];window.host=mapOwnPosition.region;
+          const old=window.__TAURI__.core.invoke;
+          window.__TAURI__.core.invoke=(name,a)=>{
+            if(name==='amap_registered')return new Promise(done=>dir.push({done,a}));
+            if(name==='amap_region')return new Promise(done=>pending.push({done,a}));
+            return old(name,a);
+          };
+          window.send=(event,data)=>handleLink({token:linkToken,event,data});
+          send('rx',{sourceId:801,callsign:'A',streamId:'a',registeredQth:'Beijing · Beijing · China'});
+          send('position',{sourceId:801,streamId:'a',lat:0,lon:0,liveQth:'对方 DMR 定位'});
+          send('position',{sourceId:801,streamId:'a',lat:120,lon:115});
+        }""")
+        check(p.evaluate("""mapRemotePosition?.source==='登记地估算'&&
+          $('mapRemoteRegion').textContent.includes('Beijing · Beijing · China')&&
+          $('remoteGpsDisplay').textContent==='未收到实时位置'&&!pending.length"""),
+          'no valid report preserves complete registered address')
+        p.evaluate("""()=>{
+          send('position',{sourceId:801,streamId:'a',lat:31.25,lon:121.5,liveQth:'对方 DMR 定位'});
+          send('position',{sourceId:801,streamId:'a',lat:31.25,lon:121.5});
+          updateParticipantMetadata({sourceId:801,registeredQth:'Changed directory entry'});
+        }""")
+        check(p.evaluate("""pending.length===1&&pending[0].a.lon===amapPosition(mapRemotePosition)[0]&&
+          pending[0].a.lon!==121.5&&['mapRemoteRegion','stationRoster','remoteGpsDisplay','stationMapMarkers'].every(id=>
+          $(id).textContent.includes('经度 121.50000° · 纬度 31.25000°')&&!$(id).textContent.includes('对方 DMR 定位'))"""),
+          'one AMap GCJ query per stable report, display WGS84 while pending')
+        p.evaluate("""()=>{
+          send('end',{sourceId:801,streamId:'a'});
+          send('rx',{sourceId:802,callsign:'B',streamId:'b',registeredQth:'测试街 · Macao · China'});
+          send('gps',{sourceId:802,streamId:'b',position:{coords:{latitude:-22.5,longitude:112.5}}});
+          dir[0].done([111,35]);pending[0].done(['上海市','上海市','浦东新区']);pending[1].done([]);
+        }""")
+        wait_ui(p,"recentStations.get('801').point.region==='上海市 · 浦东新区'")
+        check(p.evaluate("""dir[0].a.address.includes('澳门')&&mapRemotePosition.stationKey==='802'&&
+          mapRemotePosition.lat===-22.5&&$('remoteAddressDisplay').textContent.includes('纬度 -22.50000°')&&
+          $('stationRoster').textContent.includes('上海市 · 浦东新区')&&mapOwnPosition.region===host&&
+          qsoSegments.find(s=>s.sourceId==='801').liveQth==='上海市 · 浦东新区'"""),
+          'out of order directory and reverse results never cross stations or hide a southern fix')
+        p.evaluate("""()=>{
+          send('location',{source_id:802,stream_id:'b',latitude:'30',longitude:'116'});
+          send('position',{sourceId:802,streamId:'b',lat:31,lon:117});
+          pending[3].done(['安徽省','合肥市','测试区']);
+          pending[2].done(['旧地址']);
+        }""")
+        wait_ui(p,"mapRemotePosition?.region.includes('合肥市')")
+        check(p.evaluate("""['stationRoster','mapRemoteRegion','remoteAddressDisplay','remoteGpsDisplay','remoteWeatherPlace',
+          'stationMapMarkers'].every(id=>$(id).textContent.includes('安徽省 · 合肥市 · 测试区'))&&
+          activeQsoSegment.remoteFix.includes('经度 117.000000°')&&activeQsoSession.remoteQth.includes('合肥市')"""),
+          'newest report wins across roster, card, map, weather and QSO history')
+        p.evaluate("""()=>{
+          send('position',{sourceId:803,streamId:'c',gps:{lat:24.5,lng:118.1}});
+          send('rx',{sourceId:803,callsign:'C',streamId:'c',registeredQth:'Unknown'});
+          $('mapProvider').value='tianditu';$('mapProvider').dispatchEvent(new Event('change'));
+        }""")
+        wait_ui(p,"mapRemotePosition?.region.includes('思明区')")
+        p.evaluate("pending[4].done(['过期的高德结果'])")
+        check(p.evaluate("""mapRemotePosition.stationKey==='803'&&mapRemotePosition.region.includes('思明区')&&
+          ops.some(([n,a])=>n==='tdt_region'&&a.lon===118.1&&a.lat===24.5)&&
+          $('mapRemoteRegion').textContent.includes('思明区')"""),
+          'early GPS accepted, Tianditu receives WGS84 and rejects late AMap response')
+        p.evaluate("""()=>{
+          send('rx',{sourceId:804,callsign:'D',streamId:'d',registeredQth:'Other place',
+                   liveQth:'福建省 · 厦门市 · 湖里区'});
+        }""")
+        wait_ui(p,"mapRemotePosition?.source==='上报地址'")
+        check(p.evaluate("""mapRemotePosition.region==='福建省 · 厦门市 · 湖里区'&&
+          !$('remoteAddressDisplay').textContent.includes('Other place')"""),'reported address without GPS takes priority')
+        p.evaluate("""()=>{
+          send('rx',{sourceId:805,callsign:'E',streamId:'e',destinationId:91,gatewayId:7});
+          send('frame',{srcId:805,streamId:'e',gpsLat:22.5,gpsLng:110});
+        }""")
+        check(p.evaluate("mapRemotePosition.lat===22.5&&mapRemotePosition.lon===110"),
+          'voice metadata with no gateway still supplies coordinates')
+        p.evaluate("""()=>{
+          send('end',{sourceId:805,streamId:'e',lat:0,lon:-115,liveQth:'Reported area'});
+        }""")
+        check(p.evaluate("""mapRemotePosition.lat===0&&mapRemotePosition.lon===-115&&mapRemotePosition.region==='Reported area'&&
+          qsoSegments[0].liveQth==='Reported area'"""),'position fields accepted on voice and end, zero latitude is valid')
+        p.evaluate("""async()=>{
+          $('mapProvider').value='amap';$('mapProvider').dispatchEvent(new Event('change'));
+          send('rx',{sourceId:806,callsign:'F',streamId:'f',lat:30,lon:110});
+          const outstanding=pending.at(-1);
+          send('position',{sourceId:807,streamId:'future',lat:26,lon:110});
+          await disconnectLink();
+          outstanding.done(['Stale']);
+        }""")
+        check(p.evaluate("!earlyReports.size&&!recentStations.size&&!mapRemotePosition&&!$('stationRoster').textContent"),
+          'disconnect drops unmatched and in-flight reports')
+        p.close()
 
 
 def animation(b):
@@ -294,7 +394,7 @@ def measure_output(b,origin):
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        for test in (stations,animation,permission,windows_quality,host_only,playback):
+        for test in (stations,station_reports,animation,permission,windows_quality,host_only,playback):
             test(browser)
         assert not issues,issues
         browser.close()
