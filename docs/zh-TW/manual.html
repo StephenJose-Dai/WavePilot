@@ -205,7 +205,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <li>只有舊專案把 JS Key 填在 <code>AMAP_KEY</code> 時，才需用 <code>AMAP_WEB_SERVICE_KEY</code> 單獨提供 Web 服務 Key。</li>
 <li><code>TIANDITU_KEY</code> 填天地圖應用金鑰，確認已開通 WMTS 圖層和地名服務。</li>
 </ul>
-<p>在根目錄執行下面的命令。檢查終端列印的地圖組合，開啟客戶端試切換底圖、衛星圖和地址查詢。<code>ui/map-config.local.js</code> 是自動生成的檔案，每次打包都會覆蓋。</p>
+<p>在專案根目錄執行以下命令。確認終端機顯示的地圖組合符合預期，再開啟客戶端測試底圖切換、衛星影像和地址查詢。每次打包都會重新產生客戶端設定。要更換本機金鑰，請修改根目錄的 <code>map-keys.local.json</code> 後重新打包。</p>
 <pre><code>npm ci --ignore-scripts
 node scripts/prepare-map-config.mjs
 npm run dev</code></pre>

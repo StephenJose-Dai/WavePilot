@@ -76,7 +76,7 @@
 <li>For older setups that put the JS key in <code>AMAP_KEY</code>, supply the service key separately in <code>AMAP_WEB_SERVICE_KEY</code>.</li>
 <li>Use a TianDiTu application token with WMTS and place search enabled for <code>TIANDITU_KEY</code>.</li>
 </ul>
-<p>Run these commands from the root. Check the printed policy, then try the map selector, satellite layers and address lookup. The build regenerates <code>ui/map-config.local.js</code> each time.</p>
+<p>Run these commands from the project root. Check that the terminal lists the expected map providers, then test map switching, satellite imagery and address lookup in the app. Each build regenerates the client configuration. To change local keys, edit <code>map-keys.local.json</code> in the project root and rebuild.</p>
 <pre><code>npm ci --ignore-scripts
 node scripts/prepare-map-config.mjs
 npm run dev</code></pre>
