@@ -93,10 +93,10 @@ $('soundSettings').onclick=()=>invoke('device_access',{kind:'sound-settings',req
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
   if((shell.os==='windows'||androidDevice())&&!$('gpsGate').classList.contains('visible')&&!capture)void syncMicInputs();
 });
-function measureLevel(samples){
+function measureLevel(samples,scale=1){
   let sum=0;
   for(const x of samples)sum+=x*x;
-  return Math.min(1,Math.sqrt(sum/samples.length)*3);
+  return Math.min(1,Math.sqrt(sum/samples.length)*scale*3);
 }
 function paintDmr(){
   $('micStatus').textContent=(capture?.stream||capture?.nativeLive)?'采音中':'未采音';
@@ -198,11 +198,12 @@ function playDmr(data){
   if(speaker.state!=='running')$('voiceStateText').textContent='点击界面启用声音';
   const dest=new Float32Array(480),volume=Number($('outputVolume').value)/100;
   for(let i=0;i<480;i++)dest[i]=Math.tanh(data.samples[i]*volume*2/32768);
-  rxMeter=measureLevel(dest);rxTime=performance.now();
+  rxMeter=measureLevel(dest);rxTime=performance.now();wakeWave();
   enqueueRx(dest);
 }
 function endCapture(){
-  const c=capture;capture=null;txMeter=0;
+  const c=capture;capture=null;txMeter=0;wakeWave();
+  if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
   if(!c)return;
   if(c.frames)c.frames.length=0;
   if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
@@ -259,7 +260,7 @@ async function captureNative(c,device){
     if(c!==capture){winInput('stop',c).catch(()=>{});return;}
     if(!Array.isArray(samples)||samples.length!==480)throw Error('主机输入设备未返回有效音频');
     if(op==='start'){c.nativeLive=true;paintDmr();op='read';}
-    txMeter=measureLevel(samples.map(v=>v/32768));
+    txMeter=measureLevel(samples,1/32768);wakeWave();
     const gain=Number($('micGain').value)/50;
     sendTx(c,samples.map(v=>Math.max(-32768,Math.min(32767,Math.round(v*gain)))));
   }
@@ -309,6 +310,7 @@ async function toggleDmr(){
     if(id.startsWith('wasapi:')){await captureNative(c,id);return;}
     const fallback=$('captureDevice').selectedOptions[0]?.dataset.fallback;
     let stream;
+    if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='play-and-record';}catch{}
     try{stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
       noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});}
     catch(e){
@@ -330,7 +332,7 @@ async function toggleDmr(){
     let phase=0,sum=0,count=0,pcm=[];
     proc.onaudioprocess=e=>{
       if(c!==capture)return;
-      txMeter=measureLevel(e.inputBuffer.getChannelData(0));
+      txMeter=measureLevel(e.inputBuffer.getChannelData(0));wakeWave();
       const gain=Number($('micGain').value)/50;
       for(const sample of e.inputBuffer.getChannelData(0)){
         sum+=sample;count++;phase+=8000;
@@ -368,6 +370,13 @@ function hearDmr(event,data){
   if(!connected||$('modeSelect').value!=='DMR'||String(data.destinationId)!==$('tgidInput').value||
      data.callType==='Private'||!data.sourceId)return;
   const id=String(data.sourceId),prev=seenDmr.get(id);
+  if(event==='frame'&&prev&&prev.state==='active'){
+    const t=Date.now();
+    if(Math.floor(t/1000)!==Math.floor(prev.timestampMs/1000))prev.time=now();
+    prev.timestampMs=t;
+    if(data.callsign&&data.callsign!==prev.callsign)prev.callsign=data.callsign;
+    return;
+  }
   seenDmr.set(id,{sourceId:id,callsign:data.callsign||prev?.callsign||'ID '+id,destinationId:data.destinationId,
     timestampMs:Date.now(),time:now(),state:event==='end'?'ended':'active'});
   if(event!=='frame'||!prev)renderTgActivity();
@@ -381,4 +390,6 @@ function refreshHeard(){
   }
   applyTgActivitySnapshot([...seenDmr.values()],'当前节点收发记录');
 }
-setInterval(()=>{if(connected&&$('modeSelect').value==='DMR')renderTgActivity();},1000);
+setInterval(()=>{
+  if(connected&&$('modeSelect').value==='DMR'&&!document.hidden&&currentPage==='radio')renderTgActivity();
+},1000);

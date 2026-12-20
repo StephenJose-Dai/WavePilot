@@ -257,6 +257,7 @@
 <button class="secondary-button" id="accessGeo">申请定位</button>
 <button class="secondary-button" id="changeTree" hidden>更换录音文件夹</button><button class="secondary-button" id="accessStorage">检测存储和录音目录</button>
 <button class="secondary-button" id="accessStartup">开启开机自启</button>
+<button class="secondary-button" id="backgroundSettings" hidden>锁屏接收设置</button>
 <button class="secondary-button" id="accessLan">局域网设置说明</button>
 </div><p class="credential-note" id="accessHelp" role="status">IP 区域估算是可选功能。启用后仅在电脑定位源不可用时向 ipwho.is 查询公网 IP 所在地区。系统明确拒绝定位时不会使用此功能。</p>
       </article>
@@ -312,7 +313,8 @@
 
     <!-- QSO LOGS -->
     <section class="page" id="page-qso">
-      <div class="page-intro"><div><span class="eyebrow">QSO HISTORY</span><h2>通联记录</h2><p>会话显示最近一次发言，详情保留每段 RX / TX 的 SrcID、DestID、GWID 和 Info。</p></div><button class="secondary-button" id="exportQso">⇩ 导出 CSV</button></div>
+      <div class="page-intro"><div><span class="eyebrow">QSO HISTORY</span><h2>通联记录</h2><p>会话显示最近一次发言，详情保留每段 RX / TX 的 SrcID、DestID、GWID 和 Info。</p></div><div class="export-actions"><select id="qsoExportFormat" aria-label="导出格式"><option value="csv">CSV</option><option value="xls">XLS</option><option value="xlsx">XLSX</option></select><button class="secondary-button" id="exportQso">⇩ 导出</button></div></div>
+      <p class="export-result" hidden role="status" id="qsoExportResult"></p>
       <div class="server-summary-grid"><div class="summary-card"><span>通联会话</span><b id="qsoTotal">3</b><small>一次连接 / 通话组会话计一条</small></div><div class="summary-card"><span>累计通联时长</span><b id="qsoDuration">00:18:42</b><small>会话总时长</small></div><div class="summary-card"><span>发言明细</span><b id="qsoSegmentsTotal">10</b><small>TX / RX 独立发言段</small></div><div class="summary-card"><span>参与台站</span><b id="qsoParticipantsTotal">5</b><small>按会话去重统计</small></div></div>
       <div class="card">
         <div class="directory-toolbar"><div class="filter-pills" id="qsoFilters"><button class="selected" data-filter="all">全部</button><button data-filter="DMR">DMR</button><button data-filter="M17">M17</button><button data-filter="D-STAR">D-STAR</button><button data-filter="other">其他协议</button></div><input id="qsoSearch" class="search-input" placeholder="搜索呼号、ID、Info、服务器"></div>
@@ -496,7 +498,8 @@
 
     <!-- SYSTEM LOGS -->
     <section class="page" id="page-logs">
-      <div class="page-intro"><div><span class="eyebrow">SYSTEM OBSERVABILITY</span><h2>系统日志</h2><p>通联记录与系统运行日志完全分离；服务器、网络、插件下载和异常均独立记录。</p></div><button class="secondary-button" id="exportLogs">⇩ 导出日志</button></div>
+      <div class="page-intro"><div><span class="eyebrow">SYSTEM OBSERVABILITY</span><h2>系统日志</h2><p>通联记录与系统运行日志完全分离；服务器、网络、插件下载和异常均独立记录。</p></div><div class="export-actions"><select id="logExportFormat" aria-label="导出格式"><option value="txt">TXT</option><option value="csv">CSV</option><option value="xls">XLS</option><option value="xlsx">XLSX</option></select><button class="secondary-button" id="exportLogs">⇩ 导出</button></div></div>
+      <p class="export-result" hidden role="status" id="logExportResult"></p>
       <div class="log-tabs" id="logTabs"><button class="selected" data-log="system">系统运行</button><button data-log="server">服务器连接</button><button data-log="plugin">插件下载</button><button data-log="error">错误与警告</button></div>
       <div class="card log-console-card"><div class="log-toolbar"><div><span class="console-led"></span><b id="logHeading">系统运行日志</b><small id="logCount">0 条记录</small></div><div class="log-actions">
           <input id="logSearch" placeholder="搜索日志内容">
@@ -720,14 +723,21 @@
   </form>
 </dialog>
 <dialog id="appUpdateDialog" aria-labelledby="appUpdateTitle">
-  <span class="eyebrow">WAVEPILOT · GITHUB RELEASES</span>
+  <span class="eyebrow">WAVEPILOT · 软件更新</span>
   <h2 id="appUpdateTitle">发现新版本</h2>
   <p id="appUpdateVersion"></p>
   <div id="appUpdateNotes"></div>
+  <section id="appTransfer" hidden>
+    <div class="transfer-row"><b id="transferLabel">正在下载</b><strong id="transferPercent">—</strong></div>
+    <progress id="transferBar" max="100" aria-label="更新下载进度"></progress>
+    <div class="transfer-row"><span id="transferBytes"></span><span id="transferRate"></span></div>
+  </section>
+  <label id="installChoice" hidden>安装方式<select id="installMethod"></select></label>
   <p id="appUpdateHint" role="status"></p>
   <div class="update-actions">
+    <button class="secondary-button" id="cancelTransfer" hidden>取消下载</button>
     <button class="secondary-button" id="postponeUpdate" autofocus>稍后再说</button>
-    <button class="primary-button" id="acceptUpdate">现在更新</button>
+    <button class="primary-button" id="acceptUpdate">下载更新</button>
   </div>
 </dialog>
 <script src="map-config.local.js"></script>
@@ -742,6 +752,7 @@
 <script src="maps.js"></script>
 <script src="access.js"></script>
 <script src="app.js"></script>
+<script src="exports.js"></script>
 <script src="updates.js"></script>
 <script src="registered-places.js"></script>
 <script src="tracks.js"></script>

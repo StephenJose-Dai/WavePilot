@@ -3,13 +3,35 @@
 (()=>{
   const requests=new Map(),listeners=new Set(),watches=new Map();
   let port,seq=0,watchId=0,session='',timer=0;
-  let ready;
+  let ready,offer,transferGeneration=0;
+  async function latestFeed(){
+    const current=document.querySelector('meta[name=app-version]').content;
+    return new Promise((resolve,reject)=>{
+      let pending=4,best='',value,grace;
+      for(const key of ['manifest','rawfeed','cdnfeed','release']){
+        get(key).then(text=>{
+          const v=JSON.parse(text),tag=v.displayVersion||v.tag_name?.replace(/^v/i,'');
+          if(!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(tag)||v.draft||v.prerelease||
+            (key==='release'?!v.tag_name:v.repository!=='StephenJose-Dai/WavePilot'))return;
+          if(tag>best){best=tag;value=v;}
+          if(key==='manifest')resolve(value);
+          else grace??=setTimeout(()=>resolve(value),best>current?700:1500);
+        }).catch(()=>{}).finally(()=>{
+          if(--pending===0){clearTimeout(grace);if(value)resolve(value);else reject(Error('无法获取更新清单，请检查网络'));}
+        });
+      }
+    });
+  }
+
+  const transfers=new Set();
   const connected=new Promise(ok=>{ready=ok;});
   window.addEventListener('message',e=>{
     if(port||(e.source&&e.source!==window)||e.data!=='WavePilot'||e.ports.length!==1)return;
     port=e.ports[0];
     port.onmessage=event=>{
       const packet=JSON.parse(event.data);
+      if(packet.progress){for(const f of transfers)f({payload:packet.progress});return;}
+      if(packet.backgroundUnavailable){addError('系统未允许后台音频任务');return;}
       if(packet.background){endCapture();return;}
       const request=requests.get(packet.seq);
       if(!request)return;
@@ -24,7 +46,7 @@
       const id=++seq;
       const timer=setTimeout(()=>{
         requests.delete(id);fail(Error('鸿蒙系统服务未响应 · '+cmd));
-      },!port?15000:cmd==='export_file'?300000:cmd==='device_access'||cmd==='locate'?90000:30000);
+      },!port?15000:cmd==='prepare_app_update'?600000:['install_app_update','export_file','export_chunk'].includes(cmd)?300000:cmd==='device_access'||cmd==='locate'?90000:30000);
       requests.set(id,{ok,fail,timer});
       connected.then(()=>{if(requests.has(id))port.postMessage(JSON.stringify({seq:id,cmd,args}));});
     });
@@ -213,16 +235,40 @@
       case 'get_public_ip':return (await get(a.ipv6?'ipv6':'ipv4')).trim();
       case 'app_update_info':return {repository:'StephenJose-Dai/WavePilot'};
       case 'check_app_update':{
-        const r=JSON.parse(await get('release')),latest=r.tag_name.replace(/^v/i,'');
-        if(!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(latest))throw Error('版本号格式无效');
+        const r=await latestFeed();
+        const latest=r.displayVersion||r.tag_name?.replace(/^v/i,'');
+        if(!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(latest)||r.draft||r.prerelease||
+          (r.displayVersion&&r.repository!=='StephenJose-Dai/WavePilot'))throw Error('更新清单无效');
+        const file='WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-'+latest+'.hap';
+        const asset=r.artifacts?.[file]||r.assets?.find(f=>f.name===file);
         const newer=latest>document.querySelector('meta[name=app-version]').content;
-        const hap=r.assets?.some(f=>f.name.endsWith('.hap')&&!/unsigned/i.test(f.name));
-        return {latest,version:latest,status:newer?(hap?'new':'unavailable'):'current',action:'release',notes:r.body};
+        offer={latest,version:latest,status:newer?(asset?'new':'unavailable'):'current',action:'download',
+          notes:r.notes||r.body,file,platform:'harmony-next-arm64',unsigned:true,size:asset?.size,
+          sha256:asset?.sha256||asset?.digest?.replace(/^sha256:/,'')};
+        return offer;
       }
+      case 'cancel_app_update':transferGeneration++;return send(cmd);
+      case 'prepare_app_update':
+      case 'install_app_update':
+        if(offer?.status!=='new'||a.version!==offer.version)throw Error('请重新检查更新');
+        {
+          const request={name:offer.file,query:offer.version,offset:offer.size,value:offer.sha256};
+          if(cmd==='install_app_update')return send(cmd,request);
+          const generation=++transferGeneration;
+          let last;
+          for(const service of ['direct','fast1','fast2']){
+            if(generation!==transferGeneration)throw Error('已取消下载');
+            if(last)for(const f of transfers)f({payload:{phase:'retry',version:request.query,total:request.offset}});
+            try{return await send(cmd,{...request,service});}
+            catch(e){if(/取消|写入|空间|未响应/.test(e.message))throw e;last=e;}
+          }
+          throw last;
+        }
       default:return send(cmd,a);
     }
   }
   window.__TAURI__={opener:{openUrl:query=>send('open_https',{query})},core:{invoke},event:{listen:async(name,f)=>{
+    if(name==='app-update-progress'){transfers.add(f);return ()=>transfers.delete(f);}
     if(name==='radio-link')listeners.add(f);return ()=>listeners.delete(f);
   }}};
 })();

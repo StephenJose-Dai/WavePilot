@@ -267,6 +267,9 @@ def assemble():
             if name not in sigs:sigs[name]=sign(OUT/name,v['version'],pub)
             data['platforms'][platform]={'url':url+name,'signature':sigs[name]}
     package_hashes()
+    data['artifacts']={name:dict(size=(OUT/name).stat().st_size,
+                                sha256=(OUT/(name+'.sha256')).read_text('ascii').split()[0])
+                       for name in sorted(inventory)}
     write_json(OUT/'latest.json',data)
     with (OUT/'SHA256SUMS.txt').open('w',encoding='utf-8') as f:
         for p in sorted(OUT.iterdir()):

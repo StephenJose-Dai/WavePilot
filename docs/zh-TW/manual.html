@@ -90,10 +90,12 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p class="lead">純血鴻蒙手機和平板共用一個 ARM64 原生 HAP。舊版鴻蒙相容 APK 僅適用於支援 Android 應用程式的系統。</p>
 <p><a href="index.html?device=HarmonyNext#downloads">鴻蒙 NEXT · 手機 / 平板通用 · HAP</a></p>
 <div class="callout">如果下載頁提供官方安裝連結，點開後依系統提示安裝。如果只有 Unsigned HAP，請聯絡維護者登記裝置，由維護者簽署並透過 USB 安裝。直接開啟未簽署的檔案無法安裝。調試資格到期後可能需要重新簽署。</div>
-<p>鴻蒙版依建置設定啟用高德、天地圖與衛星影像。未設定金鑰時顯示簡潔定位圖。可透過系統檔案選擇器匯出通聯 CSV、系統日誌及已結束的分段錄音。首次啟動請允許定位和麥克風，只有發射時才採音。</p>
+<p>鴻蒙版依建置設定啟用高德、天地圖與衛星影像。未設定金鑰時顯示簡潔定位圖。可透過系統檔案選擇器匯出通聯表格、系統日誌及已結束的分段錄音。首次啟動請允許定位和麥克風，只有發射時才採音。</p>
 </article>
 <article id="android">
 <h2>安裝 Android 手機和平板版</h2>
+<p>需要鎖定螢幕收聽時，請先連線電臺。首次連線可允許通知，點選接收通知即可返回控制檯。若鎖定螢幕後仍斷線，請開啟「許可權檢視 → 鎖屏接收設定」，在應用程式電量管理中允許背景執行。強制停止應用程式會結束接收，鎖定螢幕不會開啟麥克風。</p>
+
 <p>鴻蒙裝置僅在系統支援安裝 APK 時可選用手機或平板通用版。此下載不適用於只支援原生鴻蒙應用的系統。</p>
 <p class="lead">適用於 Android 7.0 及以上。先選 <a href="index.html?device=Android#downloads">Android 手機</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不確定處理器時，選通用版。</p>
 <table><thead><tr><th>包名中的標識</th><th>適用裝置</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常見 64 位 ARM 手機及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系統</td></tr><tr><td>x86 / x86_64</td><td>對應 32 或 64 位 Intel 裝置與模擬器</td></tr><tr><td>universal</td><td>包含上述四種原生庫</td></tr></tbody></table>
@@ -124,6 +126,8 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="log">
 <h2>實時欄位與通聯記錄</h2>
+<p>在「通聯記錄」或「系統日誌」選擇 CSV、XLS 或 XLSX，再點選匯出。系統日誌也支援 TXT。通聯表包含已儲存的會話與每段發言，日誌表包含四類日誌。匯出檔案未加密，請妥善保管。</p><p>桌面版儲存至系統下載目錄下的 WavePilot/Exports，同名檔案會自動編號。Android 和鴻蒙請在系統視窗選擇資料夾並確認儲存。iPhone 和 iPad 請在「檔案」的本機應用程式目錄中開啟 WavePilot/Exports。取消或失敗時不會提示已儲存。</p>
+
 <p>開啟詳情，拖曳右側捲軸或用翻頁按鈕查看發言。「最早」和「最新」可跳至兩端。點選一列展開座標、裝置及錄音路徑。</p>
 <h3>查詢錄音</h3><p>在「音訊與裝置」可查看實際完整路徑，按「恢復預設目錄」可依目前安裝位置重新設定。</p><p>在「音訊與裝置」開啟自動錄音，選擇 TX 本機發射、RX 對方接收或兩者。每次發言產生單獨的 8 kHz 單聲道檔案，可選 WAV PCM 16 位元（預設）、FLAC 無損壓縮、AIFF PCM 16 位元或 WAV G.711 μ-law。檔名包含日期時間、目標 ID、方向、呼號、臺站 ID、序號和會話編號字尾。呼號尚未解析時以 ID 區分。可在通聯詳情及 CSV 中檢視路徑。</p>
 <p>Windows 和 Linux 預設儲存到程式旁的 Recordings，無法寫入時改用應用程式資料目錄。macOS、手機和平板預設使用應用程式資料下的 Recordings。可在權限頁面檢查儲存與錄音目錄的實際路徑。錄音及匯出檔案未加密，錄製前請取得必要同意。</p>
@@ -132,7 +136,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p>在控制檯檢視實時欄位。無上報時顯示空值或破折號。DMR 幀序號隨發言變化，結束時保留最後一次有效值。</p>
 <figure><a href="../web/log.png"><img loading="lazy" src="../web/log.png" alt="按協議和 ID 篩選歷史會話"></a></figure>
 <h3>查詢、展開、匯出</h3>
-<ol><li>開啟「通聯記錄」，按協議篩選，輸入呼號或 ID。列表顯示會話最近一段發言。</li><li>點選詳情，按參與臺站和時間線檢視各段 RX / TX、時長、目標和閘道器。多人輪流發言時無須為每個呼號重新連線。</li><li>點選匯出 CSV。瀏覽器或系統支援下載時，選擇儲存位置。移動端 WebView 的匯出能力取決於平臺，解除安裝前請確認檔案可以開啟。</li></ol>
+<ol><li>開啟「通聯記錄」，按協議篩選，輸入呼號或 ID。列表顯示會話最近一段發言。</li><li>點選詳情，按參與臺站和時間線檢視各段 RX / TX、時長、目標和閘道器。多人輪流發言時無須為每個呼號重新連線。</li></ol>
 <figure><a href="../web/segments.png"><img loading="lazy" src="../web/segments.png" alt="參與臺站與分段時間軸"></a></figure>
 </article>
 <article id="location">
@@ -166,10 +170,13 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="updates">
 <h2>軟體更新</h2>
+<p>更新清單可從專案發佈頁、儲存庫及 jsDelivr 取得。安裝檔直連較慢或中斷時會嘗試公共加速線路，切換後從頭下載。加速服務可見出口 IP 和公開的安裝檔網址。用戶端會驗證安裝檔，驗證未通過的檔案無法安裝。</p>
+
 <p>進入「關於軟體 → 軟體更新」。啟動後自動檢查預設開啟，前臺執行期間每 6 小時檢查一次。也可以隨時點選「檢查更新」。聲碼器外掛使用獨立設定。</p>
 <figure><a href="../web/about.png"><img loading="lazy" src="../web/about.png" alt="關於軟體中的主程式更新設定"></a><figcaption>在「軟體更新」中核對關聯倉庫並檢查更新。</figcaption></figure>
-<p>發現新版時可檢視更新說明。選擇「稍後再說」後，本次執行不重複自動提示同一版本。選擇「現在更新」後才開始下載或開啟對應頁面。</p>
-<ul><li>啟用 Tauri 驗籤的桌面版先下載校驗，成功後會斷開會話並開始安裝，請在通聯結束後更新。</li><li>其餘桌面版與 Android 透過系統下載並安裝。Android 應保持相同應用系列與簽名。</li><li>iPhone 和 iPad 請使用原來的個人簽名或登記裝置的安裝渠道。</li></ul>
+<p>點選「下載更新」後，可查看進度、下載速度、已下載量及總大小。選擇「背景下載」可收起視窗並繼續通聯，之後可從「關於軟體」查看進度。取消後重試會從頭下載。</p>
+<p>驗證通過後，選擇安裝方式並確認。僅儲存安裝包可以保留目前的通聯，桌面版會存至下載目錄下的 WavePilot 資料夾。覆蓋安裝會先儲存通聯記錄並中斷連線。</p>
+<ul><li>Windows 安裝版可覆蓋目前版本，或開啟安裝精靈選擇目錄。免安裝版請解壓縮 ZIP。</li><li>啟用更新簽章驗證的 macOS 版本可覆蓋安裝，其餘版本可開啟 DMG。Linux 可開啟系統支援的安裝包，AppImage 儲存後需設定執行權限。</li><li>Android 手機與平板可另存 APK 或交由系統安裝。若系統要求允許此來源，授權後返回並再點選「繼續安裝」。應用程式識別碼與簽章須與目前版本一致。</li><li>iPhone、iPad 和原生鴻蒙可下載並儲存 IPA 或 HAP。未簽章的檔案需要先簽章，已簽章檔案仍須符合裝置及發佈管道的要求。</li></ul>
 </article>
 <article id="help">
 <h2>常見問題</h2>

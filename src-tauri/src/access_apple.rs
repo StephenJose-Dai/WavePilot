@@ -33,3 +33,19 @@ pub fn microphone(request: bool, reply: Sender<&'static str>) {
         }
     }
 }
+
+#[cfg(target_os = "ios")]
+pub fn playback(active: bool) {
+    #[link(name = "AVFAudio", kind = "framework")]
+    extern "C" {
+        static AVAudioSessionCategoryPlayback: &'static AnyObject;
+    }
+    unsafe {
+        let session: *mut AnyObject = msg_send![class!(AVAudioSession), sharedInstance];
+        let error = std::ptr::null_mut::<*mut AnyObject>();
+        if active {
+            let _: Bool = msg_send![session,setCategory:AVAudioSessionCategoryPlayback,error:error];
+        }
+        let _: Bool = msg_send![session,setActive:Bool::new(active),error:error];
+    }
+}

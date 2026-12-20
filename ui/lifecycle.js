@@ -1,4 +1,14 @@
 'use strict';
+async function radioBackground(action){
+  const volume=$('swrxToggle').checked?Number($('outputVolume').value)/100:0;
+  if(shell.os==='harmony')return invoke('output_gain',{offset:volume}).catch(()=>{});
+  if(!androidDevice())return;
+  try{await phoneCommand('radioService',{action,volume});}
+  catch(e){if(action==='start')addError('系统未允许电台后台运行 · '+errorText(e));}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&(connected||connecting))void radioBackground('gain');
+});
 const nativeApp=Boolean(window.__TAURI__?.core?.invoke);
 const invoke=(command,params={})=>window.__TAURI__.core.invoke(command,params);
 const mobileDevice=/Android|iPhone|iPad|iPod|Mobile|OpenHarmony|HarmonyOS/i.test(navigator.userAgent)||
@@ -7,6 +17,9 @@ let shell={desktop:!mobileDevice,tray:false,maximized:false};
 let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken='',loginTimer,retryTimer;
 let automatic=false,retries=0,stopping=false;
 let pendingRecovery=null,linkGeneration=0,linkProfile='',recovering=false;
+document.addEventListener('change',e=>{
+  if(connected&&['outputVolume','audioVolume','swrxToggle'].includes(e.target.id))void radioBackground('gain');
+});
 function cancelRecovery(){
   clearTimeout(retryTimer);
   pendingRecovery=null;
@@ -17,11 +30,14 @@ function resumeRecovery(){
   if(!next||!navigator.onLine||stopping)return;
   cancelRecovery();
   updateConnectionUI();
-  if(connected||connecting||quitting||accessRefused||$('gpsGate').classList.contains('visible'))return;
-  if(next.auto&&!next.established&&!$('autoConnect').checked)return;
+  if(connected||connecting)return;
+  if(quitting||accessRefused||$('gpsGate').classList.contains('visible')||
+      (next.auto&&!next.established&&!$('autoConnect').checked)){
+    if(shell.os==='android')void radioBackground('stop');return;
+  }
   try{
     if(JSON.stringify(nodeConfig())!==next.profile)throw Error();
-  }catch{showLinkHint('节点或账户已更改，请手动连接');return;}
+  }catch{if(shell.os==='android')void radioBackground('stop');showLinkHint('节点或账户已更改，请手动连接');return;}
   void connectLink(next.auto,next);
 }
 function scheduleRecovery(next,delay){
@@ -187,7 +203,7 @@ async function bindShell(){
     finally{paintStartup();}
   };
   $('autoConnect').onchange=()=>{
-    if(!$('autoConnect').checked&&pendingRecovery?.auto&&!pendingRecovery.established){cancelRecovery();updateConnectionUI();}
+    if(!$('autoConnect').checked&&pendingRecovery?.auto&&!pendingRecovery.established){cancelRecovery();if(shell.os==='android')void radioBackground('stop');updateConnectionUI();}
     persist();$('autoConnectHint').textContent=$('autoConnect').checked?'下次启动自动登录当前节点':'下次启动保持离线';
   };
   $('accountTgid').oninput=()=>{$('tgidInput').value=$('accountTgid').value;updateProtocolAdvancedSummary();};
@@ -302,6 +318,11 @@ async function connectLink(auto,recovery=null){
   loginTimer=setTimeout(()=>failLink('服务器登录超时',token),config.mode==='DMR'?38000:30000);
   try{
     const password=['DMR','IAX'].includes(config.mode)&&config.auth!=='none'?$(config.auth+'Password')?.value||null:null;
+    if(shell.os==='android'||shell.os==='harmony'){
+      await radioBackground('start');
+      if(token!==linkToken)return;
+    }
+    if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
     await invoke('start_link',{config,password,token});
   }catch(e){failLink(errorText(e),token);}
 }
@@ -311,14 +332,14 @@ async function failLink(reason,token){
   const delays=next.established?[2000,5000,10000,20000,30000]:[5000,15000];
   const retry=transientLinkFailure(reason)&&retries<delays.length&&
     (next.established||(next.auto&&!reason.includes('已停止重试')));
-  const stopped=disconnectLink(reason,false);
+  const stopped=disconnectLink(reason,false,retry);
   const generation=linkGeneration;
   await stopped;
   if(generation!==linkGeneration||quitting||accessRefused)return;
   addServerLog(reason,'ERROR');showLinkHint(reason);toast(reason,'error');
   if(retry&&(next.established||$('autoConnect').checked)){
     scheduleRecovery(next,delays[retries++]);
-  }
+  }else if(retry&&shell.os==='android')void radioBackground('stop');
 }
 function handleLink({token,event,data={}}){
   if(!token||token!==linkToken||quitting)return;
@@ -344,10 +365,15 @@ function handleLink({token,event,data={}}){
   if(['position','gps','location'].includes(event)){
     const m=normalizeStationMeta(data);
     m.liveQth=m.liveQth||reportedArea(data.address)||reportedArea(data.location);
+    const seg=activeQsoSegment;
+    // Many radios repeat identical GPS blocks throughout the same transmission.
+    if(event==='position'&&m.lat!=null&&!m.liveQth&&seg?.direction==='RX'&&
+       seg.sourceId===m.sourceId&&seg.streamId===m.streamId&&!m.deviceModel&&!m.callsign&&
+       seg.remoteFix===coordinates(m,'对方定位 WGS84',m.accuracy))return;
     if(m.sourceId||m.streamId||m.callsign||!capture)updateParticipantMetadata(m);
     return;
   }
-  if(event==='pcm'){recordAudio('RX',data.samples);playDmr(data);return;}
+  if(event==='pcm'){recordAudio('RX',data.samples);if(!data.nativePlayback)playDmr(data);return;}
   if(event==='tx'){
     if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
     return;
@@ -397,7 +423,8 @@ async function resolveCaller(id,token){
     updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
   }
 }
-async function disconnectLink(reason='已断开连接',log=true){
+async function disconnectLink(reason='已断开连接',log=true,keepBackground=false){
+  if(!keepBackground&&shell.os==='android')void radioBackground('stop');
   clearTimeout(loginTimer);cancelRecovery();recovering=false;
   if(!connected&&!connecting&&!linkToken){updateConnectionUI();showLinkHint(reason);return;}
   stopTransmit('disconnect');closeDmr();seenDmr.clear();lastHeardSnapshot=[];
@@ -420,6 +447,11 @@ async function startAccessCheck(){
     await bounded(legacyAndroidBridge,4500).catch(()=>{});
     if(androidDevice())void loadDeviceResources();
   }
+  $('backgroundSettings').hidden=shell.os!=='android'||!androidDevice();
+  $('backgroundSettings').onclick=async()=>{
+    $('accessHelp').textContent='连接电台后会启动后台接收服务。若锁屏后仍断开，请在系统的应用电量设置中允许频航 WavePilot 后台运行，并关闭对此应用的省电限制。';
+    try{await phoneCommand('backgroundSettings');}catch{toast('请在系统设置中打开应用详情 → 电池 → 允许后台运行','warn');}
+  };
   $('refreshInputs').hidden=shell.os!=='windows'&&!androidDevice();
   $('restoreFolder').hidden=!shell.desktop;
   $('recordPath').readOnly=!shell.desktop;
@@ -448,7 +480,7 @@ function init(){
   window.addEventListener('focus',()=>{if(launchAttempted&&!quitting&&navigator.onLine)refreshPublicIp();});
   $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
   window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
-  drawWave();initStationMap();
+  initWave();initStationMap();
   const cached=!!(state.callsign&&state.dmrid);
   if(cached){
     $('identityNameDisplay').textContent=state.identityName||state.callsign;

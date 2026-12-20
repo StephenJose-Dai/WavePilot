@@ -1386,3 +1386,27 @@ html,body{touch-action:pan-x pan-y}
   #dmrFields .field:nth-child(3){grid-column:3/-1}
 }
 #qsoDuration,[data-running-id]{font-variant-numeric:tabular-nums}
+
+#appUpdateDialog[open]{max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);overflow:auto}
+#appUpdateHint,#appUpdateStatus{overflow-wrap:anywhere}
+#appTransfer,#installChoice{margin-top:16px;font-size:.875rem}
+#appTransfer{padding:14px;border:1px solid var(--line2);border-radius:14px;background:var(--bg2)}
+.transfer-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;font-variant-numeric:tabular-nums}
+.transfer-row strong,.transfer-row span:last-child{color:var(--mint)}
+.transfer-row:last-child{font-size:.8rem;color:var(--muted)}
+#transferBar{display:block;width:100%;height:9px;border:0;border-radius:9px;overflow:hidden;margin:12px 0;accent-color:var(--mint);background:var(--line2)}
+#transferBar::-webkit-progress-bar{background:var(--line2)}
+#transferBar::-webkit-progress-value{background:var(--mint);border-radius:9px;transition:width .18s linear}
+#transferBar[value="100"]::-webkit-progress-value{transition:none}
+#installChoice:not([hidden]){display:grid;gap:7px}
+#installMethod{display:block;width:100%;min-width:0;min-height:44px;box-sizing:border-box;padding:9px 12px;font-size:.875rem;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:11px;cursor:pointer}
+#installMethod:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#installMethod:disabled{opacity:.65;cursor:wait}
+#appUpdateDialog button{min-height:40px}
+#appUpdateDialog #cancelTransfer{color:var(--red);margin-right:auto}
+@media(max-width:460px){#appUpdateDialog[open]{padding:18px}#appUpdateDialog .update-actions{gap:8px}#appUpdateDialog button{flex:1;padding:9px;white-space:normal}}
+.export-actions{display:flex;gap:9px;align-items:center;flex-shrink:0;flex-wrap:wrap}
+.export-actions select,.export-actions button{min-height:44px}
+.export-actions select{background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:11px;padding:8px 12px;min-width:100px}
+.export-result{color:var(--mint);overflow-wrap:anywhere;user-select:text;margin:0 0 14px;font-size:.875rem}
+.export-result[data-error="true"]{color:var(--red)}

@@ -31,6 +31,11 @@ def check(binary):
             if all(flags):
                 file=out/'latest.json'
                 manifest=json.loads(file.read_text(encoding='utf-8'))
+                package=out/next(iter(names))
+                original_bytes=package.read_bytes()
+                package.write_bytes(b'X'*len(original_bytes))
+                verify(False)
+                package.write_bytes(original_bytes)
                 targets=manifest['downloads']
                 assert len(targets)==36
                 original=targets['harmony-pad']

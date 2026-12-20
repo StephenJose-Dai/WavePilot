@@ -218,8 +218,10 @@ def fields_and_history(b):
     check(p.locator('#qsoTalkTimeline .radio-fields').count()==6 and '9000123' in p.locator('#qsoTalkTimeline').inner_text(),'individual RX/TX timeline')
     p.click('#closeComponent')
     with tempfile.TemporaryDirectory() as d:
-        with p.expect_download() as dl:p.click('#exportQso')
-        path=Path(d)/'out.csv';dl.value.save_as(path)
+        import base64
+        p.click('#exportQso')
+        wait_ui(p,"qsoExportResult.textContent.includes('已保存')")
+        path=Path(d)/'out.csv';path.write_bytes(base64.b64decode(p.evaluate('btoa(reportData)')))
         with path.open(encoding='utf-8-sig',newline='') as f:rows=list(csv.reader(f))
         check(rows[0][6:10]==['SrcID','DestID','GWID','Info'] and all(len(row)==len(rows[0]) for row in rows) and any(r[6:10]==['7000001','77','9000123','Slot1 Group 77'] for r in rows),'CSV columns and content')
     p.evaluate("navigate('radio')")
@@ -342,6 +344,19 @@ stub="""({ready,login,auto,desktop=true})=>{
         commit();return removed;
       }
       commit();return;
+    }
+    if(name==='export_chunk'){
+      if(p.op==='write'){
+        if(!p.offset)window.reportData='';
+        if(window.reportData.length!==p.offset)throw Error('bad offset');
+        window.reportData+=atob(p.content);
+      }
+      if(p.op==='finish'){
+        if(window.reportData.length!==p.size)throw Error('bad size');
+        if(window.reportFail)throw Error('disk full');
+        return window.reportCancel?false:p.name;
+      }
+      return true;
     }
     window.ops.push([name,p]);
     if(name==='check_storage')return {data:true,recording:true,directory:'Recordings/'};
@@ -957,6 +972,41 @@ def native(b):
         wait_ui(page,"ops.some(o=>o[0]==='shell_action'&&o[1].action==='quit')")
         check(page.evaluate("!connected && !pendingWrites.size"),'quit flushes writes')
         page.close()
+def render_budget(b):
+    p=client(b)
+    p.evaluate("""()=>{
+      window.clears=0;
+      const clear=CanvasRenderingContext2D.prototype.clearRect;
+      CanvasRenderingContext2D.prototype.clearRect=function(...args){
+        if(this.canvas.id==='voiceCanvas')clears++;
+        return clear.apply(this,args);
+      };
+      window.rebuilt=0;
+      const render=renderLogs;renderLogs=()=>{rebuilt++;return render()};
+    }""")
+    for tab in ('radio','about'):
+        p.evaluate("name=>navigate(name)",tab)
+        p.wait_for_timeout(450)
+        if tab=="radio":p.locator("#voiceCanvas").scroll_into_view_if_needed()
+        p.wait_for_timeout(250)
+        p.evaluate("clears=0")
+        p.wait_for_timeout(800)
+        check(p.evaluate("clears===0"),tab+' has no recurring idle waveform redraw')
+    p.evaluate("for(let i=0;i<30;i++)addSystem('fixture log '+i)")
+    p.wait_for_timeout(150)
+    check(p.evaluate("rebuilt===0"),'hidden logs stay off the rendering path')
+    p.evaluate("navigate('logs')")
+    check('fixture log 29' in p.inner_text('#logConsole'),'log panel catches up when opened')
+    p.evaluate("navigate('radio')")
+    p.wait_for_timeout(350)
+    p.locator('#voiceCanvas').scroll_into_view_if_needed()
+    wait_ui(p,"!drawWave.offscreen")
+    p.wait_for_timeout(200)
+    p.evaluate("clears=0;rxTime=performance.now();rxMeter=.6;wakeWave()")
+    wait_ui(p,"clears>=2")
+    wait_ui(p,"$('outputMeterText').textContent==='0%'")
+    p.close()
+
 def updates(b):
     p=new(b)
     p.add_init_script('('+stub+')({ready:true,login:false,auto:true});'+"""
@@ -971,7 +1021,12 @@ def updates(b):
       }
       if(name==='prepare_app_update'){
         if(window.rejectSignature)throw Error('验签失败');
-        return result.action==='install'?'ready':'opened';
+        if(window.delay)await new Promise((resolve,reject)=>{window.finish=resolve;window.stop=reject});
+        return {status:'ready',size:2097152,file:result.action==='install'?'WavePilot.exe':'WavePilot.apk'};
+      }
+      if(name==='cancel_app_update'){window.stop(Error('cancel'));return true;}
+      if(name==='install_app_update'){
+        return args.method==='save'?'Downloads/WavePilot.apk':'已启动安装程序';
       }
       return fallback;
     };
@@ -995,11 +1050,15 @@ def updates(b):
     p.click('#acceptUpdate')
     check('验签失败' in p.inner_text('#appUpdateHint') and p.evaluate("!ops.some(o=>o[0]==='install_app_update')"),'manual recheck and failed verification never install')
     p.click('#postponeUpdate')
-    p.wait_for_timeout(100)
+    wait_ui(p,"!$('appUpdateDialog').open && $('checkAppUpdate').textContent==='检查更新'")
     p.evaluate("window.rejectSignature=false;result.version='27.101.102';result.latest='27.01.01.0102';dispatchEvent(new Event('online'))")
     p.wait_for_selector('#appUpdateDialog[open]')
     p.click('#acceptUpdate')
-    wait_ui(p,"ops.some(o=>o[0]==='install_app_update'&&o[1].version==='27.101.102')")
+    wait_ui(p,"!$('installChoice').hidden")
+    check(p.evaluate("connected&&!ops.some(o=>o[0]==='install_app_update')&&$('installMethod').options.length===3"),'ready does not stop radio or launch installer')
+    p.evaluate("quitApp=async()=>{window.didQuit=true}")
+    p.click('#acceptUpdate')
+    wait_ui(p,"window.didQuit&&ops.some(o=>o[0]==='install_app_update'&&o[1].version==='27.101.102'&&o[1].method==='overwrite')")
     check(p.evaluate("ops.findIndex(o=>o[0]==='stop_link') < ops.findIndex(o=>o[0]==='install_app_update') && ops.some(o=>o[0]==='stop_link')"),'next version prompts, saves and stops link before approved install')
     p.wait_for_timeout(100)
     p.evaluate("$('autoAppUpdates').click();offline=true")
@@ -1012,11 +1071,27 @@ def updates(b):
     p.click('#checkAppUpdate')
     check('最新版本' in p.inner_text('#appUpdateStatus'),'already current')
     p.set_viewport_size({'width':360,'height':760})
-    p.evaluate("result.status='new';result.action='download';result.platform='android-x86';$('checkAppUpdate').click()")
+    p.evaluate("result.status='new';result.action='download';result.platform='android-x86';window.delay=true;$('checkAppUpdate').click()")
     p.wait_for_selector('#appUpdateDialog[open]')
     check(p.evaluate("$('appUpdateDialog').scrollWidth<=$('appUpdateDialog').clientWidth"),'narrow phone dialog fits')
     p.click('#acceptUpdate')
-    check('下载链接' in p.inner_text('#appUpdateStatus') and p.evaluate("ops.filter(o=>o[0]==='install_app_update').length===1"),'system download path does not execute installer')
+    wait_ui(p,"!!window.finish")
+    p.evaluate("events['app-update-progress']({payload:{version:result.version,downloaded:1048576,total:2097152,speed:524288}})")
+    check(p.evaluate("$('transferBar').value===50&&$('transferBytes').textContent==='1.00 MB / 2.00 MB'&&$('transferRate').textContent==='512.00 KB/s'"),'progress, sizes and speed')
+    p.click('#cancelTransfer')
+    wait_ui(p,"$('appUpdateHint').textContent.includes('已取消')")
+    p.evaluate("window.finish=null")
+    p.click('#acceptUpdate')
+    wait_ui(p,"!!window.finish")
+    p.click('#postponeUpdate')
+    p.evaluate("window.finish()")
+    wait_ui(p,"$('checkAppUpdate').textContent==='选择安装方式'")
+    p.click('#checkAppUpdate')
+    check(p.evaluate("!$('installChoice').hidden&&$('installMethod').value==='android'&&$('appUpdateDialog').scrollWidth<=$('appUpdateDialog').clientWidth"),'narrow device, background completion')
+    p.select_option('#installMethod','save')
+    p.click('#acceptUpdate')
+    wait_ui(p,"$('appUpdateStatus').textContent.includes('已保存')")
+    check(p.evaluate("ops.filter(o=>o[0]==='install_app_update'&&o[1].method==='save').length===1"),'save-only does not run installer')
     wait_ui(p,"storage.getItem('wavepilot.autoAppUpdates')==='off'")
     p.reload()
     wait_ui(p,"launchAttempted")
@@ -1071,7 +1146,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        check_access_and_maps(browser);primary_layers(browser);permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);updates(browser);mobile_native(browser)
+        check_access_and_maps(browser);primary_layers(browser);permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);render_budget(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

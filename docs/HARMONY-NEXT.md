@@ -55,7 +55,7 @@ macOS 使用原有 Developer ID 和公证设置。配置完整时新增公证票
 两项 Actions Variables 同时留空时，工作流从 [固定版本镜像](https://huggingface.co/csukuangfj/harmonyos-commandline-tools/tree/9fddf73bec2217cb16aee23a4179100f2f055bfa) 下载 Linux x64 命令行工具 5.0.5.200。解压前校验完整 ZIP 的 SHA-256，预期值为 c9a9bcba9f6a924f46f038d7d51b7e627bbabf66c8ee91527809a1fdeb549620。该校验只确认文件与固定镜像一致。若使用官方 SDK，请同时填写 HARMONY_CLI_URL 和 HARMONY_CLI_SHA256，分别对应 HTTPS 下载地址与 64 位十六进制校验值。只填一项时构建会停止。请勿在 URL 中包含私有凭据。
 
 - 单独构建时运行 WavePilot HarmonyOS NEXT，下载 wp-harmony-next 产物。
-- 随版本发布时，在 WavePilot Packages 保留默认勾选的原生 HarmonyOS NEXT。开启后会校验 HAP，再把未签名的 .hap 和 .hap.sha256 分别附到 Release。客户端不会把开发预览包当成已签名自动更新。
+- 随版本发布时，在 WavePilot Packages 保留默认勾选的原生 HarmonyOS NEXT。开启后会校验 HAP，再把未签名的 .hap 和 .hap.sha256 分别附到 Release。原生客户端可下载、校验并另存 HAP。未签名包需要完成设备签名后再安装。
 - 本地编译请在 Linux x64 安装官方命令行工具，准备 Rust stable、Node.js 22 或更新版本、Python 3.11+ 和 JDK 17。把工具的 bin 目录加入 PATH。示例命令如下。
 
 ~~~bash
@@ -77,7 +77,7 @@ python3 tests/harmony.py
 
 - 使用仓库根目录的 map-build.json 和[地图配置说明](MAP-LAYERS.md)。本地构建读取 map-keys.local.json，Actions 仅向配置步骤传递所选平台的地图密钥。密钥会随客户端分发，需在服务商侧限制范围与配额。无密钥时使用简洁定位图和系统地址解析。高德脚本只在隔离的地图框架内运行。
 - 「位置与地图」中的 DMR GPS 共享每次启动默认开启。仅在发射时发送符合精度和时效限制的定位。关闭后本次启动不共享。
-- 通联记录的发言时间轴可全部展开或收起。已结束且写入成功的录音可在详情中点「导出录音」。CSV、系统日志和录音使用系统文件选择器导出，导出的文件为明文。
+- 通联记录的发言时间轴可全部展开或收起。已结束且写入成功的录音可在详情中点「导出录音」。通联记录和系统日志均可导出 CSV、XLS 和 XLSX，日志还支持 TXT。报表和录音使用系统文件选择器保存，导出的文件为明文。
 - 语音播放使用自适应缓冲。初始目标为 240 毫秒，短时断流后先补充两帧语音再播放。录音仍按解码顺序保存。声码器使用内置 DMR 软件实现，外部 ARM64 插件仅做备份，下载成功取决于来源是否提供匹配文件。
 - 应用数据与兼容 APK 独立。托盘、置顶和桌面开机启动属于桌面系统功能。非 DMR 协议沿用共用通信核心的现有能力。真机验收请覆盖手机和平板的系统授权、点按发射与停止、后台释放、通联播放、地图切换、文件导出和重新启动后的账户恢复。
 
@@ -85,3 +85,5 @@ python3 tests/harmony.py
 
 - [华为本地安装](https://developer.huawei.com/consumer/cn/doc/App/agc-help-local-installation-0000002825891543/) · [华为证书常见问题](https://developer.huawei.com/consumer/cn/doc/App/agc-help-cert-faq-0000002329508280/) · [华为非公开发布](https://developer.huawei.com/consumer/cn/doc/App/agc-help-non-public-release-0000002278016482/)
 - [Apple 免费账号的限制](https://developer.apple.com/help/account/basics/about-your-developer-account/) · [登记设备分发](https://developer.apple.com/documentation/xcode/distributing-apps-to-your-development-devices) · [不公开列出的 App](https://developer.apple.com/support/unlisted-app-distribution/) · [企业信任](https://support.apple.com/118254) · [Developer ID](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+
+接收服务在连接期间申请 audioPlayback 长时任务。切入后台时停止采音，来话由原生音频渲染器播放。回到前台恢复界面播放，断开连接释放长时任务。

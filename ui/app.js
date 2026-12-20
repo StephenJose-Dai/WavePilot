@@ -664,13 +664,15 @@ function addLog(type,level,message){
   const entry={id:makeHistoryId(type),kind:type,time:dateTime(),timestampMs:Date.now(),level,message:String(message??'')};
   logs[type].unshift(entry);
   persistHistoryRecord(type,entry).catch(err=>console.warn('日志持久化失败',err));
-  if(activeLog===type)renderLogs();
+  if(currentPage==='logs'&&activeLog===type&&!addLog.paint){
+    addLog.paint=requestAnimationFrame(()=>{addLog.paint=0;if(currentPage==='logs')renderLogs();});
+  }
 }
 function addSystem(message,level='INFO'){addLog('system',level,message);}
 function addServerLog(message,level='INFO'){addLog('server',level,message);}
 function addPluginLog(message,level='INFO'){addLog('plugin',level,message);$('pluginLog').textContent=`[${level}] ${message}\n`+$('pluginLog').textContent;}
 function addError(message){addLog('error','ERROR',message);}
-function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='permissions')refreshAccess();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
+function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;wakeWave();if(page==='radio')renderTgActivity();$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='permissions')refreshAccess();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
 function selectedHost(){const mode=$('modeSelect').value;return allHosts(mode).find(h=>h.name===$('radioHost').value)||null;}
 const builtins=Object.fromEntries(MODES.map(mode=>[mode,(window.WAVEPILOT_HOSTS?.[mode]||[]).map(
   ([name,address,port])=>({name,address,port,network:'内置目录'}))]));
@@ -2070,10 +2072,8 @@ function applyTgActivitySnapshot(records,source='网络 Last-Heard'){
   const active=recent.filter(row=>/in.?progress|active|ongoing|进行中|通话中/i.test(String(row.state??row.status??'')));
   const activeCalls=new Set(active.map(row=>String(row.sourceId??row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
   const calls=new Set(recent.map(row=>String(row.sourceId??row.callsign??row.sourceCall??row.srcCall??row.call??'').trim().toUpperCase()).filter(Boolean));
-  const last=recent.slice().sort((a,b)=>{
-    const getTs=r=>{const x=r.timestampMs??r.timestamp??r.time??r.receivedAt;return typeof x==='number'?(x<1e12?x*1000:x):Date.parse(x||'')||0;};
-    return getTs(b)-getTs(a);
-  })[0];
+  const getTs=r=>{const x=r.timestampMs??r.timestamp??r.time??r.receivedAt;return typeof x==='number'?(x<1e12?x*1000:x):Date.parse(x||'')||0;};
+  const last=recent.reduce((best,r)=>!best||getTs(r)>getTs(best)?r:best,null);
   $('tgActivityId').textContent=wanted||'—';
   $('tgRecentCount').textContent=String(calls.size);
   $('tgLiveCount').textContent=String(activeCalls.size||active.length);
@@ -2187,7 +2187,7 @@ function showQsoDetail(record){
       save.onclick=async()=>{
         save.disabled=true;
         try{
-          if(await invoke('export_file',{name:seg.recordingStatus.split('/').pop()}))toast('录音已导出');
+          if(await invoke('export_file',{name:seg.recordingStatus.split('/').pop()}))toast('录音已导出');else toast('已取消保存');
         }catch(e){toast('导出失败 · '+errorText(e),'error');}
         finally{save.disabled=false;}
       };
@@ -2255,7 +2255,7 @@ function updateTimelineRange(){
   $('talkFirst').disabled=$('talkPrev').disabled=list.scrollTop<1;
   $('talkLast').disabled=$('talkNext').disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;
 }
-async function exportCsv(){
+function qsoTable(){
   const header=['记录类型','会话ID','开始时间','结束时间','方向','发言呼号','SrcID','DestID','GWID','Info','DMR ID','QTH','发言时长','本机呼号','协议','服务器','TG/目标','本机QTH','会话时长','录音','结果','本机坐标','对方坐标','对方设备'];
   const rows=[],groups=groupSegments();
   for(const r of qsoRecords){
@@ -2266,12 +2266,15 @@ async function exportCsv(){
     rows.push(['会话',r.id,r.time,r.endTime||'','',(r.participants||[]).map(p=>p.callsign).join('; '),...summary,(r.participants||[]).map(p=>p.dmrId).join('; '),participantQthSummary(r),'',...tail,r.recording?'TX/RX':'关闭',r.result,r.localFix,'','']);
     for(const seg of segments)rows.push(['发言明细',seg.sessionId,seg.time,seg.endTime,seg.direction,seg.callsign,...radioValues(seg),seg.dmrId,stationQth(seg),qsoTime(seg),...tail,seg.recordingStatus||'无',seg.status||'',seg.localFix,seg.remoteFix,seg.device]);
   }
-  const quote=value=>{
-    let s=String(value??'');if(/^\s*[=+@-]/.test(s))s="'"+s;
-    return '"'+s.replaceAll('"','""')+'"';
-  };
-  const csv=[header,...rows].map(row=>row.map(quote).join(',')).join('\r\n');
-  if(await downloadFile('WavePilot-QSO-and-Talkspurts.csv','\ufeff'+csv,'text/csv;charset=utf-8'))toast('通联会话与逐次发言明细 CSV 已导出');
+  return [header,...rows];
+}
+function logTable(format){
+  if(format==='txt')return Object.entries(logs).map(([type,entries])=>'=== '+type.toUpperCase()+' ===\n'+entries.map(e=>e.time+' ['+e.level+'] '+e.message).join('\n')).join('\n\n')||'暂无日志';
+  const rows=[['日志类型','时间','级别','内容']];
+  const labels={system:'系统运行日志',server:'服务器连接日志',plugin:'插件下载日志',error:'错误与警告日志'};
+  for(const [kind,entries] of Object.entries(logs))
+    for(const row of entries)rows.push([labels[kind]||kind,row.time,row.level,row.message]);
+  return rows;
 }
 function renderLogs(){
   const q=$('logSearch').value.trim().toLowerCase();
@@ -2280,37 +2283,85 @@ function renderLogs(){
   const hidden=hiddenLogs.get(activeLog);
   $('restoreLogView').hidden=!hidden;
   $('clearLogView').disabled=!logs[activeLog].some(x=>!hidden?.has(x.id));
-  const entries=logs[activeLog].filter(x=>!hidden?.has(x.id)&&(x.time+' '+x.level+' '+x.message).toLowerCase().includes(q));
+  const entries=!hidden&&!q?logs[activeLog]:logs[activeLog].filter(x=>
+    !hidden?.has(x.id)&&(!q||(x.time+' '+x.level+' '+x.message).toLowerCase().includes(q)));
   $('logCount').textContent=`${entries.length} 条记录`;
-  $('logConsole').replaceChildren();
+  const lines=document.createDocumentFragment();
   for(const e of entries.slice(0,500)){
     const line=document.createElement('div');line.className='log-line';
     const t=document.createElement('span');t.className='log-time';t.textContent=e.time;
     const l=document.createElement('span');l.className='log-level '+e.level;l.textContent=e.level;
     const m=document.createElement('span');m.className='log-message';m.textContent=e.message;
-    line.append(t,l,m);$('logConsole').append(line);
+    line.append(t,l,m);lines.append(line);
   }
   if($('logFooterStatus'))$('logFooterStatus').textContent=entries.length>500
     ?`匹配 ${entries.length} 条，当前显示最近 500 条；历史仍完整保留`
     :`当前显示 ${entries.length} 条；历史按保留期限保存`;
+  $('logConsole').replaceChildren(lines);
   if(!entries.length){
     const empty=document.createElement('div');empty.style.color='#71899e';empty.textContent=hidden&&!q?'已清屏，后续新日志将在这里显示。历史记录仍可恢复。':'暂无匹配日志';$('logConsole').append(empty);
   }
 }
-async function downloadFile(name,content,type){
-  if(shell.os==='harmony'){
-    try{return await invoke('export_file',{name,content});}
-    catch(e){toast('导出失败 · '+errorText(e),'error');return false;}
-  }
-  const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);return true;}
-async function exportLogs(){const text=Object.entries(logs).map(([type,entries])=>`=== ${type.toUpperCase()} ===\n`+entries.map(e=>`${e.time} [${e.level}] ${e.message}`).join('\n')).join('\n\n');if(await downloadFile('WavePilot-system-logs.txt',text,'text/plain;charset=utf-8'))toast('系统日志已导出');}
 function showModal(html){$('modalContent').innerHTML=html;$('modalBackdrop').classList.add('visible');}
 function closeModal(){$('modalBackdrop').classList.remove('visible');}
-function drawWave(){
-  const tick=performance.now();
-  if(document.hidden||tick-(drawWave.last||0)<32){animationFrame=requestAnimationFrame(drawWave);return;}
+// Only request a frame when a meter, the viewport or the active page changes.
+function wakeWave(){
+  if(animationFrame||document.hidden||!['radio','audio'].includes(currentPage))return;
+  animationFrame=requestAnimationFrame(drawWave);
+}
+function initWave(){
+  const canvas=$('voiceCanvas');
+  if(window.ResizeObserver)new ResizeObserver(wakeWave).observe(canvas);
+  if(window.IntersectionObserver)new IntersectionObserver(([entry])=>{
+    drawWave.offscreen=!entry.isIntersecting;
+    if(entry.isIntersecting)wakeWave();
+  }).observe(canvas);
+  document.addEventListener('visibilitychange',wakeWave);
+  wakeWave();
+}
+function drawWave(tick){
+  animationFrame=0;
+  if(document.hidden||!['radio','audio'].includes(currentPage))return;
+  if(tick-(drawWave.last||0)<32){wakeWave();return;}
   drawWave.last=tick;
-  const canvas=$('voiceCanvas');if(!canvas)return;const rect=canvas.getBoundingClientRect();const dpr=Math.min(window.devicePixelRatio||1,2);const w=Math.max(300,Math.floor(rect.width*dpr)),h=Math.max(100,Math.floor(rect.height*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d');ctx.clearRect(0,0,w,h);const mid=h/2;const mic=(capture?.stream||capture?.nativeLive)?txMeter:0;const rx=performance.now()-rxTime<250?rxMeter:0;$('txLevelText').textContent=String(Math.round(mic*100)).padStart(2,'0')+'%';$('rxLevelText').textContent=String(Math.round(rx*100)).padStart(2,'0')+'%';$('inputMeter').style.width=Math.round(mic*100)+'%';$('inputMeterText').textContent=Math.round(mic*100)+'%';$('outputMeter').style.width=Math.round(rx*100)+'%';$('outputMeterText').textContent=Math.round(rx*100)+'%';const draw=(amp,color,phase,offset)=>{ctx.beginPath();for(let x=0;x<w;x+=2){const t=x/w;const envelope=.22+Math.sin(t*Math.PI)*.78;const noise=Math.sin(x*.035+frame*.12+phase)*.36+Math.sin(x*.081-frame*.073+phase)*.21+Math.sin(x*.014+frame*.05)*.2;const pulse=Math.sin(x*.16+frame*.2+phase)*.12;const y=mid+offset+(noise+pulse)*amp*h*.75*envelope;if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);}ctx.strokeStyle=color;ctx.lineWidth=Math.max(1.3,dpr*1.3);ctx.shadowBlur=9*dpr;ctx.shadowColor=color;ctx.stroke();ctx.shadowBlur=0;};draw(mic,transmitting?'#ff8791':'#62e4c7',0,-h*.08);draw(rx,'#69aaff',2.1,h*.09);ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(w,mid);ctx.strokeStyle='rgba(102,142,162,.14)';ctx.lineWidth=1;ctx.stroke();frame++;animationFrame=requestAnimationFrame(drawWave);}
+  const mic=(capture?.stream||capture?.nativeLive)?txMeter:0;
+  const rx=performance.now()-rxTime<250?rxMeter:0;
+  if(mic||rx)wakeWave();
+  for(const [meter,level,name] of [['input',mic,'tx'],['output',rx,'rx']]){
+    const percent=Math.round(level*100)+'%';
+    const field=$(meter+'MeterText');
+    if(field.textContent!==percent){
+      field.textContent=percent;
+      $(meter+'Meter').style.width=percent;
+      $(name+'LevelText').textContent=percent.padStart(3,'0');
+    }
+  }
+  if(currentPage!=='radio'||drawWave.offscreen)return;
+  const canvas=$('voiceCanvas'),rect=canvas.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.max(300,Math.floor(rect.width*dpr)),h=Math.max(100,Math.floor(rect.height*dpr));
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+  const ctx=canvas.getContext('2d'),mid=h/2;
+  ctx.clearRect(0,0,w,h);
+  function draw(amp,color,phase,offset){
+    ctx.beginPath();
+    if(!amp){ctx.moveTo(0,mid+offset);ctx.lineTo(w,mid+offset);}
+    else for(let x=0;x<w;x+=Math.max(2,Math.floor(w/400))){
+      const envelope=.22+Math.sin(x/w*Math.PI)*.78;
+      const noise=Math.sin(x*.035+frame*.12+phase)*.36+Math.sin(x*.081-frame*.073+phase)*.21+
+        Math.sin(x*.014+frame*.05)*.2+Math.sin(x*.16+frame*.2+phase)*.12;
+      const y=mid+offset+noise*amp*h*.75*envelope;
+      if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    }
+    ctx.strokeStyle=color;ctx.lineWidth=Math.max(1.3,dpr*1.3);
+    ctx.shadowBlur=7*dpr;ctx.shadowColor=color;ctx.stroke();ctx.shadowBlur=0;
+  }
+  draw(mic,transmitting?'#ff8791':'#62e4c7',0,-h*.08);
+  draw(rx,'#69aaff',2.1,h*.09);
+  ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(w,mid);ctx.strokeStyle='rgba(102,142,162,.14)';ctx.lineWidth=1;ctx.stroke();
+  frame++;
+}
 function syncUi(){updateOperatorCards();syncGainLabels();syncRecordingUI();updateRadioContext();updateConnectionUI();applyTheme();applyLanguage();renderWeatherSummary();}
 
 let radioIdentityLookupBusy=false;
@@ -2455,8 +2506,8 @@ function bindEvents(){
     lookupBrandMeisterProfile(false);
   };
   $('saveAccounts').onclick=saveAccounts;syncAccountInputs();$('lookupRadioIdentity').onclick=()=>lookupRadioIdentity(false);$('identityLookupQuery').addEventListener('change',persist);for(const id of ['accountCallsign','accountDmrId','accountEssid','accountTgid','mycall','urcall','rptr1','rptr2','userText'])$(id).addEventListener('input',()=>{updateOperatorCards();});
-  $('serverSearch').addEventListener('input',renderServers);$('qsoFilters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;qsoFilter=b.dataset.filter;$all('#qsoFilters button').forEach(x=>x.classList.toggle('selected',x===b));renderQso();});$('qsoSearch').addEventListener('input',renderQso);$('exportQso').onclick=exportCsv;
-  $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=exportLogs;$('saveRetentionPolicy').onclick=saveRetentionPolicy;
+  $('serverSearch').addEventListener('input',renderServers);$('qsoFilters').addEventListener('click',e=>{const b=e.target.closest('button[data-filter]');if(!b)return;qsoFilter=b.dataset.filter;$all('#qsoFilters button').forEach(x=>x.classList.toggle('selected',x===b));renderQso();});$('qsoSearch').addEventListener('input',renderQso);$('exportQso').onclick=()=>exportReport('qso');
+  $('logTabs').addEventListener('click',e=>{const b=e.target.closest('button[data-log]');if(!b)return;activeLog=b.dataset.log;$all('#logTabs button').forEach(x=>x.classList.toggle('selected',x===b));renderLogs();});$('logSearch').addEventListener('input',renderLogs);$('exportLogs').onclick=()=>exportReport('log');$('saveRetentionPolicy').onclick=saveRetentionPolicy;
   $('pluginSource').addEventListener('change',()=>{syncPluginSource();persist();});$('pluginUrl').addEventListener('input',syncPluginSource);$('downloadPlugin').onclick=pluginDownload;$('checkPlugins').onclick=()=>runPluginUpdate('manual');$('scanVocoder').onclick=()=>{addPluginLog('USB 声码器扫描暂未接入。','WARN');toast('暂不支持 USB 声码器扫描','warn');};$all('[data-plugin]').forEach(b=>b.onclick=()=>showModal(`<span class="eyebrow">COMPONENT INFORMATION</span><h2>${b.dataset.plugin}</h2><p>${b.dataset.plugin==='MBE'?'MBE / AMBE 软件声码器，适用于 DMR、D-STAR、P25、NXDN 等模式。':'Codec2 开源语音编解码器，用于 M17 模式。'}</p><div class="credential-note">当前仅展示组件信息。加载前需核对组件许可证、目标 ABI、签名与 SHA-256 后才能加载。</div><div class="modal-actions" style="margin-top:16px"><button class="primary-button" id="closeComponent">关闭</button></div>`));
   $('allowApproximate').onclick=()=>{
     $('acceptCoarse').checked=true;
@@ -2528,9 +2579,9 @@ async function loadDeviceResources(){
 
 function initClock(){
   const tick=()=>{
-    $('clock').textContent=now();
+    if(!document.hidden)$('clock').textContent=now();
     if(!activeQsoSession)return;
-    paintQsoTimes();
+    if(!document.hidden&&(currentPage==='qso'||$('qsoTalkTimeline')))paintQsoTimes();
     if(Date.now()-(activeQsoSession.lastSeenMs||0)>=30000)persistActiveQsoSession();
   };
   tick();setInterval(tick,1000);

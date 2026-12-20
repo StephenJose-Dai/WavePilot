@@ -90,10 +90,12 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p class="lead">使用纯血鸿蒙的手机和平板共用一个 ARM64 原生 HAP。旧版鸿蒙兼容 APK 仅适用于支持 Android 应用的系统。</p>
 <p><a href="index.html?device=HarmonyNext#downloads">鸿蒙 NEXT · 手机 / 平板通用 · HAP</a></p>
 <div class="callout">如果下载页提供官方安装链接，点开后按系统提示安装。如果只有 Unsigned HAP，请联系维护者登记设备，由维护者签名并通过 USB 安装。直接打开未签名的文件无法安装。调试资格到期后可能需要重新签名。</div>
-<p>鸿蒙版随构建配置启用高德、天地图及卫星影像。未设置密钥时显示简洁定位图。可通过系统文件选择器导出通联 CSV、系统日志和已结束的分段录音。首次启动时请允许定位和麦克风，只有发射时才采音。</p>
+<p>鸿蒙版随构建配置启用高德、天地图及卫星影像。未设置密钥时显示简洁定位图。可通过系统文件选择器导出通联表格、系统日志和已结束的分段录音。首次启动时请允许定位和麦克风，只有发射时才采音。</p>
 </article>
 <article id="android">
 <h2>安装 Android 手机和平板版</h2>
+<p>需要锁屏收听时，先连接电台。首次连接可允许通知，点接收通知即可返回控制台。若锁屏后仍断开，打开「权限查看 → 锁屏接收设置」，在应用电量管理中允许后台运行。强行停止应用会结束接收，锁屏不会开启麦克风。</p>
+
 <p>鸿蒙设备仅在系统支持安装 APK 时可选用手机或平板通用版。此下载不适用于只支持原生鸿蒙应用的系统。</p>
 <p class="lead">适用于 Android 7.0 及以上。先选 <a href="index.html?device=Android#downloads">Android 手机</a> 或 <a href="index.html?device=AndroidPad#downloads">Android 平板</a>。不确定处理器时，选通用版。</p>
 <table><thead><tr><th>包名中的标识</th><th>适用设备</th></tr></thead><tbody><tr><td>arm64-v8a</td><td>常见 64 位 ARM 手机及平板</td></tr><tr><td>armeabi-v7a</td><td>32 位 ARM 系统</td></tr><tr><td>x86 / x86_64</td><td>对应 32 或 64 位 Intel 设备与模拟器</td></tr><tr><td>universal</td><td>包含上述四种原生库</td></tr></tbody></table>
@@ -124,6 +126,8 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="log">
 <h2>实时字段与通联记录</h2>
+<p>在「通联记录」或「系统日志」选择 CSV、XLS 或 XLSX，再点导出。系统日志还支持 TXT。通联表包含已保存的会话及每段发言，日志表包含四类日志。表格和日志是明文，请妥善保管。</p><p>桌面版保存到系统下载目录的 WavePilot/Exports，重名自动编号。Android 和鸿蒙请在系统窗口选择文件夹并确认保存。iPhone 和 iPad 请在「文件」的本机应用目录中打开 WavePilot/Exports。取消或失败时不会提示已保存。</p>
+
 <h3>查找录音</h3><p>在「音频与设备」开启自动录音，选择 TX 本机发射、RX 对方接收或两者。每次发言生成单独的 8 kHz 单声道文件，可选 WAV PCM 16 位（默认）、FLAC 无损压缩、AIFF PCM 16 位或 WAV G.711 μ-law。文件名包含日期时间、目标 ID、方向、呼号、台站 ID、序号和会话编号后缀。呼号尚未解析时以 ID 区分。可在通联详情及 CSV 中查看路径。</p>
 <p>在「音频与设备」可查看实际完整路径，用「恢复默认目录」重新按安装位置选择。Windows 和 Linux 默认保存到程序旁的 Recordings，无法写入时改用应用数据目录。macOS、手机和平板默认使用应用数据下的 Recordings。在「权限查看 → 检测存储和录音目录」查看路径。录音及导出文件未经加密，录制前请取得必要同意。</p>
 <p class="lead">一段连接可以有多位台站轮流发言。打开详情，拖动右侧滚动条或用翻页按钮查看发言。「最早」和「最新」可跳至两端。「全部展开」和「全部收起」一次操作整条发言时间轴。点击一行展开坐标、设备及录音路径，点「会话资料与参与台站」查看汇总。</p>
@@ -131,7 +135,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p>在控制台查看实时字段。无上报时显示空值或破折号。DMR 帧序号随发言变化，结束时保留最后一次有效值。</p>
 <figure><a href="web/log.png"><img loading="lazy" src="web/log.png" alt="按协议和 ID 筛选历史会话"></a></figure>
 <h3>查找、展开、导出</h3>
-<ol><li>打开「通联记录」，按协议筛选，输入呼号或 ID。列表显示会话最近一段发言。</li><li>点击详情，按参与台站和时间线查看各段 RX / TX、时长、目标和网关。多人轮流发言时无须为每个呼号重新连接。</li><li>点击导出 CSV。浏览器或系统支持下载时，选择保存位置。移动端 WebView 的导出能力取决于平台，卸载前请确认文件可以打开。</li></ol>
+<ol><li>打开「通联记录」，按协议筛选，输入呼号或 ID。列表显示会话最近一段发言。</li><li>点击详情，按参与台站和时间线查看各段 RX / TX、时长、目标和网关。多人轮流发言时无须为每个呼号重新连接。</li></ol>
 <figure><a href="web/segments.png"><img loading="lazy" src="web/segments.png" alt="参与台站与分段时间轴"></a></figure>
 </article>
 <article id="location">
@@ -165,10 +169,13 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="updates">
 <h2>软件更新</h2>
+<p>更新清单可从项目发布页、仓库和 jsDelivr 获取。安装包直连较慢或中断时会尝试公共加速线路，切换后从头下载。加速服务可见出口 IP 和公开的安装包地址。客户端会校验安装包，校验不通过的文件无法安装。</p>
+
 <p>进入「关于软件 → 软件更新」。启动后自动检查默认开启，前台运行期间每 6 小时检查一次。也可以随时点击「检查更新」。声码器插件使用独立设置。</p>
 <figure><a href="web/about.png"><img loading="lazy" src="web/about.png" alt="关于软件中的主程序更新设置"></a><figcaption>在「软件更新」中核对关联仓库并检查更新。</figcaption></figure>
-<p>发现新版时可查看更新说明。选择「稍后再说」后，本次运行不重复自动提示同一版本。选择「现在更新」后才开始下载或打开对应页面。</p>
-<ul><li>启用 Tauri 验签的桌面版先下载校验，成功后会断开会话并开始安装，请在通联结束后更新。</li><li>其余桌面版与 Android 通过系统下载并安装。Android 应保持相同应用系列与签名。</li><li>iPhone 和 iPad 请使用原来的个人签名或登记设备的安装渠道。</li></ul>
+<p>选择「下载更新」后，可以看到进度、下载速度、已下载量和总大小。「后台下载」会收起弹窗，通联可以继续。在「关于软件」可以重新打开进度窗口。取消后重试会从头下载。</p>
+<p>校验通过后，选择安装方式再确认。仅保存安装包可以保留当前通联，桌面端保存到下载目录下的 WavePilot 文件夹。覆盖安装会先保存通联记录并断开连接。</p>
+<ul><li>Windows 安装版可覆盖当前版本，也可打开安装向导选择目录。免安装版请解压 ZIP。</li><li>开启更新验签的 macOS 版本可覆盖安装，其他版本可打开 DMG。Linux 可打开系统支持的安装包，AppImage 保存后需赋予执行权限。</li><li>Android 手机和平板可另存 APK，或交给系统安装。若提示允许安装此来源，授权后返回并再次点击「继续安装」。应用标识与签名须和已安装版本一致。</li><li>iPhone、iPad 和原生鸿蒙支持下载并保存 IPA 或 HAP。未签名的文件需先签名，已签名文件仍需匹配设备和分发渠道。</li></ul>
 </article>
 <article id="help">
 <h2>常见问题</h2>

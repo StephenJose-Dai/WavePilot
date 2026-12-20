@@ -19,9 +19,21 @@ struct Link {
     cancel: AtomicBool,
     input: Mutex<Input>,
     events: Mutex<VecDeque<Value>>,
+    speaker: Mutex<Option<VecDeque<i16>>>,
 }
 impl Link {
-    fn emit(&self, event: &str, data: Value) {
+    fn emit(&self, event: &str, mut data: Value) {
+        if event == "pcm" {
+            if let Ok(mut audio) = self.speaker.lock() {
+                if let (Some(q), Some(samples)) = (audio.as_mut(), data["samples"].as_array()) {
+                    q.extend(samples.iter().filter_map(|v| v.as_i64().map(|s| s as i16)));
+                    while q.len() > 3840 {
+                        q.pop_front();
+                    }
+                    data["nativePlayback"] = true.into();
+                }
+            }
+        }
         if let Ok(mut queue) = self.events.lock() {
             if queue.len() >= 128 {
                 queue.pop_front();
@@ -109,6 +121,7 @@ fn dispatch(v: &Value, base: &Path) -> Result<Value, String> {
                 cancel: AtomicBool::new(false),
                 input: Mutex::default(),
                 events: Mutex::default(),
+                speaker: Mutex::default(),
             });
             if let Some(previous) = current.take() {
                 previous.cancel.store(true, Ordering::Release);
@@ -131,6 +144,20 @@ fn dispatch(v: &Value, base: &Path) -> Result<Value, String> {
                 })
                 .map_err(|e| e.to_string())?;
             *current = Some(active);
+        }
+        "background_audio" => {
+            if let Some(link) = current.as_ref() {
+                *link.speaker.lock().map_err(|_| "扬声器忙")? =
+                    (a["enabled"] == true).then(VecDeque::new);
+            }
+        }
+        "pull_audio" => {
+            if let Some(link) = current.as_ref() {
+                if let Some(q) = link.speaker.lock().map_err(|_| "扬声器忙")?.as_mut() {
+                    return Ok(json!(q.drain(..).collect::<Vec<_>>()));
+                }
+            }
+            return Ok(json!([]));
         }
         "poll" => {
             let Some(active) = current.as_ref() else {

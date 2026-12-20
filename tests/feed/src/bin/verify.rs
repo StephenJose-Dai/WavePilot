@@ -2,6 +2,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
+use sha2::{Digest, Sha256};
 use serde_json::Value;
 use std::{collections::BTreeSet, env, fs, path::Path};
 use wavepilot_feed_tests::{evaluate, normalize};
@@ -74,7 +75,17 @@ fn main() {
         manifest["appleSigning"],
         if adhoc { "ad-hoc" } else { "unsigned" }
     );
+    for (name, meta) in manifest["artifacts"].as_object().expect("no file checksums") {
+        let path = dir.join(name);
+        assert_eq!(path.parent(), Some(dir));
+        let mut package = fs::File::open(&path).unwrap();
+        assert_eq!(meta["size"], package.metadata().unwrap().len());
+        let mut hash = Sha256::new();
+        std::io::copy(&mut package, &mut hash).unwrap();
+        assert_eq!(meta["sha256"], format!("{:x}", hash.finalize()));
+    }
     for (target, file) in downloads {
+        assert!(manifest["artifacts"][file.as_str().unwrap()].is_object());
         let offer = evaluate(
             &manifest,
             &repo,
@@ -84,6 +95,7 @@ fn main() {
         )
         .expect("client rejected manifest");
         assert_eq!(offer["status"], "new");
+        assert!(offer["size"].is_u64() && offer["sha256"].is_string());
         assert_eq!(offer["version"], version.to_string());
         assert!(dir.join(file.as_str().unwrap()).is_file());
         let current = evaluate(&manifest, &repo, target, &version, public.is_some()).unwrap();

@@ -255,8 +255,8 @@ python tests/site.py
 原生 HAP 默认参与构建，输出手机和平板通用的待签名开发预览包。请先查看[鸿蒙和 Apple 安装指南](docs/HARMONY-NEXT.md)。
 
 全选生成 36 个包，包括 3 个 EXE、3 个免安装 ZIP、1 个 DMG、10 个 Android APK、2 个鸿蒙兼容 APK、1 个原生鸿蒙开发预览 HAP、2 个 IPA 和 14 个 Linux 包（4 DEB、4 RPM、4 AppImage、2 玲珑 UAB）。每包附同名 .sha256，保留 SHA256SUMS.txt、latest.json 和签名更新所需的 .sig、macOS .app.tar.gz。源码使用 GitHub 自动生成的 Source code (zip)。
-- 客户端在「关于软件 → 软件更新」检查更新，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。确认更新后才会下载或打开对应页面。
-- 开启桌面更新签名后，程序在安装前验证版本与签名。未配置时，用户通过系统下载安装。Android 使用同一签名升级，iPhone 与 iPad 仍需按签名渠道处理。
+- 客户端在「关于软件 → 软件更新」检查更新，启动后检查并在运行期间每 6 小时重查。自动检查可关闭，也可手动触发。点击「下载更新」即可在应用内查看进度、下载速度和已下载量、总大小。下载时可以继续通联，也可以取消并重试。
+- 校验通过后再选择操作。Windows 安装版支持覆盖安装、打开安装向导或仅保存。Android 可以交给系统确认更新或另存 APK。macOS、Linux 和免安装版按包格式提供可用选项。iPhone、iPad 和原生鸿蒙可保存安装包，安装仍需匹配的签名和分发渠道。
 - 下载中心和手册使用 GitHub Pages。首次在 **Settings → Pages → Deploy from a branch** 选择默认分支和 `/docs` 目录。下载页从 GitHub 的 Latest Release 读取实际附件，不需要维护下载 URL。
 
 ## Star 趋势

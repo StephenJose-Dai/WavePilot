@@ -1,0 +1,83 @@
+import { audio } from '@kit.AudioKit';
+import radio from 'libwavepilot.so';
+
+class AudioReply {
+  value: number[] = [];
+}
+
+// In the background, read decoded audio independently of ArkWeb's JS timers.
+export class Receiver {
+  volume: number = 1;
+  private timer: number = -1;
+  private folder: string = '';
+  private renderer?: audio.AudioRenderer;
+  private samples: number[] = [];
+  private generation: number = 0;
+  private opening: boolean = false;
+  private last: number = 0;
+
+  start(folder: string): void {
+    if (this.timer !== -1) return;
+    this.folder = folder;
+    radio.dispatch('{"cmd":"background_audio","args":{"enabled":true}}', folder);
+    this.timer = setInterval(() => { this.tick(); }, 40);
+  }
+
+  stop(): void {
+    if (this.timer === -1) return;
+    clearInterval(this.timer);
+    this.timer = -1;
+    radio.dispatch('{"cmd":"background_audio","args":{"enabled":false}}', this.folder);
+    this.close();
+  }
+
+  private close(): void {
+    this.generation++;
+    this.samples = [];
+    const previous = this.renderer;
+    this.renderer = undefined;
+    if (previous) previous.release().catch(() => {});
+  }
+
+  private tick(): void {
+    const response: AudioReply = JSON.parse(radio.dispatch('{"cmd":"pull_audio"}', this.folder));
+    const frames = response.value;
+    if (frames && frames.length && this.volume > 0) {
+      for (let i = 0; i < frames.length; i++) {
+        this.samples.push(Math.round(32767 * Math.tanh(frames[i] * this.volume / 16384)));
+      }
+      if (this.samples.length > 3840) this.samples.splice(0, this.samples.length - 2880);
+      this.last = Date.now();
+      if (!this.renderer && !this.opening) this.open(this.generation).catch(() => { this.close(); });
+    } else if (this.renderer && Date.now() - this.last > 1200) {
+      this.close();
+    }
+  }
+
+  private async open(generation: number): Promise<void> {
+    this.opening = true;
+    try {
+      const output = await audio.createAudioRenderer({
+        streamInfo: {
+          samplingRate: audio.AudioSamplingRate.SAMPLE_RATE_8000, channels: audio.AudioChannel.CHANNEL_1,
+          sampleFormat: audio.AudioSampleFormat.SAMPLE_FORMAT_S16LE, encodingType: audio.AudioEncodingType.ENCODING_TYPE_RAW
+        },
+        rendererInfo: { usage: audio.StreamUsage.STREAM_USAGE_MUSIC, rendererFlags: 0 }
+      });
+      if (generation !== this.generation) {
+        await output.release();
+        return;
+      }
+      this.renderer = output;
+      output.on('writeData', (buffer: ArrayBuffer) => {
+        const pcm = new Int16Array(buffer);
+        pcm.fill(0);
+        if (generation === this.generation) pcm.set(this.samples.splice(0, pcm.length));
+        return audio.AudioDataCallbackResult.VALID;
+      });
+      await output.start();
+    } finally {
+      this.opening = false;
+    }
+  }
+}

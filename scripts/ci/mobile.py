@@ -19,8 +19,8 @@ APPLE = NATIVE/'gen/apple'
 def android_init():
     manifest=ANDROID/'app/src/main/AndroidManifest.xml'
     xml=manifest.read_text()
-    permissions=('ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO',
-                 'MODIFY_AUDIO_SETTINGS','ACCESS_NETWORK_STATE')
+    permissions=('FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK','WAKE_LOCK','POST_NOTIFICATIONS','ACCESS_FINE_LOCATION','ACCESS_COARSE_LOCATION','RECORD_AUDIO',
+                 'MODIFY_AUDIO_SETTINGS','ACCESS_NETWORK_STATE','REQUEST_INSTALL_PACKAGES')
     lines=[f'    <uses-permission android:name="android.permission.{p}" />' for p in permissions
            if 'android.permission.'+p+'"' not in xml]
     require('<application' in xml, 'Missing Android application')
@@ -28,7 +28,24 @@ def android_init():
     # Restored data cannot be opened without this installation's Android Keystore key.
     xml=re.sub(r'\s+android:allowBackup="[^"]+"','',xml)
     xml=xml.replace('<application','<application android:allowBackup="false"',1)
+    if '.wavepilot.update"' not in xml:
+        provider = """    <provider android:name=".WavePilotUpdateProvider"
+            android:authorities="${applicationId}.wavepilot.update"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/wavepilot_update" />
+        </provider>
+    """
+        require('</application>' in xml, 'No Android application closing tag')
+        xml=xml.replace('</application>',provider+'</application>',1)
+    if '.WavePilotRadioService' not in xml:
+        xml=xml.replace('</application>', '''<service android:name=".WavePilotRadioService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback" android:stopWithTask="true" />
+    </application>''',1)
     manifest.write_text(xml)
+    update_paths=manifest.parent/'res/xml/wavepilot_update.xml'
+    update_paths.parent.mkdir(parents=True,exist_ok=True)
+    update_paths.write_text('<paths><cache-path name="updates" path="WavePilotUpdates/" /></paths>')
     strings=manifest.parent/'res/values/strings.xml'
     labels,count=re.subn(r'(<string name="(?:app_name|main_activity_title)">).*?(</string>)',
                          r'\g<1>频航WavePilot\g<2>',strings.read_text(encoding='utf8'))
@@ -42,7 +59,9 @@ def android_init():
     require(anchor in source,'Unexpected Android entry point')
     if 'private val askAudio' not in source:
         methods=Path(__file__).with_name('access.kt.inc').read_text()
-        activity.write_text(source.replace(anchor,anchor+'\n'+methods))
+        activity.write_text(source.replace(anchor,anchor+'\n'+methods)+
+                            '\nclass WavePilotUpdateProvider : androidx.core.content.FileProvider()\n'+
+                            Path(__file__).with_name('radio-service.kt.inc').read_text())
 
     gradle=ANDROID/'app/build.gradle.kts'
     build=gradle.read_text()
@@ -141,7 +160,8 @@ def apple_init(device):
     infos=list(APPLE.glob('*_iOS/Info.plist'))
     require(len(infos)==1,'No generated iOS plist')
     info=plistlib.loads(infos[0].read_bytes())
-    info.update(CFBundleDisplayName='频航WavePilot',NSMicrophoneUsageDescription='仅点击开始发射时采集电台语音。',
+    info.update(UIBackgroundModes=["audio"],UIFileSharingEnabled=True,LSSupportsOpeningDocumentsInPlace=True,
+        CFBundleDisplayName='频航WavePilot',NSMicrophoneUsageDescription='仅点击开始发射时采集电台语音。',
         NSLocationWhenInUseUsageDescription='用于显示本机电台位置、距离与当地天气。',
         NSLocalNetworkUsageDescription='用于连接用户配置的局域网电台节点。')
     infos[0].write_bytes(plistlib.dumps(info))

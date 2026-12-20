@@ -142,6 +142,7 @@ def radio(browser):
     window.WaveDevice={postMessage(raw){
       const {id,cmd,device}=JSON.parse(raw);
       phoneOps.push(cmd);
+      if(cmd==='radioService')(window.serviceOps??=[]).push(JSON.parse(raw).action);
       if(cmd==='authorize')grant='fine';
       if(cmd==='start')window.chosen=device;
       const value=cmd==='volume'?{total:128*2**30,available:71*2**30}:
@@ -183,7 +184,8 @@ def radio(browser):
         check(all(x>=78 and y>=32 and end<=w+1 for x,y,end in dims) and dims[2][0]>=95,
               'DMR control geometry '+str(w)+' '+str(dims))
     p.evaluate("$('tgidInput').value='46001';$('connectButton').click()")
-    wait_ui(p,"connecting")
+    wait_ui(p,"connecting&&ops.some(o=>o[0]==='start_link')")
+    check(p.evaluate("serviceOps.includes('start')&&!capture"),"foreground reception starts without capturing microphone")
     p.evaluate("handleLink({event:'online',token:linkToken,data:{dmrAudio:true}});$('pttButton').click()")
     wait_ui(p,"ops.filter(([n,a])=>n==='dmr_pcm'&&a.pcm.length===480).length>=3")
     check(p.evaluate("""chosen==='android:7'&&capture.nativeLive&&capture.frames.length<=5&&
@@ -205,6 +207,7 @@ def radio(browser):
     p.evaluate("handleLink({event:'online',token:linkToken,data:{dmrAudio:true}});failLink('网络不可达',linkToken)")
     wait_ui(p,"pendingRecovery")
     p.evaluate("$('connectButton').click();dispatchEvent(new Event('online'))")
+    check(p.evaluate("serviceOps.includes('stop')"),"manual disconnect releases foreground service")
     check(p.evaluate("!pendingRecovery&&!connecting&&!capture&&!transientLinkFailure('RPTK 密码校验被拒绝')"),
           'explicit cancellation, no re-key or authentication loop')
     p.evaluate("grant='prompt';dispatchEvent(new Event('focus'))")

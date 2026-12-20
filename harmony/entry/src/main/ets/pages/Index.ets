@@ -1,3 +1,6 @@
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { wantAgent } from '@kit.AbilityKit';
+import { Receiver } from '../Receiver';
 import { util } from '@kit.ArkTS';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
@@ -37,6 +40,7 @@ async function writeAll(fd: number, bytes: ArrayBuffer): Promise<void> {
 }
 
 class Args {
+  size: number = 0;
   useSaved: boolean = false;
   content: string = '';
   name: string = '';
@@ -83,12 +87,41 @@ struct Index {
   private db: Vault = new Vault();
   private mic: Mic = new Mic();
   private gnssReceiver: PositionReceiver = new PositionReceiver();
+  private receiver: Receiver = new Receiver();
+  private backgroundLink: boolean = false;
+
+  async reserveAudio(): Promise<void> {
+    if (this.backgroundLink) return;
+    try {
+      const target = await wantAgent.getWantAgent({
+        wants: [{ bundleName: this.ctx.abilityInfo.bundleName, abilityName: 'EntryAbility' }],
+        actionType: wantAgent.OperationType.START_ABILITY, requestCode: 741,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      });
+      await backgroundTaskManager.startBackgroundRunning(this.ctx,
+        backgroundTaskManager.BackgroundMode.AUDIO_PLAYBACK, target);
+      this.backgroundLink = true;
+    } catch (_) {
+      this.port?.postMessageEvent('{"backgroundUnavailable":true}');
+    }
+  }
+
+  releaseAudio(): void {
+    this.receiver.stop();
+    if (this.backgroundLink) {
+      this.backgroundLink = false;
+      backgroundTaskManager.stopBackgroundRunning(this.ctx).catch(() => {});
+    }
+  }
+
   private active: string = '';
   private pending: number = 0;
   @StorageLink('foreground') @Watch('foregroundChanged') foreground: boolean = true;
 
   foregroundChanged(): void {
+    if (this.foreground) this.receiver.stop();
     if (!this.foreground) {
+      if (this.active) this.receiver.start(this.ctx.filesDir);
       this.gnssReceiver.stop();
       this.mic.stop().catch(() => {});
       this.port?.postMessageEvent('{"background":true}');
@@ -96,6 +129,8 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.releaseAudio();
+    this.stopTransfer?.();
     this.gnssReceiver.stop();
     this.port?.close();
     this.port = undefined;
@@ -139,6 +174,9 @@ struct Index {
         if (!/^[a-zA-Z0-9-]+\.(txt|csv)$/.test(a.query)) throw Error('无效目录');
         url = 'https://www.dudetronics.com/ar-dns/' + a.query;
         break;
+      case 'rawfeed': url = 'https://raw.githubusercontent.com/StephenJose-Dai/WavePilot/wavepilot-updates/latest.json'; break;
+      case 'cdnfeed': url = 'https://cdn.jsdelivr.net/gh/StephenJose-Dai/WavePilot@wavepilot-updates/latest.json'; break;
+      case 'manifest': url = 'https://github.com/StephenJose-Dai/WavePilot/releases/latest/download/latest.json'; break;
       case 'release': url = 'https://api.github.com/repos/StephenJose-Dai/WavePilot/releases/latest'; break;
       case 'ipv4': url = 'https://api.ipify.org'; break;
       case 'ipv6': url = 'https://api6.ipify.org'; break;
@@ -187,21 +225,178 @@ struct Index {
     }
   }
 
-  async exportFile(a: Args): Promise<string> {
-    const recording = /^WP-[a-zA-Z0-9_-]{1,147}\.(flac|aiff|wav)$/.test(a.name);
-    if (!recording && !['WavePilot-QSO-and-Talkspurts.csv', 'WavePilot-system-logs.txt'].includes(a.name)) {
-      throw Error('无效的导出名称');
+  private stopTransfer?: () => void;
+  private readyFile: string = '';
+
+  async fetchPackage(a: Args): Promise<string> {
+    if (this.stopTransfer) throw Error('正在下载更新');
+    if (!/^\d{2}\.\d{2}\.\d{2}\.\d{4}$/.test(a.query) ||
+        a.name !== 'WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-' + a.query + '.hap' ||
+        !/^[0-9a-f]{64}$/.test(a.value ?? '') || !(a.offset > 0 && a.offset < 2147483648)) {
+      throw Error('更新清单无效');
     }
-    const path = this.ctx.filesDir + '/Recordings/' + a.name;
-    if (recording && !await fs.access(path)) throw Error('未找到录音文件');
+    const relay = a.service === 'fast1' ? 'https://gh-proxy.com/' : a.service === 'fast2' ? 'https://ghfast.top/' : '';
+    const route = a.service === 'fast1' ? '加速 1' : a.service === 'fast2' ? '加速 2' : '直连';
+    const url = relay + 'https://github.com/StephenJose-Dai/WavePilot/releases/download/v' + a.query + '/' + a.name;
+    const path = this.ctx.cacheDir + '/wavepilot-update.hap';
+    const req = http.createHttp();
+    let cancelled = false;
+    const started = Date.now();
+    let received = 0;
+    let last = Date.now();
+    let before = 0;
+    const report = (phase: string): void => {
+      const now = Date.now();
+      if (phase === 'download' && now - last < 200) return;
+      const speed = (received - before) * 1000 / Math.max(1, now - last);
+      this.port?.postMessageEvent(JSON.stringify({ progress: { version: a.query,
+        phase: phase, route: route, downloaded: received, total: a.offset, speed: speed } }));
+      before = received;
+      last = now;
+    };
+    this.readyFile = '';
+    this.stopTransfer = (): void => { cancelled = true; };
+    try {
+      const out = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      try {
+        if (cancelled) throw Error('已取消下载');
+        await new Promise<void>((resolve, reject) => {
+          let closed = false;
+          let ended = false;
+          let ok = false;
+          const finish = (problem: string): void => {
+            if (closed) return;
+            if (problem.length > 0) {
+              closed = true;
+              reject(new Error(problem));
+            } else if (ok && ended) {
+              closed = true;
+              resolve();
+            }
+          };
+          this.stopTransfer = (): void => { cancelled = true; finish('已取消下载'); };
+          req.on('dataReceive', (chunk: ArrayBuffer) => {
+            if (closed || cancelled) return;
+            try {
+              if (received + chunk.byteLength > a.offset || fs.writeSync(out.fd, chunk) !== chunk.byteLength) {
+                finish('更新包大小不符或写入失败');
+                return;
+              }
+              received += chunk.byteLength;
+              if (a.service !== 'fast2' && received < 131072 && Date.now() - started > 10500) {
+                finish('下载线路过慢');
+                return;
+              }
+              report('download');
+            } catch (_) { finish('写入更新包失败'); }
+          });
+          req.on('dataEnd', () => { ended = true; finish(''); });
+          req.requestInStream(url, { method: http.RequestMethod.GET, usingCache: false,
+            connectTimeout: 4200, readTimeout: 9000 }).then((code: number) => {
+            ok = code === 200;
+            finish(ok ? '' : '下载失败 · HTTP ' + code);
+          }).catch(() => { finish('下载更新失败，请检查网络'); });
+        });
+      } finally {
+        req.destroy();
+        await fs.close(out);
+      }
+      if (received !== a.offset) throw Error('下载不完整');
+      report('verify');
+      const md = cryptoFramework.createMd('SHA256');
+      const input = await fs.open(path, fs.OpenMode.READ_ONLY);
+      try {
+        const buffer = new ArrayBuffer(131072);
+        while (!cancelled) {
+          const n = await fs.read(input.fd, buffer);
+          if (n === 0) break;
+          await md.update({ data: new Uint8Array(buffer, 0, n) });
+        }
+      } finally {
+        await fs.close(input);
+      }
+      const hash = (await md.digest()).data;
+      let sha = '';
+      for (let i = 0; i < hash.length; ++i) sha += hash[i].toString(16).padStart(2, '0');
+      if (cancelled) throw Error('已取消下载');
+      if (sha !== a.value) throw Error('安装包校验失败');
+      this.readyFile = a.name;
+      return JSON.stringify({ status: 'ready', file: a.name, size: received });
+    } finally {
+      if (!this.readyFile && await fs.access(path)) await fs.unlink(path).catch(() => {});
+      this.stopTransfer = undefined;
+    }
+  }
+
+  async savePackage(a: Args): Promise<string> {
+    if (!this.readyFile || a.name !== this.readyFile) throw Error('请先下载更新');
     const options = new picker.DocumentSaveOptions();
     options.newFileNames = [a.name];
     const files = await new picker.DocumentViewPicker(this.ctx).save(options);
     if (!files.length) return 'false';
     const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
     try {
-      if (recording) await fs.copyFile(path, out.fd);
-      else await writeAll(out.fd, new util.TextEncoder().encodeInto(a.content).buffer as ArrayBuffer);
+      await fs.copyFile(this.ctx.cacheDir + '/wavepilot-update.hap', out.fd);
+    } finally {
+      await fs.close(out);
+    }
+    return JSON.stringify(a.name);
+  }
+
+  async report(a: Args): Promise<string> {
+    if (!/^[0-9a-f]{32}$/.test(a.id) || !/^WavePilot-(QSO-and-Talkspurts|system-logs)\.(csv|xls|xlsx|txt)$/.test(a.name)
+      || a.size <= 0 || a.size > 2147483647 || a.content.length > 131072) throw Error('无效的导出请求');
+    const path = this.ctx.cacheDir + '/WP-' + a.id + '.part';
+    if (a.op === 'clear') {
+      if (await fs.access(path)) await fs.unlink(path);
+      return 'true';
+    }
+    if (a.offset !== 0 && (await fs.stat(path)).size !== a.offset) throw Error('分块顺序异常');
+    if (a.op === 'write') {
+      const bytes = new util.Base64Helper().decodeSync(a.content);
+      if (!bytes.length || bytes.length + a.offset > a.size) throw Error('数据长度异常');
+      const tmp = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY |
+        (a.offset ? fs.OpenMode.APPEND : fs.OpenMode.TRUNC));
+      try {
+        await writeAll(tmp.fd, bytes.buffer as ArrayBuffer);
+      } finally {
+        await fs.close(tmp);
+      }
+      return 'true';
+    }
+    if (a.op !== 'finish' || a.offset !== a.size) throw Error('文件尚未写完');
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [a.name];
+    const files = await new picker.DocumentViewPicker(this.ctx).save(options);
+    if (!files.length) return 'false';
+    const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      await fs.copyFile(path, out.fd);
+      await fs.fsync(out.fd);
+      if ((await fs.stat(out.fd)).size !== a.size) throw Error('文件未完整保存');
+    } finally {
+      await fs.close(out);
+    }
+    return JSON.stringify(a.name);
+  }
+
+  async exportFile(a: Args): Promise<string> {
+    const recording = /^WP-[a-zA-Z0-9_-]{1,147}\.(flac|aiff|wav)$/.test(a.name);
+    if (!recording) {
+      throw Error('无效的导出名称');
+    }
+    const path = this.ctx.filesDir + '/Recordings/' + a.name;
+    if (!await fs.access(path)) throw Error('未找到录音文件');
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [a.name];
+    const files = await new picker.DocumentViewPicker(this.ctx).save(options);
+    if (!files.length) return 'false';
+    const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      const length = (await fs.stat(path)).size;
+      await fs.copyFile(path, out.fd);
+      await fs.fsync(out.fd);
+      if (length <= 0 || (await fs.stat(out.fd)).size !== length) throw Error('录音未完整导出');
     } finally {
       await fs.close(out);
     }
@@ -283,15 +478,16 @@ struct Index {
       case 'has_secret': return JSON.stringify((await this.db.read(scope(a.config))).length > 0);
       case 'fetch': return this.fetchData(a);
       case 'plugin_backup': return this.backup(a.query);
+      case 'export_chunk': return this.report(a);
       case 'export_file': return this.exportFile(a);
       case 'open_https':
         if (!/^https:\/\/[a-zA-Z0-9.-]+(\/|$)/.test(a.query)) throw Error('仅支持 HTTPS 网页');
         await this.ctx.openLink(a.query);
         return 'null';
       case 'shell_action': await this.ctx.terminateSelf(); return 'null';
-      case 'prepare_app_update':
-        await this.ctx.openLink('https://github.com/StephenJose-Dai/WavePilot/releases/latest');
-        return JSON.stringify('opened');
+      case 'prepare_app_update': return this.fetchPackage(a);
+      case 'cancel_app_update': this.stopTransfer?.(); return 'true';
+      case 'install_app_update': return this.savePackage(a);
       case 'get_network_info':
         const hosts = await connection.getAddressesByName(a.host);
         return JSON.stringify({ serverIps: hosts.map((v: connection.NetAddress) => v.address) });
@@ -320,20 +516,31 @@ struct Index {
         if (!this.foreground || !this.active || this.active !== a.token) throw Error('当前不能发射');
         if (a.op === 'start') await this.mic.start(a.id);
         return this.mic.read(a.id);
+      case 'output_gain': this.receiver.volume = Math.max(0, Math.min(2, a.offset)); return 'true';
       case 'start_link':
         const ticket = ++this.pending;
         if (a.config.auth !== 'none' && !a.password) a.password = await this.db.read(scope(a.config));
         if (ticket !== this.pending) throw Error('会话已取消');
+        await this.reserveAudio();
+        if (ticket !== this.pending) {
+          if (!this.active) this.releaseAudio();
+          throw Error('会话已取消');
+        }
         this.active = a.token;
+        if (!this.foreground) this.receiver.start(this.ctx.filesDir);
         break;
       case 'stop_link':
+        this.releaseAudio();
         this.pending++;
         this.active = '';
         this.mic.stop().catch(() => {});
         break;
     }
     const out: Result = JSON.parse(radio.dispatch(JSON.stringify(m), this.ctx.filesDir));
-    if (out.error) throw Error(out.error);
+    if (out.error) {
+      if (m.cmd === 'start_link') this.releaseAudio();
+      throw Error(out.error);
+    }
     return JSON.stringify(out.value);
   }
 

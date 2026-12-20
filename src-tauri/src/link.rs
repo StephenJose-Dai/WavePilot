@@ -149,8 +149,19 @@ pub fn start_link(
     std::thread::Builder::new()
         .name("radio-link".into())
         .spawn(move || {
+            let _awake = crate::awake::Awake::new();
+            #[cfg(target_os = "android")]
+            let background = crate::android_audio::Speaker::open(&app.config().identifier);
             let emit = |event: &str, data: serde_json::Value| {
                 if !stop.load(Ordering::Acquire) {
+                    #[cfg(target_os = "android")]
+                    let data = {
+                        let mut data = data;
+                        if event == "pcm" && background.as_ref().is_some_and(|audio| audio.play(&data)) {
+                            data["nativePlayback"] = true.into();
+                        }
+                        data
+                    };
                     let _ = app.emit_to(
                         "main",
                         "radio-link",

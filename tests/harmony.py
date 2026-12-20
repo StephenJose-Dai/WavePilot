@@ -41,6 +41,7 @@ def run(browser,width,height,deny=False):
       window.calls=[];window.services=[];window.saved=[];window.micOps=[];window.pcmSizes=[];window.recorded=[];
       const ch=new MessageChannel();
       let granted=false;
+      const version='99.01.01.0001',file='WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-'+version+'.hap';
       ch.port1.onmessage=({data})=>{
         const {cmd,seq,args}=JSON.parse(data);
         calls.push(cmd);
@@ -56,10 +57,17 @@ def run(browser,width,height,deny=False):
           case 'locate':value={coords:{latitude:25,longitude:118,accuracy:40},timestamp:Date.now()};break;
           case 'check_storage':value={directory:'/data/Recordings',data:true,recording:true};break;
           case 'codec_check':value=true;break;
+          case 'prepare_app_update':
+            ch.port1.postMessage(JSON.stringify({progress:{version,downloaded:50,total:100,speed:20}}));
+            value={status:'ready',file:args.name,size:100};break;
+          case 'install_app_update':saved.push(args.name);value=args.name;break;
+          case 'export_chunk':if(args.op==='finish'){saved.push(args.name);value=args.name;}break;
           case 'export_file':saved.push(args.name);value=true;break;
           case 'fetch':
             services.push(args.service);
             value=JSON.stringify({
+              manifest:window.offerHap?{displayVersion:version,repository:'StephenJose-Dai/WavePilot',
+                artifacts:{[file]:{size:100,sha256:'1'.repeat(64)}}}:null,
               weather:{current:{temperature_2m:19.6,weather_code:0}},
               amap_registered:{status:'1',geocodes:[{level:'市',location:'118,25'}]},
               tdt_registered:{location:{lon:118,lat:25}},
@@ -92,7 +100,7 @@ def run(browser,width,height,deny=False):
             assert page.evaluate("calls.includes('locate') && calls.includes('check_storage') && document.documentElement.scrollWidth<=innerWidth+1")
             assert page.evaluate("!$('txGps')&&$('locationBroadcastToggle').checked")
             assert page.evaluate("document.querySelector('#recordFormat').options.length===4")
-            assert page.evaluate("downloadFile('WavePilot-system-logs.txt','test','text/plain')")
+            assert page.evaluate("saveReport('WavePilot-system-logs.txt',new TextEncoder().encode('test'))")
             assert page.evaluate("saved.includes('WavePilot-system-logs.txt')")
             assert page.evaluate("(async()=>{const w=await fetchWeatherSnapshot({lat:24,lon:118},'local');return w.temp===20})()")
             if page.evaluate("!$('gridView').hidden"):
@@ -148,6 +156,16 @@ def run(browser,width,height,deny=False):
             page.click('#talkCollapse')
             wait(page,"!document.querySelector('#qsoTalkTimeline details[open]')")
             print('PASS PTT, TX/RX segmentation, bulk timeline and recording export bridge')
+            page.evaluate("window.offerHap=true;navigate('about');$('checkAppUpdate').click()")
+            wait(page,"$('appUpdateDialog').open")
+            assert '未签名 HAP' in page.inner_text('#appUpdateHint')
+            page.click('#acceptUpdate')
+            wait(page,"!$('installChoice').hidden")
+            assert page.evaluate("$('installMethod').value==='save'&&$('installMethod').options.length===1")
+            page.click('#acceptUpdate')
+            wait(page,"saved.some(f=>f.endsWith('.hap'))")
+            assert not page.evaluate("calls.includes('open_https')")
+            print('PASS native HAP download bridge and save-only choice')
         assert not errors,errors
         print('PASS packed UI',width,height,'denied' if deny else 'granted')
     except Exception:

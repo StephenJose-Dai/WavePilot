@@ -381,6 +381,26 @@
     }
     try {
       when(val op=req.optString("cmd")){
+        "updatePackage" -> updatePackage(req,::respond)
+        "backgroundSettings" -> {
+          val details=android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.parse("package:$packageName"))
+          startActivity(details)
+          respond(true)
+        }
+        "radioService" -> {
+          val service=android.content.Intent(this,WavePilotRadioService::class.java)
+          WavePilotRadioService.volume=req.optDouble("volume",1.0).coerceIn(0.0,2.0)
+          when(req.optString("action")){
+            "start" -> if(!WavePilotRadioService.running){
+              androidx.core.content.ContextCompat.startForegroundService(this,service)
+              runOnUiThread { offerNotifications() }
+            }else Unit
+            "stop" -> stopService(service)
+          }
+          respond(true)
+        }
+        "saveReport" -> saveReport(req,::respond)
         "permission" -> permission()
         "authorize" -> if(locationGrant()!="prompt")permission()
           else if(locationReply!=null)respond("正在请求定位授权",false)
@@ -437,7 +457,13 @@
       }
     } catch(_:Exception){respond("无法访问系统设备",false)}
   }
+  override fun onResume(){
+    super.onResume()
+    WavePilotRadioService.background=false
+    WavePilotRadioService.releaseOutput()
+  }
   override fun onPause(){
+    WavePilotRadioService.background=true
     stopInput()
     super.onPause()
   }
@@ -446,6 +472,7 @@
     super.onStop()
   }
   override fun onDestroy(){
+    if(!isChangingConfigurations)stopService(android.content.Intent(this,WavePilotRadioService::class.java))
     stopPosition()
     stopInput()
     closePorts()
@@ -533,5 +560,122 @@
       androidx.webkit.WebViewCompat.addWebMessageListener(webView,name,trustedOrigins) { _, msg, _, main, reply ->
         if(main)msg.data?.let { raw -> dispatch(raw,DeviceReply {data -> reply.postMessage(data)}) }
       }
+    }
+  }
+
+  // Only share a verified APK underneath cacheDir/WavePilotUpdates.
+  private var updateWaiting: ((android.net.Uri?) -> Unit)? = null
+  private val exportUpdate = registerForActivityResult(
+    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+  ) { uri ->
+    val done=updateWaiting
+    updateWaiting=null
+    done?.invoke(uri)
+  }
+  private fun updatePackage(req:org.json.JSONObject,done:(Any,Boolean)->Unit){
+    val name=req.optString("name")
+    val cacheName=req.optString("file")
+    val method=req.optString("method")
+    require(name.matches(Regex("WavePilot-Android(Pad)?-(arm64-v8a|armeabi-v7a|x86|x86_64|universal)-[0-9.]+[.]apk")))
+    require(cacheName.matches(Regex("wp-[0-9]+-"+Regex.escape(name))))
+    require(method=="save" || method=="android")
+    val file=java.io.File(cacheDir,"WavePilotUpdates/"+cacheName)
+    treeIo.execute {
+      try {
+        val hash=java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+          val buf=ByteArray(65536)
+          while(true){
+            val n=input.read(buf)
+            if(n<0)break
+            hash.update(buf,0,n)
+          }
+        }
+        require(hash.digest().joinToString(""){"%02x".format(it)}==req.optString("digest"))
+        if(method=="android")require(packageManager.getPackageArchiveInfo(file.absolutePath,0)?.packageName==packageName)
+        runOnUiThread {
+          try {
+            if(method=="save"){
+              check(updateWaiting==null)
+              updateWaiting={ uri ->
+                if(uri==null)done("cancelled",true)
+                else treeIo.execute {
+                  try {
+                    checkNotNull(contentResolver.openOutputStream(uri,"wt")).use { out ->
+                      file.inputStream().use { it.copyTo(out,65536) }
+                    }
+                    done(name,true)
+                  } catch(_:Exception){done("无法保存安装包，请检查目录和空间",false)}
+                }
+              }
+              exportUpdate.launch(name)
+            }else if(android.os.Build.VERSION.SDK_INT>=26 && !packageManager.canRequestPackageInstalls()){
+              startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:"+packageName)))
+              done("permission",true)
+            }else{
+              val uri=androidx.core.content.FileProvider.getUriForFile(this,packageName+".wavepilot.update",file)
+              startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri,"application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+              done("已打开系统安装程序",true)
+            }
+          } catch(_:Exception){updateWaiting=null;done("无法启动系统操作，请尝试仅保存安装包",false)}
+        }
+      } catch(_:Exception){done("安装包不可用或与当前应用不匹配，请重新下载",false)}
+    }
+  }
+
+  private val notificationRequest=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){ _ -> }
+  private fun offerNotifications(){
+    if(android.os.Build.VERSION.SDK_INT<33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)==android.content.pm.PackageManager.PERMISSION_GRANTED)return
+    val prefs=getSharedPreferences("radio",android.content.Context.MODE_PRIVATE)
+    if(prefs.getBoolean("notificationAsked",false))return
+    runCatching {
+      notificationRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+      prefs.edit().putBoolean("notificationAsked",true).apply()
+    }
+  }
+  private var reportWaiting:Pair<java.io.File,(Any,Boolean)->Unit>?=null
+  private val reportPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){ result ->
+    val (source,done)=reportWaiting ?: return@registerForActivityResult
+    reportWaiting=null
+    val uri=result.data?.data
+    if(result.resultCode!=android.app.Activity.RESULT_OK)done("cancelled",true)
+    else if(uri==null)done("未收到文件保存地址",false)
+    else treeIo.execute {
+      try {
+        val count=source.inputStream().use { input ->
+          checkNotNull(contentResolver.openOutputStream(uri,"wt")).use { output ->
+            input.copyTo(output)
+          }
+        }
+        check(count>0 && count==source.length())
+        val length=runCatching { contentResolver.openAssetFileDescriptor(uri,"r")?.use { it.length } }.getOrNull()
+        check(length==null || length<0 || length==count)
+        val doc=runCatching {contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {if(it.moveToFirst()) it.getString(0) else null}}.getOrNull()
+        done(doc ?: uri.lastPathSegment ?: "所选文件夹",true)
+      }catch(_:Exception){done("文件未完整保存，请检查剩余空间和目录权限",false)}
+    }
+  }
+  private fun saveReport(req:org.json.JSONObject,done:(Any,Boolean)->Unit){
+    val id=req.getString("transfer")
+    val name=req.getString("name")
+    require(id.matches(Regex("[0-9a-f]{32}")) && name.matches(Regex("WavePilot-(QSO-and-Talkspurts|system-logs)[.](csv|xls|xlsx|txt)")))
+    val source=java.io.File(cacheDir,"WavePilotExports/$id.part")
+    require(source.isFile && source.length()>0 && source.length()==req.getLong("size"))
+    val mime=when(name.substringAfterLast('.')){
+      "xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      "xls"->"application/vnd.ms-excel"
+      "csv"->"text/csv"
+      else->"text/plain"
+    }
+    runOnUiThread{
+      if(reportWaiting!=null)done("请先完成上次导出",false)
+      else try{
+        reportWaiting=source to done
+        reportPicker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+          .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(mime).putExtra(android.content.Intent.EXTRA_TITLE,name))
+      }catch(_:Exception){reportWaiting=null;done("无法打开系统文件选择器",false)}
     }
   }

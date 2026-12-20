@@ -96,6 +96,7 @@ jobs:
           node --test tests/map-config.test.mjs tests/playout.test.mjs
           bash -n scripts/ci/linglong-build.sh
           python tests/release_test.py
+          python tests/publish_feed.py
           rustc --edition=2021 --test src-tauri/src/wav.rs -o "$RUNNER_TEMP/wav-test"
           "$RUNNER_TEMP/wav-test"
           cargo test --locked --manifest-path tests/radio/Cargo.toml
@@ -571,3 +572,8 @@ jobs:
           WP_RELEASE_BODY: ${{ inputs.release_body }}
           WP_NOTES: ${{ inputs.notes }}
         run: python scripts/ci/release.py publish
+      - name: Refresh independent CDN manifest after a successful release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/publish-feed.py

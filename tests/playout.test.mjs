@@ -78,7 +78,7 @@ test('suspended device keeps ordered PCM, resumes once and bridges a short compa
     createBuffer(){return {getChannelData:()=>new Float32Array(480)};},
     createBufferSource(){return {connect(){},start(t){starts.push(t);},stop(){}};}
   };
-  const ctx={speaker,cursor:0,rxMeter:0,rxTime:0,performance,measureLevel:()=>0,paintDmr(){},
+  const ctx={speaker,cursor:0,rxMeter:0,rxTime:0,performance,measureLevel:()=>0,paintDmr(){},wakeWave(){},
     connected:true,dmrReady:true,capture:null,$:()=>({checked:true,value:'100'})};
   vm.runInNewContext(code,ctx);
   const packet={samples:Array(480).fill(12000)};

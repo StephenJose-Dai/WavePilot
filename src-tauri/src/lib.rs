@@ -1,3 +1,7 @@
+mod awake;
+#[cfg(target_os="android")]
+mod android_audio;
+mod exports;
 #[cfg(windows)]
 mod access_windows;
 #[cfg(windows)]
@@ -556,7 +560,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             storage::vault_open, storage::vault_finish_import, storage::vault_setting,
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
-            updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::install_app_update,
+            exports::export_chunk, updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::cancel_app_update, updates::install_app_update,
             tianditu::tdt_tile,tianditu::tdt_region,tianditu::tdt_registered,
             device_access,recordings::check_storage,recordings::record_pcm,amap::amap_registered,sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
             lookup_radioid_user, lookup_brandmeister_profile,
