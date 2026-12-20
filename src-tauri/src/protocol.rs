@@ -642,7 +642,9 @@ pub fn run_audio(
     macro_rules! drain_speech {
         ($finish:expr) => {{
             while let Some(packet) = playout.pop(Instant::now(), $finish) {
-                if let Some(info) = gps.read(&packet) { emit("position", info); }
+                if let Some(info) = gps.read(&packet) {
+                    emit(if info.get("talkerAlias").is_some() { "alias" } else { "position" }, info);
+                }
                 if play_audio {
                     if let Some(pcm) = audio.listen(&packet) { emit("pcm", json!({"samples":pcm})); }
                 }

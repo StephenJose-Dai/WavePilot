@@ -43,7 +43,7 @@ fn main() {
             assert!(
                 match field.as_str() {
                     "provider" | "satellite" => true,
-                    "tdtKey" => mode != "amap",
+                    "tdtKey" | "tdtServiceKey" => mode != "amap",
                     "amapJs" | "amapKey" | "amapServiceKey" | "amapSecurityCode" =>
                         mode != "tianditu",
                     _ => false,

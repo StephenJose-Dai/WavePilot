@@ -161,7 +161,7 @@ pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Resu
     let mut until = tokio::time::Instant::now() + Duration::from_secs(13);
     while let Ok(Some(job)) = tokio::time::timeout_at(until, jobs.join_next()).await {
         let Ok(response) = job else { continue };
-        let (i, raw) = match response {
+        let (i, mut raw) = match response {
             Ok(v) => v,
             Err(e) => {
                 last_error = e;
@@ -170,6 +170,9 @@ pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Resu
         };
         if (i == 3) != raw.get("tag_name").is_some() {
             continue;
+        }
+        if signed(&app) && platform.starts_with("darwin-") && raw["macInstaller"].is_object() {
+            raw["platforms"][platform.as_str()] = raw["macInstaller"].clone();
         }
         let result = match feed::evaluate(
             &raw,
@@ -555,6 +558,9 @@ pub async fn install_app_update(
     }
     #[cfg(any(windows, target_os = "macos"))]
     if method == "overwrite" {
+        if stage.path.extension().is_some_and(|extension| extension=="dmg") {
+            return Err("请使用系统磁盘映像安装".into());
+        }
         if let Some(update) = stage.signed.as_ref() {
             let bytes = fs::read(&stage.path).map_err(|_| "安装包不可用")?;
             check_hash(&format!("{:x}", Sha256::digest(&bytes)), &stage.digest)?;

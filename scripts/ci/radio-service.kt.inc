@@ -42,34 +42,82 @@ class WavePilotRadioService : android.app.Service() {
   }
   companion object {
     @Volatile var running=false
-    @Volatile var background=false
     @Volatile var volume=1.0
-    private var track:android.media.AudioTrack?=null
+    // Keep one output across screen transitions. Never block the UDP / decoder thread.
+    private class Output {
+      val queue=java.util.concurrent.ArrayBlockingQueue<ShortArray>(12)
+      @Volatile var stopped=false
+      private val thread=Thread({playLoop()},"WavePilot-speaker")
+      fun start(){thread.start()}
+      fun stop(){stopped=true;queue.clear();thread.interrupt()}
+      private fun playLoop(){
+        var device:android.media.AudioTrack?=null
+        try {
+          android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+          val audio=android.media.AudioTrack.Builder()
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+              .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(8000)
+              .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
+            .setBufferSizeInBytes(maxOf(android.media.AudioTrack.getMinBufferSize(8000,android.media.AudioFormat.CHANNEL_OUT_MONO,
+              android.media.AudioFormat.ENCODING_PCM_16BIT),3840))
+            .setTransferMode(android.media.AudioTrack.MODE_STREAM).build()
+          device=audio
+          var prefill=true
+          var underruns=0
+          var target=3
+          while(!stopped){
+            val packet=if(prefill)queue.take() else queue.poll(160,java.util.concurrent.TimeUnit.MILLISECONDS)
+            if(packet==null){prefill=true;continue}
+            if(prefill){
+              // Three 60 ms bursts by default. Flush a short call even if it ends early.
+              val deadline=android.os.SystemClock.elapsedRealtime()+60L*target
+              while(!stopped && queue.size<target-1 && android.os.SystemClock.elapsedRealtime()<deadline)Thread.sleep(5)
+              if(stopped)break
+              if(audio.playState!=android.media.AudioTrack.PLAYSTATE_PLAYING)audio.play()
+              prefill=false
+            }
+            val gain=volume
+            for(i in packet.indices)packet[i]=(Math.tanh(packet[i]*gain/16384.0)*32767.0).toInt().toShort()
+            var offset=0
+            while(offset<packet.size && !stopped){
+              val n=audio.write(packet,offset,packet.size-offset,android.media.AudioTrack.WRITE_BLOCKING)
+              if(n<=0)throw IllegalStateException("AudioTrack.write $n")
+              offset+=n
+            }
+            if(audio.underrunCount>underruns){
+              underruns=audio.underrunCount
+              target=minOf(5,target+1)
+            }
+          }
+        }catch(_:InterruptedException){
+          // Disconnect or stop.
+        }catch(e:Exception){
+          failUntil=android.os.SystemClock.elapsedRealtime()+15000L
+          android.util.Log.w("WavePilot","Native audio unavailable",e)
+        }finally{
+          stopped=true
+          runCatching {device?.pause();device?.flush()}
+          runCatching {device?.release()}
+        }
+      }
+    }
+    @Volatile private var failUntil=0L
+    private var output:Output?=null
     @Synchronized fun releaseOutput(){
-      val old=track
-      track=null
-      runCatching { old?.pause();old?.flush() }
-      runCatching { old?.release() }
+      output?.stop()
+      output=null
     }
     @JvmStatic @androidx.annotation.Keep @Synchronized
     fun playRadioBackground(samples:ShortArray):Boolean{
-      if(!running || !background)return false
-      val gain=volume
-      if(gain<=0)return true
-      return try {
-        val audio=track ?: android.media.AudioTrack.Builder()
-          .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-          .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(8000)
-            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).build())
-          .setBufferSizeInBytes(maxOf(android.media.AudioTrack.getMinBufferSize(8000,android.media.AudioFormat.CHANNEL_OUT_MONO,
-            android.media.AudioFormat.ENCODING_PCM_16BIT),5760))
-          .setTransferMode(android.media.AudioTrack.MODE_STREAM).build().also {track=it;it.play()}
-        for(i in samples.indices)samples[i]=(Math.tanh(samples[i]*gain*2.0/32768.0)*32767.0).toInt().toShort()
-        val n=audio.write(samples,0,samples.size,android.media.AudioTrack.WRITE_NON_BLOCKING)
-        if(n<0)releaseOutput()
-        n>=0
-      }catch(_:Exception){releaseOutput();false}
+      if(!running || android.os.SystemClock.elapsedRealtime()<failUntil)return false
+      if(volume<=0)return true
+      val sink=output?.takeUnless{it.stopped} ?: Output().also{output=it;it.start()}
+      if(!sink.queue.offer(samples)){
+        sink.queue.poll()
+        sink.queue.offer(samples)
+      }
+      return true
     }
   }
 }

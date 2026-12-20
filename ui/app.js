@@ -175,10 +175,11 @@ async function refreshWeatherSummary(){
   const remotePos=mapRemotePosition?{lat:Number(mapRemotePosition.lat),lon:Number(mapRemotePosition.lon),region:mapRemotePosition.region||tr('remoteWaiting'),callsign:mapRemotePosition.callsign||'Remote'}:null;
   const [local,remote]=await Promise.all([fetchWeatherSnapshot(localPos,'local'),fetchWeatherSnapshot(remotePos,'remote')]);
   if(ticket!==weatherSequence)return;
-  paintWeather('local',local,localPos?.region||tr('localWaiting'));
+  if(local)local.place=weatherPlace(mapOwnPosition,true);
+  paintWeather('local',local,weatherPlace(mapOwnPosition,true));
   // The address can finish resolving while the weather request is in flight.
-  if(remote&&mapRemotePosition)remote.place=mapRemotePosition.region;
-  paintWeather('remote',remote,remotePos?.region||tr('remoteWaiting'));
+  if(remote&&mapRemotePosition)remote.place=weatherPlace(mapRemotePosition,false);
+  paintWeather('remote',remote,weatherPlace(mapRemotePosition,false));
   const ready=[local,remote].filter(entry=>entry?.updated).length;
   $('weatherStatus').textContent=ready===2?(getLang()==='en'?'Updated':getLang()==='zh-TW'?'已更新':'已刷新'):ready===1?(getLang()==='en'?'Partial':getLang()==='zh-TW'?'部分就緒':'部分就绪'):tr('weatherWaiting');
 }
@@ -196,7 +197,41 @@ function addressId(p){
   return addressAnchor.id;
 }
 function usableAddress(area){
-  return !!area&&area!=='行政区信息待解析'&&!area.startsWith('已定位 · ')&&area!=='当前位置';
+  return !!area&&!/待解析|解析中|^未记录$|^经度 |^正在解析|^地址暂不可用/.test(area)&&!area.startsWith('已定位 · ')&&area!=='当前位置';
+}
+function placeForFix(p){
+  if(usableAddress(p?.region))return p.region;
+  if(p&&p===mapOwnPosition&&lastHistoryArea&&haversineMeters(p.lat,p.lon,lastHistoryArea.lat,lastHistoryArea.lon)<=75)return lastHistoryArea.region;
+  return nearbyAdmin(p);
+}
+function weatherPlace(p,local){
+  return p?placeForFix(p)||p.callsign||'位置已获取':tr(local?'localWaiting':'remoteWaiting');
+}
+let lastHistoryArea=null;
+function reconcileLocalAddress(reload=false){
+  const p=mapOwnPosition;
+  if(!p||!usableAddress(p.region))return;
+  const near=(lat,lon)=>haversineMeters(p.lat,p.lon,lat,lon)<=75;
+  if(!reload&&lastHistoryArea?.region===p.region&&near(lastHistoryArea.lat,lastHistoryArea.lon))return;
+  lastHistoryArea={lat:p.lat,lon:p.lon,region:p.region};
+  function matches(row){
+    const pos=/经度\s*(-?[\d.]+)°\s*·\s*纬度\s*(-?[\d.]+)°/.exec(row.localFix||'');
+    return pos&&near(+pos[2],+pos[1]);
+  }
+  let changed=false;
+  function repair(row,field,kind){
+    if(usableAddress(row[field])&&!row[field].endsWith('附近'))return;
+    if(!matches(row)){
+      if(row!==activeQsoSession||row.localFix)return;
+      row.localFix=localCoordinates();
+    }
+    row[field]=p.region;
+    persistHistoryRecord(kind,row).catch(console.warn);
+    changed=true;
+  }
+  for(const row of qsoRecords)repair(row,'localQth','qso');
+  for(const seg of qsoSegments)if(seg.direction==='TX')repair(seg,'registeredQth','qso-segment');
+  if(changed)refreshQsoViews();
 }
 function scheduleAddressRetry(id){
   if(addressAnchor?.id!==id||addressAnchor.retries>=3||usableAddress(mapOwnPosition?.region))return;
@@ -213,14 +248,14 @@ function liveRegion(p){
   if(p===mapOwnPosition&&coarseFix())return fixQuality()+' · '+(usableAddress(p.region)?p.region:'区域估算');
   const area=p.region||'';
   if(p===mapOwnPosition&&!usableAddress(area)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon))
-    return '经度 '+p.lon.toFixed(5)+'° · 纬度 '+p.lat.toFixed(5)+'°';
+    return placeForFix(p)||'经度 '+p.lon.toFixed(5)+'° · 纬度 '+p.lat.toFixed(5)+'°';
   if(!usableAddress(area))return area.startsWith('已定位 · ')?'地址暂不可用 · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4):'正在解析地址…';
   return area;
 }
 function renderWeatherSummary(){
   if(!$('weatherStatus'))return;
-  paintWeather('local',null,liveRegion(mapOwnPosition));
-  paintWeather('remote',null,mapRemotePosition?.region||tr('remoteWaiting'));
+  paintWeather('local',null,weatherPlace(mapOwnPosition,true));
+  paintWeather('remote',null,weatherPlace(mapRemotePosition,false));
   $('weatherStatus').textContent=tr('weatherWaiting');
 }
 function persist(){
@@ -296,6 +331,10 @@ function normalizeStationMeta(input={}){
   const frame=/^\d{1,3}$/.test(seq)&&Number(seq)<256?Number(seq).toString(16).padStart(2,'0'):'';
   if(!m.info&&(slot||type))m.info=[slot?'Slot'+slot:'',type,frame].filter(Boolean).join(' ');
   m.callsign=read('callsign','Callsign','call','sourceCall','source_call','stationCallsign');
+  if(state.identityName&&state.callsign&&((m.sourceId&&m.sourceId===String(state.dmrid))||
+      (!m.sourceId&&m.callsign.toUpperCase()===String(state.callsign).toUpperCase()))){
+    m.callsign=m.callsign||state.callsign;m.displayName=m.displayName||state.identityName;
+  }
   m.registeredQth=read('registeredQth','registered_qth','qth','registeredLocation');
   m.liveQth=reportAddress(m);
   const fix=reportedCoords(m);
@@ -307,7 +346,8 @@ function qsoParticipantKey(meta={}){
   const m=normalizeStationMeta(meta);
   return String(m.sourceId||m.callsign||m.streamId||makeHistoryId('anonymous')).toUpperCase();
 }
-function radioValues(seg){
+function radioValues(seg,withRoute=true){
+  if(withRoute&&routeText(seg))seg={...seg,info:[seg.info,routeText(seg)].filter(Boolean).join(' / ')};
   return radioKeys.map(key=>String(key==='sourceId'&&seg?.sourceId==='本机'?seg.dmrId||'':seg?.[key]??''));
 }
 function radioFields(seg){
@@ -321,7 +361,8 @@ function radioFields(seg){
   return list;
 }
 function showRadioFields(seg){
-  const values=radioValues(seg);
+  displayRoute(seg);
+  const values=radioValues(seg,false);
   ['remoteIdDisplay','remoteDestId','remoteGwId','remoteInfo'].forEach((id,i)=>$(id).textContent=values[i]||'—');
   $('liveFields').dataset.segment=seg?.id||'';
   $('streamInfo').textContent='Stream ID：'+(seg?.streamId||'—');
@@ -388,7 +429,7 @@ function persistActiveQsoSession(){
 function createQsoSession(){
   clearStations();
   const start=Date.now(),localCall=$('accountCallsign').value.trim().toUpperCase()||'未配置';
-  activeQsoSession=normalizeQsoSession({id:makeHistoryId('qso'),kind:'qso',time:dateTime(),timestampMs:start,startAtMs:start,endAtMs:null,localCall,localDmrId:$('accountDmrId').value.trim(),localQth:mapOwnPosition?.region||'未记录',callsign:'',participants:[],participantCount:0,segmentCount:0,mode:qsoModeLabel(),frequency:'未提供（网络中继）',host:$('radioHost').value,target:qsoTargetLabel(),duration:'00:00:00',localIp:localIpText(),remoteIp:remoteIpText(),serverIp:serverIpText(),localFix:localCoordinates(),recording:false,result:'进行中',status:'active'});
+  activeQsoSession=normalizeQsoSession({id:makeHistoryId('qso'),kind:'qso',time:dateTime(),timestampMs:start,startAtMs:start,endAtMs:null,localCall,localDmrId:$('accountDmrId').value.trim(),localQth:placeForFix(mapOwnPosition)||'未记录',callsign:'',participants:[],participantCount:0,segmentCount:0,mode:qsoModeLabel(),frequency:'未提供（网络中继）',host:$('radioHost').value,target:qsoTargetLabel(),duration:'00:00:00',localIp:localIpText(),remoteIp:remoteIpText(),serverIp:serverIpText(),localFix:localCoordinates(),recording:false,result:'进行中',status:'active'});
   qsoParticipantMap=new Map();activeQsoSegment=null;qsoSegmentSequence=0;qsoRecords.unshift(activeQsoSession);persistActiveQsoSession();renderQso();renderSessionParticipants();addSystem(`通联会话已建立：${activeQsoSession.mode} · ${activeQsoSession.target}；后续按每次 TX/RX 发言建立独立明细`);
 }
 function updateSpeakerCard(participant,meta={}){
@@ -424,8 +465,10 @@ function startQsoSegment(direction,meta={}){
   const start=Date.now(),segment={id:makeHistoryId('qso-segment'),kind:'qso-segment',sessionId:activeQsoSession.id,sequence:++qsoSegmentSequence,direction,callsign:direction==='TX'?(String(meta.callsign||activeQsoSession.localCall).toUpperCase()):participant?.callsign||'未知台',participantKey:participant?.key||'',streamId:meta.streamId,
     sourceId:meta.sourceId||(direction==='TX'?activeQsoSession.localDmrId:participant?.sourceId||''),
     destinationId:meta.destinationId,gatewayId:meta.gatewayId,info:meta.info,
-    dmrId:direction==='TX'?activeQsoSession.localDmrId:String(meta.dmrId??meta.sourceId??meta.srcId??''),registeredQth:direction==='TX'?activeQsoSession.localQth:participant?.registeredQth||'未收录',liveQth:direction==='TX'?'本机位置':participant?.liveQth||'未收到实时位置',qthSource:direction==='TX'?'本机登记 / 行政区':participant?.qthSource||'未知',startAtMs:start,timestampMs:start,endAtMs:null,time:dateTime(),endTime:'进行中',durationMs:0,duration:'00:00:00',target:activeQsoSession.target,localFix:localCoordinates(),recording:false,recordingStatus:'',status:'active'};
+    dmrId:direction==='TX'?activeQsoSession.localDmrId:String(meta.dmrId??meta.sourceId??meta.srcId??''),registeredQth:direction==='TX'?(placeForFix(mapOwnPosition)||'未记录'):participant?.registeredQth||'未收录',liveQth:direction==='TX'?'本机位置':participant?.liveQth||'未收到实时位置',qthSource:direction==='TX'?'本机登记 / 行政区':participant?.qthSource||'未知',startAtMs:start,timestampMs:start,endAtMs:null,time:dateTime(),endTime:'进行中',durationMs:0,duration:'00:00:00',target:activeQsoSession.target,localFix:localCoordinates(),recording:false,recordingStatus:'',status:'active'};
+  if(direction==='TX'&&String(state.callsign||state.mycall||'').toUpperCase()===segment.callsign)segment.displayName=state.identityName||'';
   if(meta.displayName){segment.displayName=meta.displayName;if(participant)participant.displayName=meta.displayName;}
+  routeDetails(segment,meta);
   const pos=participant&&touchStation(participant).point;
   if(pos&&meta.lat==null&&!meta.liveQth){
     segment.remoteFix=pos.source==='对端协议 GPS'?coordinates(pos,'对方上次定位 WGS84',pos.accuracy):coordinates(pos.xy?{lat:pos.xy[1],lon:pos.xy[0]}:pos,pos.source+' '+pos.system,null);
@@ -439,7 +482,7 @@ function startQsoSegment(direction,meta={}){
     updateSpeakerCard(participant,{active:true,stationUpdate:true,...meta});
     bindStationReport(segment,participant);
   }else{
-    $('remoteCallsignDisplay').textContent=segment.callsign;$('remoteSpeakerState').textContent='本机发射';
+    $('remoteCallsignDisplay').textContent=[segment.callsign,segment.displayName].filter(Boolean).join(' ');$('remoteSpeakerState').textContent='本机发射';
     $('remoteAddressDisplay').textContent=segment.registeredQth;$('remoteGpsDisplay').textContent='本机';$('remoteIpDisplay').textContent='—';
   }
   showRadioFields(segment);refreshQsoViews();
@@ -511,9 +554,9 @@ function updateParticipantMetadata(meta={}){
     if(seg===target){
       if(!latest&&(m.lat!=null||m.liveQth)){
         reportSegments.delete(seg);
-        seg.liveQth=m.liveQth||coordinateLabel(m);seg.qthSource='实时位置';
+        seg.liveQth=m.liveQth||nearbyAdmin(m)||coordinateLabel(m);seg.qthSource='实时位置';
       }
-      mergeSegmentFields(seg,m);noteStation(seg,m);
+      mergeSegmentFields(seg,m);routeDetails(seg,m);noteStation(seg,m);
     }
     persistHistoryRecord('qso-segment',seg).catch(console.warn);
     if(displayed===seg.id)showRadioFields(seg);
@@ -627,6 +670,7 @@ async function loadHistoryData(){
     qsoRecords=mergeHistoryRecords(qsoLoaded,qsoRecords).map(normalizeQsoSession);
     const segmentLoaded=await loadHistoryRecords('qso-segment');
     qsoSegments=mergeHistoryRecords(segmentLoaded,qsoSegments);
+    reconcileLocalAddress(true);
 
     // Never count the hours between a process crash and a later restart.
     // Older clients did not checkpoint. Use the last recorded speech instead.
@@ -1017,7 +1061,7 @@ async function refreshNetworkInfo(host=selectedHost()){
 }
 function setRemotePeerIp(ip){const value=String(ip||'').trim();networkInfo.remotePeerIp=value||null;renderNetworkInfo();}
 async function bindNetworkEvents(){if(!window.__TAURI__?.event?.listen)return;try{await window.__TAURI__.event.listen('wavepilot-network-info',event=>{const p=event.payload||{};if(Array.isArray(p.server_ips))networkInfo.serverIps=p.server_ips;if(Object.prototype.hasOwnProperty.call(p,'remote_peer_ip'))networkInfo.remotePeerIp=p.remote_peer_ip;renderNetworkInfo();});await window.__TAURI__.event.listen('wavepilot-lastheard',event=>{const p=event.payload||{};applyTgActivitySnapshot(p.records||p.events||[],p.source||'网络 Last-Heard');});await window.__TAURI__.event.listen('wavepilot-rx-start',event=>beginRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-rx-end',event=>endRxTalkspurt(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-station-metadata',event=>updateParticipantMetadata(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-start',event=>window.WavePilotRadioEvents.onTxStart(event.payload||{}));await window.__TAURI__.event.listen('wavepilot-tx-end',e=>window.WavePilotRadioEvents.onTxEnd(e.payload));}catch(e){addError(`网络地址 / Last-Heard / RX 事件监听失败：${String(e)}`);}}
-function clearGpsRuntime(){resetPhoneLocation();fixSystems='';approximateGrant=false;clearAddress();clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
+function clearGpsRuntime(){lastHistoryArea=null;resetPhoneLocation();fixSystems='';approximateGrant=false;clearAddress();clearStations();hostWarning('');winRead=null;verifiedHostSource='';waitingForFix=false;clearInterval(winFixTimer);winFixTimer=null;fixProvider='系统定位';watchEpoch++;fixTimestamp=0;resetMap();if(gpsWatchId!==null&&navigator.geolocation){navigator.geolocation.clearWatch(gpsWatchId);gpsWatchId=null;}if(ipRefreshTimer!==null){clearInterval(ipRefreshTimer);ipRefreshTimer=null;}window.removeEventListener('online',refreshIpFallback);lastGpsBroadcast=null;state.gpsLat=null;state.gpsLon=null;state.gpsMode='';gpsAccuracy=null;gpsUpdatedAt=null;mapOwnPosition=null;mapRemotePosition=null;mapAutoFit=true;if($('ownGpsDisplay'))$('ownGpsDisplay').textContent='本次定位数据已清除';if($('profileLat'))$('profileLat').value='等待定位';if($('profileLon'))$('profileLon').value='等待定位';if(!$('accountCallsign')?.value && $('stationProfileStatus'))$('stationProfileStatus').textContent='等待自动定位';updateStationDistance();if($('stationMap'))renderStationMap();renderLocationStatus();}
 window.addEventListener('pagehide',()=>{clearGpsRuntime();if($('radioIdApiToken'))$('radioIdApiToken').value='';if($('bmApiKey'))$('bmApiKey').value='';});
 function setGpsSide(mode,text){/* GPS status is shown in the location page and permission dialog, not in a persistent footer. */}
 let accessSerial=0;
@@ -1118,7 +1162,7 @@ function renderLocationStatus(){
   const active=state.gpsMode==='system',ip=state.gpsMode==='ip';
   put('locationLongitude',lon==null?'—':lon.toFixed(6)+'°');
   put('locationLatitude',lat==null?'—':lat.toFixed(6)+'°');
-  put('locationRegion',lat==null?'等待定位':region);
+  put('locationRegion',lat==null?'等待定位':placeForFix(mapOwnPosition)||region);
   put('locationAccuracy',ip?'仅区域估算':gpsAccuracy==null?'—':'约 '+Math.round(gpsAccuracy)+' 米');
   put('locationProvider',ip?'IP 区域估算':active?(coarseFix()?fixProvider+' · 大致位置':fixProvider):'未获取');
   put('locationConstellation',active?(fixSystems||'系统未报告'):'—');
@@ -1132,6 +1176,8 @@ function renderLocationStatus(){
     mapOwnPosition={...(mapOwnPosition||{}),lat,lon,region,
       callsign:$('accountCallsign')?.value||'本机',source:state.gpsMode};
     updateStationProfileCoordinates(mapOwnPosition);
+    reconcileLocalAddress();
+    $('localWeatherPlace').textContent=weatherPlace(mapOwnPosition,true);
     resolvePhoneAddress();
   }else{
     $('profileLat').value=$('profileLon').value='等待定位';
@@ -1145,13 +1191,15 @@ function renderLocationStatus(){
 // Coordinate delivery does not depend on map tiles, the current tab or a
 // network response. Reuse the active provider and its existing request cache.
 function resolvePhoneAddress(){
-  if(shell.desktop||!nativeApp||state.gpsMode!=='system'||!mapOwnPosition||
+  if(!nativeApp||state.gpsMode!=='system'||!mapOwnPosition||
       usableAddress(mapOwnPosition.region)||$('gpsGate').classList.contains('visible')||
       $('gridView').getAttribute('aria-pressed')==='true')return;
   if(isTdt()){
     if(tdtKey())void tdtResolve();
     return;
   }
+  // When the desktop SDK is visible it owns this lookup and requests REST only on failure.
+  if(shell.desktop&&amapKeyValue()&&!usesWebService()&&['radio','location'].includes(currentPage))return;
   const key=window.WAVEPILOT_MAP_CONFIG?.amapServiceKey||(usesWebService()?standardMapKey():'');
   const id=addressId(mapOwnPosition);
   if(key&&restRegion!==id){
@@ -1193,7 +1241,7 @@ function bounded(task,ms){
 function webLocate(precise){
   const timeout=precise?15000:9000;
   return bounded(new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,
-    {enableHighAccuracy:precise,maximumAge:0,timeout})),timeout+1500);
+    {enableHighAccuracy:precise,maximumAge:shell.os==='ios'?10000:0,timeout})),timeout+1500);
 }
 async function requestGps(){
   const btn=$('allowGps');
@@ -1385,7 +1433,8 @@ function watchGps(){
   const epoch=++watchEpoch;
   if(shell.os==='windows'||androidDevice()){
     let pending=false;
-    winFixTimer=setInterval(async()=>{
+    const started=Date.now();
+    const poll=async()=>{
       if(document.hidden||pending||epoch!==watchEpoch)return;
       pending=true;
       try{const pos=await locate(true,false);if(epoch===watchEpoch)applyFix(pos);}
@@ -1397,7 +1446,15 @@ function watchGps(){
         }
       }
       finally{pending=false;}
-    },androidDevice()?3000:10000);
+    };
+    // Poll quickly while acquiring a first fix, then ease off. One outstanding read.
+    const schedule=()=>{
+      const fast=androidDevice()&&Date.now()-started<30000&&(waitingForFix||!gpsAccuracy||gpsAccuracy>50);
+      winFixTimer=setTimeout(async()=>{
+        try{await poll();}finally{if(epoch===watchEpoch)schedule();}
+      },fast?450:androidDevice()?3000:10000);
+    };
+    schedule();
     return;
   }
   if(!navigator.geolocation)return;
@@ -1814,9 +1871,15 @@ function renderStationMarkers(view=camera()){
   overlay.setAttribute('width',w);overlay.setAttribute('height',h);
   const line=$('stationMapLink');
   if(line){
-    const a=pts.find(p=>p.kind==='own'),b=pts.find(p=>p.kind==='remote'&&p.selected);
-    if(a&&b){line.setAttribute('x1',a.x);line.setAttribute('y1',a.y);line.setAttribute('x2',b.x);line.setAttribute('y2',b.y);line.style.display='';}
-    else line.style.display='none';
+    const a=pts.find(p=>p.kind==='own'),peers=a?pts.filter(p=>p.kind==='remote'):[];
+    while(overlay.childElementCount>Math.max(1,peers.length))overlay.lastElementChild.remove();
+    line.style.display=peers.length?'':'none';
+    peers.forEach((b,i)=>{
+      let edge=overlay.children[i];
+      if(!edge){edge=line.cloneNode(false);edge.removeAttribute('id');overlay.append(edge);}
+      edge.setAttribute('x1',a.x);edge.setAttribute('y1',a.y);
+      edge.setAttribute('x2',b.x);edge.setAttribute('y2',b.y);
+    });
   }
   updateStationDistance();
 }
@@ -1902,7 +1965,7 @@ function initStationMap(){
     storage.setItem('wp-grid-only',on?'1':'0');selectView(on);
   };
   if(storage.getItem('wp-grid-only')==='1')selectView(true);
-  $('reloadStationMap').onclick=reload;
+  $('reloadStationMap').onclick=()=>{tdtHolds.clear();preferredTiles='';reload();};
   map.addEventListener('pointerdown',e=>{
     if(amapFrame||e.target.closest('button'))return;
     stopZoom();mapAutoFit=false;stationMapState.dragging=true;
@@ -2256,15 +2319,15 @@ function updateTimelineRange(){
   $('talkLast').disabled=$('talkNext').disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;
 }
 function qsoTable(){
-  const header=['记录类型','会话ID','开始时间','结束时间','方向','发言呼号','SrcID','DestID','GWID','Info','DMR ID','QTH','发言时长','本机呼号','协议','服务器','TG/目标','本机QTH','会话时长','录音','结果','本机坐标','对方坐标','对方设备'];
+  const header=['记录类型','会话ID','开始时间','结束时间','方向','发言呼号','SrcID','DestID','GWID','Info','DMR ID','QTH','发言时长','本机呼号','协议','服务器','TG/目标','本机QTH','会话时长','录音','结果','本机坐标','对方坐标','对方设备','上游台 / 空中别名 / 网关'];
   const rows=[],groups=groupSegments();
   for(const r of qsoRecords){
     const segments=(groups.get(r.id)||[]).sort((a,b)=>a.startAtMs-b.startAtMs||a.sequence-b.sequence);
-    const summary=radioKeys.map((_,i)=>[...new Set(segments.map(s=>radioValues(s)[i]).filter(Boolean))].join('; '));
+    const summary=radioKeys.map((_,i)=>[...new Set(segments.map(s=>radioValues(s,false)[i]).filter(Boolean))].join('; '));
     if(!segments.length)summary[0]=(r.participants||[]).map(p=>p.sourceId).filter(Boolean).join('; ');
     const tail=[r.localCall,r.mode,r.host,r.target,r.localQth,qsoTime(r)];
-    rows.push(['会话',r.id,r.time,r.endTime||'','',(r.participants||[]).map(p=>p.callsign).join('; '),...summary,(r.participants||[]).map(p=>p.dmrId).join('; '),participantQthSummary(r),'',...tail,r.recording?'TX/RX':'关闭',r.result,r.localFix,'','']);
-    for(const seg of segments)rows.push(['发言明细',seg.sessionId,seg.time,seg.endTime,seg.direction,seg.callsign,...radioValues(seg),seg.dmrId,stationQth(seg),qsoTime(seg),...tail,seg.recordingStatus||'无',seg.status||'',seg.localFix,seg.remoteFix,seg.device]);
+    rows.push(['会话',r.id,r.time,r.endTime||'','',(r.participants||[]).map(p=>p.callsign).join('; '),...summary,(r.participants||[]).map(p=>p.dmrId).join('; '),participantQthSummary(r),'',...tail,r.recording?'TX/RX':'关闭',r.result,r.localFix,'','',[...new Set(segments.map(routeText).filter(Boolean))].join('; ')]);
+    for(const seg of segments)rows.push(['发言明细',seg.sessionId,seg.time,seg.endTime,seg.direction,seg.callsign,...radioValues(seg,false),seg.dmrId,stationQth(seg),qsoTime(seg),...tail,seg.recordingStatus||'无',seg.status||'',seg.localFix,seg.remoteFix,seg.device,routeText(seg)]);
   }
   return [header,...rows];
 }

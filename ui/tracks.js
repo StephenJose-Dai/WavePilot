@@ -233,7 +233,7 @@ function stationAreaResult(rec,area,parts){
   persistActiveQsoSession();renderSessionParticipants();refreshQsoViews();renderStationMap();
 }
 function stationServiceKey(){
-  if(isTdt())return tdtKey();
+  if(isTdt())return tdtServiceKey();
   return window.WAVEPILOT_MAP_CONFIG?.amapServiceKey||(usesWebService()?standardMapKey():'');
 }
 function resolveStationArea(rec){
@@ -245,7 +245,7 @@ function resolveStationArea(rec){
     area.mode='service';
     const [lon,lat]=tdt?[area.lon,area.lat]:amapPosition(area);
     const id=area.id;
-    bounded(invoke(tdt?'tdt_region':'amap_region',{key,lon,lat}),12000)
+    bounded(placeLookup(tdt?'tdt_region':'amap_region',{key,lon,lat}),12000)
       .catch(()=>null).then(parts=>{
         if(area.id===id)stationAreaResult(rec,area,parts);
       });
@@ -273,7 +273,7 @@ function trackStation(person,meta,select){
       rec.area=newStationArea(fix);
       if(address)rec.area.region=address;
     }
-    rec.point={...fix,stationKey:key,region:rec.area.region||coordinateLabel(fix),source:'对端协议 GPS'};
+    rec.point={...fix,stationKey:key,region:rec.area.region||nearbyAdmin(fix)||coordinateLabel(fix),source:'对端协议 GPS'};
     resolveStationArea(rec);
   }else if(address&&rec.area){
     // A station may send its address in a second event after the numbers.
@@ -336,6 +336,8 @@ function registeredQuery(qth){
     const territory=/^(?:hong kong|香港)$/i.test(group)?'香港':'澳门';
     return {address:territory+' '+city};
   }
+  const district=districtMatch(city);
+  if(district)return {offline:district};
   const compact=placeName(city).replace(/(?:city|shi)$/,'');
   let name=placeIndex.has(compact)?compact:placeName(city),region='';
   for(const province of provinceNames){
@@ -395,7 +397,7 @@ async function showRegistered(participant){
   if(address&&token&&nativeApp){
     if(!placeCache.has(lookup)){
       if(placeCache.size>=128)placeCache.clear();
-      placeCache.set(lookup,invoke(tdt?'tdt_registered':'amap_registered',{key:token,address}).catch(()=>null));
+      placeCache.set(lookup,placeLookup(tdt?'tdt_registered':'amap_registered',{key:token,address}).catch(()=>null));
     }
     xy=await placeCache.get(lookup);
     if(!validPlace(xy)){placeCache.delete(lookup);xy=null;}
@@ -435,4 +437,37 @@ async function showRegistered(participant){
     if(activeQsoSegment?.direction!=='TX')$('remoteAddressDisplay').textContent=region;
   }
   mapAutoFit=true;renderStationMap();
+}
+
+// Resolve a multi-part RadioID town only when both the city and district match.
+const districtIndex=new Map(),areaGrid=new Map();
+for(const row of adminAreas){
+  const [province,city,county,enCity,enCounty,lon,lat]=row;
+  const cell=Math.floor(lon)+','+Math.floor(lat);
+  if(!areaGrid.has(cell))areaGrid.set(cell,[]);
+  areaGrid.get(cell).push(row);
+  const short=city.replace(/市$/,''),district=county.replace(/[区县市]$/,'');
+  for(const key of new Set([enCity+enCounty,enCounty+enCity,city+county,province+city+county,short+district,short+county].map(placeName))){
+    if(!districtIndex.has(key))districtIndex.set(key,row);
+    else if(districtIndex.get(key)!==row)districtIndex.set(key,null);
+  }
+}
+function districtMatch(city){
+  const r=districtIndex.get(placeName(city).replace(/(?:district|county|qu|xian)$/,''));
+  if(r)return {lon:r[5],lat:r[6],label:composeAdminRegion(r.slice(0,3))};
+}
+// A nearby reference point is only a fallback. Never treat it as a provider
+// result or use it for distance, transmission, coordinates or subsequent lookups.
+function nearbyAdmin(p){
+  if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return '';
+  let best=30000,hit;
+  for(let x=Math.floor(p.lon)-1;x<=Math.floor(p.lon)+1;x++){
+    for(let y=Math.floor(p.lat)-1;y<=Math.floor(p.lat)+1;y++){
+      for(const r of areaGrid.get(x+','+y)||[]){
+        const d=haversineMeters(p.lat,p.lon,r[6],r[5]);
+        if(d<best){best=d;hit=r;}
+      }
+    }
+  }
+  return hit?composeAdminRegion(hit.slice(0,best<3000?3:2))+'附近':'';
 }

@@ -76,11 +76,18 @@
     getCurrentPosition:locate,
     watchPosition(ok,fail){
       const id=++watchId;
-      const tick=()=>locate(p=>{if(watches.has(id))ok(p);},e=>{if(watches.has(id))fail?.(e);});
-      watches.set(id,setInterval(tick,3000));tick();return id;
+      const start=Date.now();
+      function next(early){
+        if(watches.has(id))watches.set(id,setTimeout(tick,early&&Date.now()-start<30000?500:3000));
+      }
+      function tick(){
+        locate(p=>{if(watches.has(id)&&!p?.waiting)ok(p);next(p?.waiting||p?.coords?.accuracy>50);},
+          e=>{if(watches.has(id))fail?.(e);next(false);});
+      }
+      watches.set(id,null);tick();return id;
     },
     clearWatch(id){
-      clearInterval(watches.get(id));watches.delete(id);
+      clearTimeout(watches.get(id));watches.delete(id);
       if(!watches.size)send('stop_location').catch(()=>{});
     }
   };
@@ -158,7 +165,7 @@
     const cfg=window.WAVEPILOT_MAP_CONFIG;
     const tdt=cmd.startsWith('tdt_'),provider=tdt?'tianditu':'amap';
     if(cfg.provider!=='both'&&cfg.provider!==provider)throw Error('disabled');
-    const key=tdt?cfg.tdtKey:cfg.amapServiceKey||cfg.amapKey;
+    const key=tdt?(cmd==='tdt_tile'?cfg.tdtKey:cfg.tdtServiceKey||cfg.tdtKey):cfg.amapServiceKey||cfg.amapKey;
     if(!key||key!==a.key)throw Error('key');
     const q=tdt?{tk:key}:{key};
     let service=cmd;

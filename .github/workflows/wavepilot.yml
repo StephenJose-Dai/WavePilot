@@ -118,6 +118,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
 
       - name: Check live map layers
@@ -189,6 +190,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Windows NSIS
         if: runner.os == 'Windows'
@@ -309,6 +311,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build four ABI packages and universal APK
         run: |
@@ -400,6 +403,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Export Ad Hoc IPA
         if: env.IOS_SIGNED == 'true'
@@ -457,6 +461,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
       - name: Build and inspect Linux packages
         run: mkdir -p out && docker run --rm -v "$PWD:/src" -w /src -e WP_VERSION debian:bookworm bash scripts/ci/linux.sh ${{ matrix.cpu }}
@@ -524,6 +529,7 @@ jobs:
       AMAP_SECURITY_CODE: ${{ secrets.AMAP_SECURITY_CODE }}
       AMAP_JS_KEY: ${{ secrets.AMAP_JS_KEY }}
       TIANDITU_KEY: ${{ secrets.TIANDITU_KEY }}
+      TIANDITU_SERVICE_KEY: ${{ secrets.TIANDITU_SERVICE_KEY }}
 
   publish:
     needs: [prepare, desktop, android, apple, linux, linglong, harmony_next]

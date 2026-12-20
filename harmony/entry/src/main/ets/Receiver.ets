@@ -15,6 +15,7 @@ export class Receiver {
   private generation: number = 0;
   private opening: boolean = false;
   private last: number = 0;
+  private buffering: boolean = true;
 
   start(folder: string): void {
     if (this.timer !== -1) return;
@@ -34,6 +35,7 @@ export class Receiver {
   private close(): void {
     this.generation++;
     this.samples = [];
+    this.buffering = true;
     const previous = this.renderer;
     this.renderer = undefined;
     if (previous) previous.release().catch(() => {});
@@ -72,7 +74,15 @@ export class Receiver {
       output.on('writeData', (buffer: ArrayBuffer) => {
         const pcm = new Int16Array(buffer);
         pcm.fill(0);
-        if (generation === this.generation) pcm.set(this.samples.splice(0, pcm.length));
+        if (generation === this.generation) {
+          if (this.samples.length >= Math.max(1440, pcm.length) || Date.now() - this.last > 180) {
+            this.buffering = false;
+          }
+          if (!this.buffering) {
+            pcm.set(this.samples.splice(0, pcm.length));
+            if (!this.samples.length) this.buffering = true;
+          }
+        }
         return audio.AudioDataCallbackResult.VALID;
       });
       await output.start();

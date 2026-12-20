@@ -119,7 +119,7 @@ function update(){
     title.textContent=p.name;area.textContent=p.area;content.append(title,area);
     objects.push(new AMap.Marker({position:p.xy,content,zIndex:p.current?130:p===own?120:110,anchor:'bottom-center',offset:new AMap.Pixel(0,-8),title:p.name}));
   }
-  if(own&&remote)objects.push(new AMap.Polyline({path:[own.xy,remote.xy],strokeColor:'#20ab91',strokeWeight:3,strokeStyle:'dashed'}));
+  if(own)for(const peer of (latest.stations||[remote]).filter(Boolean))objects.push(new AMap.Polyline({path:[own.xy,peer.xy],strokeColor:'#20ab91',strokeWeight:3,strokeStyle:'dashed'}));
   map.clearMap();
   if(objects.length)map.add(objects);
   map.resize?.();

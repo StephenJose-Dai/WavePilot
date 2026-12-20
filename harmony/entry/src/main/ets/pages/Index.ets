@@ -39,6 +39,17 @@ async function writeAll(fd: number, bytes: ArrayBuffer): Promise<void> {
   await fs.fsync(fd);
 }
 
+interface TransferProgress {
+  version: string;
+  phase: string;
+  route: string;
+  downloaded: number;
+  total: number;
+  speed: number;
+}
+interface TransferMessage {
+  progress: TransferProgress;
+}
 class Args {
   size: number = 0;
   useSaved: boolean = false;
@@ -92,6 +103,10 @@ struct Index {
 
   async reserveAudio(): Promise<void> {
     if (this.backgroundLink) return;
+    if (!canIUse('SystemCapability.ResourceSchedule.BackgroundTaskManager.ContinuousTask')) {
+      this.port?.postMessageEvent('{"backgroundUnavailable":true}');
+      return;
+    }
     try {
       const target = await wantAgent.getWantAgent({
         wants: [{ bundleName: this.ctx.abilityInfo.bundleName, abilityName: 'EntryAbility' }],
@@ -108,7 +123,7 @@ struct Index {
 
   releaseAudio(): void {
     this.receiver.stop();
-    if (this.backgroundLink) {
+    if (this.backgroundLink && canIUse('SystemCapability.ResourceSchedule.BackgroundTaskManager.ContinuousTask')) {
       this.backgroundLink = false;
       backgroundTaskManager.stopBackgroundRunning(this.ctx).catch(() => {});
     }
@@ -249,8 +264,9 @@ struct Index {
       const now = Date.now();
       if (phase === 'download' && now - last < 200) return;
       const speed = (received - before) * 1000 / Math.max(1, now - last);
-      this.port?.postMessageEvent(JSON.stringify({ progress: { version: a.query,
-        phase: phase, route: route, downloaded: received, total: a.offset, speed: speed } }));
+      const message: TransferMessage = { progress: { version: a.query,
+        phase: phase, route: route, downloaded: received, total: a.offset, speed: speed } };
+      this.port?.postMessageEvent(JSON.stringify(message));
       before = received;
       last = now;
     };

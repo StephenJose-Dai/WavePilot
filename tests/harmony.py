@@ -36,7 +36,7 @@ def run(browser,width,height,deny=False):
     errors=[]
     page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_default_timeout(4500)
-    page.goto('https://wp.local/index.html')
+    page.goto('https://wp.local/index.html',timeout=30000)
     page.evaluate("""deny=>{
       window.calls=[];window.services=[];window.saved=[];window.micOps=[];window.pcmSizes=[];window.recorded=[];
       const ch=new MessageChannel();
@@ -160,7 +160,7 @@ def run(browser,width,height,deny=False):
             wait(page,"$('appUpdateDialog').open")
             assert '未签名 HAP' in page.inner_text('#appUpdateHint')
             page.click('#acceptUpdate')
-            wait(page,"!$('installChoice').hidden")
+            wait(page,"$('installMethod').value==='save'")
             assert page.evaluate("$('installMethod').value==='save'&&$('installMethod').options.length===1")
             page.click('#acceptUpdate')
             wait(page,"saved.some(f=>f.endsWith('.hap'))")

@@ -160,6 +160,7 @@
                 </div>
                 <div class="operator-meta"><span>当前位置</span><b id="remoteAddressDisplay">等待接收</b></div>
                 <div class="operator-meta"><span>GPS 位置</span><b id="remoteGpsDisplay">等待对方上报</b></div>
+                <div id="remoteRoute" class="operator-route" hidden></div>
                 <div class="operator-meta"><span>对方设备</span><b id="peerModel">未上报</b></div><div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
                 <div class="participant-roster">
                   <div class="participant-roster-head"><span id="participantRosterLabel">本次参与台站</span><b id="participantCount">0 位</b></div>
@@ -556,9 +557,8 @@
       </div>
 
       <div class="card app-update-card">
-        <div class="section-title"><div><span class="eyebrow">GITHUB RELEASES</span><h3>软件更新</h3></div><button class="secondary-button" id="checkAppUpdate">检查更新</button></div>
+        <div class="section-title"><div><span class="eyebrow">SOFTWARE UPDATE</span><h3>软件更新</h3></div><button class="secondary-button" id="checkAppUpdate">检查更新</button></div>
         <label class="quick-toggle"><span><b>自动检查软件更新</b><small>启动后和运行期间每 6 小时检查一次</small></span><input id="autoAppUpdates" type="checkbox" checked><i></i></label>
-        <p id="appUpdateSource">GitHub</p>
         <p id="appUpdateStatus" role="status">等待检查</p>
         <div class="wp-help"><a href="https://stephenjose-dai.github.io/WavePilot/" data-external-url="https://stephenjose-dai.github.io/WavePilot/">下载中心 ↗</a><a href="https://stephenjose-dai.github.io/WavePilot/manual.html" data-external-url="https://stephenjose-dai.github.io/WavePilot/manual.html">使用手册 ↗</a><a href="https://github.com/StephenJose-Dai/WavePilot/releases" data-external-url="https://github.com/StephenJose-Dai/WavePilot/releases">GitHub Releases ↗</a></div>
       </div>
@@ -755,6 +755,7 @@
 <script src="exports.js"></script>
 <script src="updates.js"></script>
 <script src="registered-places.js"></script>
+<script src="admin-areas.js"></script>
 <script src="tracks.js"></script>
 <script src="dmr.js"></script>
 <script src="lifecycle.js"></script>

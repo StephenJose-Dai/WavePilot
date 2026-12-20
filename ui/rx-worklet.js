@@ -38,7 +38,7 @@ class DmrReceiver extends AudioWorkletProcessor {
     if(!this.running&&this.count){
       this.waited+=out.length;
       // A brief delivery stall does not require a second full startup delay.
-      const threshold=this.recovering?960:this.target;
+      const threshold=this.recovering?(this.target>=2880?1920:960):this.target;
       this.running=this.ended||this.count>=threshold||this.waited>=sampleRate*threshold/8000;
       if(this.running&&this.recovering){this.fade=Math.ceil(sampleRate*0.003);this.recovering=false;}
     }

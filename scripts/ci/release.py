@@ -266,6 +266,10 @@ def assemble():
             name=files[platform].replace('.dmg','.app.tar.gz')
             if name not in sigs:sigs[name]=sign(OUT/name,v['version'],pub)
             data['platforms'][platform]={'url':url+name,'signature':sigs[name]}
+        # Keep the .app.tar.gz target for earlier clients. The interactive
+        # installer is signed separately, under the same updater key.
+        installer=files['darwin-aarch64']
+        data['macInstaller']={'url':url+installer,'signature':sign(OUT/installer,v['version'],pub)}
     package_hashes()
     data['artifacts']={name:dict(size=(OUT/name).stat().st_size,
                                 sha256=(OUT/(name+'.sha256')).read_text('ascii').split()[0])

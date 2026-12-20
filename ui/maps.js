@@ -6,6 +6,29 @@ let activeMap=mapMode==='tianditu'?'tianditu':'amap',satelliteOn=false;
 const isTdt=()=>activeMap==='tianditu';
 const hasSatellite=()=>satelliteMode==='both'||satelliteMode===activeMap;
 const tdtKey=()=>isTdt()?window.WAVEPILOT_MAP_CONFIG?.tdtKey:'';
+const tdtServiceKey=()=>isTdt()?(window.WAVEPILOT_MAP_CONFIG?.tdtServiceKey||tdtKey()):'';
+const tdtHolds=new Map();
+let preferredTiles='';
+function holdTdt(kind,error){
+  if(!['HTTP 401','HTTP 403','HTTP 429','scope','key','quota'].includes(mapReason(error)))return;
+  const until=Date.now()+300000;
+  if(tdtHold(kind))return;
+  const reason=tdtError(error)+' · 请检查'+(kind==='geo'?'地名服务':'图层')+'密钥、来源限制和配额';
+  tdtHolds.set(kind,{until,reason});
+  addSystem('天地图 '+reason+'，暂停该服务重试 5 分钟，可手动重新加载','WARN');
+}
+function tdtHold(kind){
+  const held=tdtHolds.get(kind);
+  if(held&&held.until>Date.now())return held.reason;
+  tdtHolds.delete(kind);
+  return '';
+}
+async function placeLookup(command,args){
+  if(!command.startsWith('tdt_'))return invoke(command,args);
+  if(tdtHold('geo'))throw Error('scope');
+  try{return await invoke(command,args);}
+  catch(e){holdTdt('geo',e);throw e;}
+}
 function paintMapOptions(){
   const grid=$('gridView').getAttribute('aria-pressed')==='true';
   $('mapProvider').hidden=mapMode!=='both'||grid;
@@ -48,7 +71,7 @@ function dropTile(tile){
   tiles.delete(tile.id);
 }
 function resetTdt(){
-  tileGeneration++;tdtPlace=tdtArea='';tileQueue=[];tileError='';tileRoute='';tileBlocked.clear();
+  tileGeneration++;tdtPlace=tdtArea='';tileQueue=[];tileError='';tileRoute=preferredTiles;tileBlocked.clear();
   for(const tile of tiles.values())dropTile(tile);
 }
 // Handle both binary Tauri IPC and its JSON representation on older WebViews.
@@ -116,7 +139,7 @@ async function tileLoad(tile){
       catch(second){throw browserFirst?second:first;}
       if(currentTile(tile)){
         if(!tileRoute)addSystem('天地图 '+layer+' · '+tdtError(first)+'，已通过 WebView 获取底图','WARN');
-        tileRoute=browserFirst?'native':'browser';
+        preferredTiles=tileRoute=browserFirst?'native':'browser';
       }
     }
     if(currentTile(tile))tile.loaded=true;
@@ -125,9 +148,16 @@ async function tileLoad(tile){
     if(!tileRoute)tileRoute='native';
     tile.failed=true;tile.img.removeAttribute('src');
     tile.reason=layer+' · '+tdtError(e);
-    if(['HTTP 429','HTTP 401','HTTP 403','quota','key','scope','disabled','layer'].includes(mapReason(e))){
+    const scope=['HTTP 429','quota','key'].includes(mapReason(e))?'*':layer;
+    holdTdt(scope,e);
+    if(tdtHold(scope)){
+      tileError=tile.reason=tdtHold(scope);
+      if(scope==='*')tileBlocked.set('*',tileError);
+      return;
+    }
+    if(['disabled','layer'].includes(mapReason(e))){
       tileBlocked.set(layer,tile.reason);
-      if(['HTTP 429','quota','key'].includes(mapReason(e)))tileBlocked.set('*',tile.reason);
+      if(mapReason(e)==='disabled')tileBlocked.set('*',tile.reason);
     }
     if(tileError!==tile.reason){
       tileError=tile.reason;addSystem('天地图 '+tileError,'WARN');
@@ -143,7 +173,7 @@ function drainTiles(){
     const tile=tileQueue.shift();
     if(!currentTile(tile)||tile.started)continue;
     tile.started=true;
-    const reason=tileBlocked.get('*')||tileBlocked.get(tile.args.layer);
+    const reason=tdtHold('*')||tdtHold(tile.args.layer)||tileBlocked.get('*')||tileBlocked.get(tile.args.layer);
     if(reason){tile.failed=true;tile.reason=reason;continue;}
     tileLoad(tile);
   }
@@ -175,7 +205,7 @@ async function tdtResolve(){
   tdtArea='';tdtPlace=area;
   const gen=tileGeneration;
   let parts;
-  try{parts=await invoke('tdt_region',{key:tdtKey(),lon:p.lon,lat:p.lat});}catch{}
+  try{parts=await placeLookup('tdt_region',{key:tdtServiceKey(),lon:p.lon,lat:p.lat});}catch{}
   if(!isTdt()||gen!==tileGeneration||tdtPlace!==area||!mapOwnPosition||addressId(mapOwnPosition)!==area||state.gpsMode!=='system')return;
   const region=tdtArea=composeAdminRegion(parts)||'已定位 · 天地图未返回行政区';
   if(!usableAddress(region))scheduleAddressRetry(area);
@@ -196,6 +226,7 @@ function renderTdt(){
   const sdk=$('stationMapSdk'),map=$('stationMap');
   $('stationMapMarkers').style.display='';$('stationMapOverlay').style.display='';
   renderStationMarkers();
+  if(!tdtHold('*'))tileBlocked.delete('*');
   if(!tdtKey()){mapNotice('天地图未配置 TIANDITU_KEY',true);return;}
   sdk.style.display='block';
   if(!sdk.querySelector('.tdt-note')){

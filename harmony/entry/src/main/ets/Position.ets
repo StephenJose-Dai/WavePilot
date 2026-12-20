@@ -70,10 +70,12 @@ export class PositionReceiver {
     if (!this.watching) {
       try {
         const request: geoLocationManager.LocationRequest = {
-          priority: geoLocationManager.LocationRequestPriority.ACCURACY, timeInterval: 2, distanceInterval: 0
+          priority: geoLocationManager.LocationRequestPriority.ACCURACY, timeInterval: 1, distanceInterval: 0
         };
         geoLocationManager.on('locationChange', request, this.onPosition);
         this.watching = true;
+        // onPosition applies the same 25-second age and accuracy checks as live fixes.
+        try { this.onPosition(geoLocationManager.getLastLocation()); } catch {}
       } catch {
         const single = await geoLocationManager.getCurrentLocation({
           priority: geoLocationManager.LocationRequestPriority.ACCURACY, timeoutMs: 12000

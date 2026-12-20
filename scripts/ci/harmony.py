@@ -29,7 +29,7 @@ def read_policy(text):
     if cfg['provider'] != 'tianditu':
         allowed.update(['amapJs','amapServiceKey','amapKey','amapSecurityCode'])
     if cfg['provider'] != 'amap':
-        allowed.add('tdtKey')
+        allowed.update(['tdtKey','tdtServiceKey'])
     require(set(cfg)<=allowed, 'Unselected map configuration')
     return cfg
 
@@ -93,7 +93,7 @@ def verify(hap, version=None):
         if version:
             cfg = read_policy(z.read(prefix+'map-config.local.js').decode())
             require((prefix+'amap.html' in names)==(cfg['provider']!='tianditu'), 'Incorrect map frame')
-            for resource in ('rx-worklet.js','tracks.js','dmr.js','registered-places.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
+            for resource in ('rx-worklet.js','tracks.js','dmr.js','registered-places.js','admin-areas.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
                 require(prefix+resource in names,'Missing '+resource)
             require('id="txGps"' not in html and html.count('id="locationBroadcastToggle"')==1,'GPS switch mismatch')
         require('src="harmony.js"' in html and app['versionName'] in html, 'Missing UI bridge or app version')
@@ -131,7 +131,7 @@ def build():
         target = tools/'hvigor'/name
         if not link.exists():
             link.symlink_to(target, target_is_directory=True)
-        require(link.resolve()==target, 'Remove stale hvigor symlink at '+str(link))
+        require(link.resolve()==target.resolve(), 'Remove stale hvigor symlink at '+str(link))
     env = os.environ.copy()
     env['NODE_PATH'] = str(libs.parent)
     env['PATH'] = str(tools/'tool/node/bin') + os.pathsep + env['PATH']

@@ -49,7 +49,7 @@ git push -u origin main
 
 编辑根目录 `map-build.json`。`provider` 支持 `tianditu`、`amap`、`both`，`satellite` 还支持 `none`。当前配置启用高德和天地图，两者均支持卫星影像。双地图版默认高德。
 
-在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 添加 `TIANDITU_KEY`。如需高德标准图可沿用 `AMAP_KEY`，高德卫星另配 `AMAP_JS_KEY` 和 `AMAP_SECURITY_CODE`。详见[地图配置与验证](MAP-LAYERS.md)。启用的密钥会进入安装包，请设置用量限制。
+在 [Actions Secrets](https://github.com/StephenJose-Dai/WavePilot/settings/secrets/actions) 添加 `TIANDITU_KEY`。地名接口可单独配置 `TIANDITU_SERVICE_KEY`。如需高德标准图可沿用 `AMAP_KEY`，高德卫星另配 `AMAP_JS_KEY` 和 `AMAP_SECURITY_CODE`。详见[地图配置与验证](MAP-LAYERS.md)。启用的密钥会进入安装包，请设置用量限制。
 
 安装包需向所选地图服务发送客户端凭据，使用者仍有可能从包内资源、调试环境或网络请求中获取这些值。请按高德平台支持的范围设置配额、来源限制与用量提醒，注意自定义 WebView 来源与普通网页域名可能不同。若凭据已暴露，请及时在供应商控制台轮换或停用，并更新 Secrets 后重新发版。
 
@@ -123,9 +123,9 @@ npm run tauri -- signer generate -w $updaterKey
 
 发布时公私钥必须成对配置。工作流在签名里写入对应的版本号，并在发布前用公钥验证真实附件。签名错误、版本不匹配、错误架构或漏包都将阻止发布。已配置验签的桌面客户端遇到缺失或无效的签名会停止安装。
 
-工作流将每个安装包的字节数和 SHA-256 写入 latest.json 的 artifacts 字段。应用按平台、架构和安装包类型选择文件，在应用内下载并校验。旧清单缺少哈希时，客户端读取同一版本的 SHA256SUMS.txt。下载完成后仍需选择安装方式并确认。
+工作流将每个安装包的字节数和 SHA-256 写入 latest.json 的 artifacts 字段。应用按平台、架构和安装包类型选择文件，在应用内下载并校验。旧清单缺少哈希时，客户端读取同一版本的 SHA256SUMS.txt。下载并校验成功后，客户端会自动打开可交互的安装程序或系统关联程序。macOS 新清单使用另行签名的 DMG，同时保留旧版应用归档。
 
-全部留空时，Windows 安装版支持覆盖安装或打开安装向导，Mac 可打开 DMG。用户也可仅保存文件。同一发布源提供的 SHA-256 用于检查文件完整性，建议发布前配置独立的桌面更新签名。之后启用签名，需要先手动安装一次内置正确公钥的版本。Tauri 私钥仅用于主程序更新，不用于 APK、Apple 或 Windows 代码签名。
+全部留空时，Windows 安装版打开安装向导，Mac 打开 DMG。同一发布源提供的 SHA-256 用于检查文件完整性，建议发布前配置独立的桌面更新签名。之后启用签名，需要先手动安装一次内置正确公钥的版本。Tauri 私钥仅用于主程序更新，不用于 APK、Apple 或 Windows 代码签名。
 
 ## 五、Apple 签名
 

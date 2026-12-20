@@ -118,11 +118,12 @@ function paintDmr(){
 }
 let rxNode=null,openingRx=false,resumingRx=null;
 const rxQueue=[],scheduledRx=new Set();
+let lastBufferGap=-Infinity;
 function resetPlayback(){
   rxQueue.length=0;
   rxNode?.port.postMessage('reset');
   for(const src of scheduledRx)try{src.stop();}catch{}
-  scheduledRx.clear();cursor=0;rxMeter=0;
+  scheduledRx.clear();cursor=0;rxMeter=0;lastBufferGap=-Infinity;
 }
 function flushRx(){
   if(openingRx||speaker?.state!=='running')return;
@@ -175,10 +176,14 @@ function enqueueRx(packet){
     rxQueue.push(packet);return;
   }
   if(rxNode){rxNode.port.postMessage(packet);return;}
-  if(packet==='end')return;
+  if(packet==='end'){lastBufferGap=-Infinity;return;}
   const t=speaker.currentTime;
-  if(!cursor||t-cursor>0.4)cursor=t+0.24;
-  else if(cursor<t+0.005)cursor=t+0.025;
+  if(!cursor||t-cursor>0.4){cursor=t+0.24;lastBufferGap=-Infinity;}
+  else if(cursor<t+0.005){
+    // One small gap needs little latency. Repeated gaps need a fresh reserve.
+    cursor=t+(t-lastBufferGap<3?0.18:0.025);
+    lastBufferGap=t;
+  }
   if(cursor>t+1.5)return;
   const src=speaker.createBufferSource();
   src.buffer=speaker.createBuffer(1,480,8000);

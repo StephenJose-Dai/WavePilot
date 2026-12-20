@@ -40,6 +40,8 @@ if(has('amap')){
 }
 if(has('tianditu')){
   cfg.tdtKey=key('TIANDITU_KEY');
+  const service=key('TIANDITU_SERVICE_KEY');
+  if(service&&service!==cfg.tdtKey)cfg.tdtServiceKey=service;
   if(actions&&!cfg.tdtKey)throw Error('Set TIANDITU_KEY in Actions Secrets');
 }
 await writeFile(local,'window.WAVEPILOT_MAP_CONFIG = Object.freeze('+JSON.stringify(cfg)+');\n',{mode:0o600,flag:'wx'});

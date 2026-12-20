@@ -16,6 +16,8 @@ on:
         required: false
       TIANDITU_KEY:
         required: false
+      TIANDITU_SERVICE_KEY:
+        required: false
   workflow_dispatch:
     inputs:
       version:
@@ -75,6 +77,7 @@ jobs:
           AMAP_SECURITY_CODE: ${{ steps.map_policy.outputs.amap == 'true' && secrets.AMAP_SECURITY_CODE || '' }}
           AMAP_JS_KEY: ${{ steps.map_policy.outputs.amapSat == 'true' && secrets.AMAP_JS_KEY || '' }}
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
+          TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: |
           if [[ -n "$AMAP_KEY$AMAP_JS_KEY$AMAP_WEB_SERVICE_KEY$TIANDITU_KEY" ]]; then
             node scripts/prepare-map-config.mjs --from-actions

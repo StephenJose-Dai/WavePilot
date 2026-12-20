@@ -116,6 +116,20 @@ fn main() {
                     .ends_with(&format!("\tversion:{version}")));
             }
         }
+        // Check the interactive DMG with the same trust root as the legacy archive.
+        if let Some(key) = public.as_ref().filter(|_| target.starts_with("darwin-")) {
+            let mut interactive = manifest.clone();
+            interactive["platforms"][target] = manifest["macInstaller"].clone();
+            let offer = evaluate(&interactive, &repo, target, &Version::new(0, 0, 0), true)
+                .expect("client rejected signed DMG");
+            let name = file.as_str().unwrap();
+            assert!(offer["url"].as_str().unwrap().ends_with(&format!("/{name}")));
+            let sig = Signature::decode(&decode(manifest["macInstaller"]["signature"].as_str().unwrap()))
+                .expect("invalid DMG signature");
+            key.verify(&fs::read(dir.join(name)).unwrap(), &sig, true)
+                .expect("DMG signature mismatch");
+            assert!(sig.trusted_comment().ends_with(&format!("\tversion:{version}")));
+        }
         println!("Validated {target} for {version}");
     }
 }

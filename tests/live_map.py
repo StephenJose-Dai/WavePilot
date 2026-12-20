@@ -4,6 +4,64 @@ import os, threading
 from ui import app_url, app_asset, root, csp, client, receive_first, new, stub, wait_ui, issues, sync_playwright, check
 
 
+def address_and_route(b):
+    p=client(b)
+    check(p.evaluate("""()=>{
+      const q=registeredQuery('Chengdu Xindu · Sichuan Guizhou Chongqing Yunnan · China');
+      return q.offline?.label==='四川省 · 成都市 · 新都区'&&
+        nearbyAdmin({lon:87.52533,lat:43.83919}).includes('乌鲁木齐市')&&
+        !nearbyAdmin({lon:151,lat:-35});
+    }"""),'city plus district, northwest GNSS and non-domestic fix')
+    check(p.evaluate("""()=>{
+      const row=activeQsoSession,fix=localCoordinates();
+      row.localQth='行政区信息待解析';row.localFix=fix;
+      const old={id:'away',localQth:'行政区信息待解析',localFix:'经度 88.1° · 纬度 42.1°'};
+      qsoRecords.push(old);
+      mapOwnPosition.region='测试省 · 测试市 · 测试区';
+      reconcileLocalAddress(true);
+      qsoRecords.pop();
+      return row.localQth===mapOwnPosition.region&&old.localQth==='行政区信息待解析'&&
+        !weatherPlace({lat:31.25,lon:121.5,region:'经度 121.50000° · 纬度 31.25000°'},false).includes('经度');
+    }"""),'address repair never migrates a distant session or exposes coordinates as weather place')
+    check(p.evaluate("""()=>{
+      endRxTalkspurt({});
+      beginRxTalkspurt({sourceId:'1234567',streamId:'original',callsign:'BG7XYZ',originalCallsign:'BV1ABC',gatewayCallsign:'BG7XYZ'});
+      const alias=(streamId,talkerAlias)=>handleLink({token:linkToken,event:'alias',data:{streamId,sourceId:1234567,talkerAlias}});
+      alias('original','BV1ABC Tom');
+      alias('another','Wrong stream');
+      const text=$('remoteRoute').textContent;
+      return text.includes('BV1ABC Tom')&&text.includes('BG7XYZ')&&!text.includes('Wrong')&&
+        qsoTable().some(row=>row.at(-1).includes('BV1ABC Tom'));
+    }"""),'relay, original sender and on-air alias stay on the originating stream and export')
+    check(p.evaluate("""()=>{
+      endRxTalkspurt({});
+      state.identityName='My Name';state.callsign=activeQsoSession.localCall;
+      startQsoSegment('TX');
+      return $('remoteCallsignDisplay').textContent===state.callsign+' My Name'&&$('remoteRoute').hidden;
+    }"""),'local speaker name and no stale relay')
+    check(p.evaluate("""async()=>{
+      const base=window.__TAURI__.core.invoke;let n=0;
+      window.__TAURI__.core.invoke=async(cmd,a)=>{if(cmd==='tdt_region'){n++;throw 'HTTP 403';}return base(cmd,a);};
+      for(let i=0;i<4;i++)await placeLookup('tdt_region',{}).catch(()=>{});
+      window.__TAURI__.core.invoke=base;
+      return n===1&&!!tdtHold('geo')&&!tdtHold('vec');
+    }"""),'geocoding authorization cooldown does not disable working tiles')
+    p.close()
+    for w in (360,820,1440):
+        p=client(b,w,680,w>1000)
+        check(p.evaluate("""async()=>{
+          navigate('account');
+          const sidebar=document.querySelector('.sidebar');
+          const y=sidebar.getBoundingClientRect().top;
+          document.querySelector('.main-area').style.minHeight='2600px';
+          window.scrollTo(0,850);
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          return sidebar.offsetHeight>0&&Math.abs(y-sidebar.getBoundingClientRect().top)<1&&
+            getComputedStyle(sidebar).position==='fixed';
+        }"""),'navigation remains anchored '+str(w))
+        p.close()
+
+
 def stations(b):
     p=client(b)
     p.evaluate("""()=>{
@@ -15,7 +73,7 @@ def stations(b):
       }
     }""")
     check(p.evaluate("""remotePoints().length===3 && mapRemotePosition.callsign==='C'&&
-       $('stationMapMarkers').childElementCount===4 && sdkView().stations.filter(p=>p.current).length===1 &&
+       $('stationMapMarkers').childElementCount===4 && $('stationMapOverlay').childElementCount===3 && sdkView().stations.filter(p=>p.current).length===1 &&
        $('stationRoster').querySelector('.speaking').textContent.includes('C')"""),'A B C and local station coexist, C is current')
     p.evaluate("""()=>{
         updateParticipantMetadata({sourceId:'1',streamId:'A',lat:25.1,lon:119.2});
@@ -83,8 +141,8 @@ def station_reports(b):
         }""")
         check(p.evaluate("""pending.length===1&&pending[0].a.lon===amapPosition(mapRemotePosition)[0]&&
           pending[0].a.lon!==121.5&&['mapRemoteRegion','stationRoster','remoteGpsDisplay','stationMapMarkers'].every(id=>
-          $(id).textContent.includes('经度 121.50000° · 纬度 31.25000°')&&!$(id).textContent.includes('对方 DMR 定位'))"""),
-          'one AMap GCJ query per stable report, display WGS84 while pending')
+          $(id).textContent.includes('上海市')&&$(id).textContent.includes('附近')&&!$(id).textContent.includes('对方 DMR 定位'))"""),
+          'one AMap GCJ query per stable report, display nearby area until exact reply')
         p.evaluate("""()=>{
           send('end',{sourceId:801,streamId:'a'});
           send('rx',{sourceId:802,callsign:'B',streamId:'b',registeredQth:'测试街 · Macao · China'});
@@ -394,7 +452,7 @@ def measure_output(b,origin):
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        for test in (stations,station_reports,animation,permission,windows_quality,host_only,playback):
+        for test in (address_and_route,stations,station_reports,animation,permission,windows_quality,host_only,playback):
             test(browser)
         assert not issues,issues
         browser.close()

@@ -245,7 +245,7 @@
           override fun onStatusChanged(name:String?,status:Int,extras:android.os.Bundle?){}
         }
         runCatching {
-          locations.requestLocationUpdates(provider,2000L,0f,listener,android.os.Looper.getMainLooper())
+          locations.requestLocationUpdates(provider,1000L,0f,listener,android.os.Looper.getMainLooper())
           listeners[provider]=listener
         }
         runCatching {locations.getLastKnownLocation(provider)?.let {accept(provider,it,false)}}
@@ -376,6 +376,7 @@
     fun permission(asked:Boolean=false){
       val grant=locationGrant()
       if(positionSession!=null && (positionSession?.grant!=grant || !locationEnabled()))stopPosition()
+      if(req.optString("cmd")=="authorize" && grant!="prompt")runCatching {requestFix()}
       respond(org.json.JSONObject().put("grant",if(asked && grant=="prompt")"denied" else grant)
         .put("enabled",locationEnabled()))
     }
@@ -457,13 +458,7 @@
       }
     } catch(_:Exception){respond("无法访问系统设备",false)}
   }
-  override fun onResume(){
-    super.onResume()
-    WavePilotRadioService.background=false
-    WavePilotRadioService.releaseOutput()
-  }
   override fun onPause(){
-    WavePilotRadioService.background=true
     stopInput()
     super.onPause()
   }

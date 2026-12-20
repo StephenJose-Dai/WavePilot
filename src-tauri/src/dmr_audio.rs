@@ -247,8 +247,44 @@ fn gps_lc([lat, lon, accuracy]: [f64; 3]) -> Option<[u8; 9]> {
 }
 #[derive(Default)]
 pub struct GpsReader {
+    alias: TalkerAlias,
     key: Vec<u8>,
     parts: Vec<u8>,
+}
+// ETSI TS 102 361-2 §7.2.18/19. Length is in code units, not display characters.
+// The header has 49 payload bits. Up to three continuation blocks add 56 each.
+#[derive(Default)]
+struct TalkerAlias {
+    body: Vec<u8>,
+}
+impl TalkerAlias {
+    fn accept(&mut self, lc: &[u8]) -> Option<String> {
+        if lc[0] == 4 {
+            self.body.clear();
+        } else if !(5..=7).contains(&lc[0]) || self.body.len() != (lc[0] - 4) as usize * 7 {
+            self.body.clear();
+            return None;
+        }
+        self.body.extend_from_slice(&lc[2..9]);
+        let format = self.body[0] >> 6;
+        let units = (self.body[0] as usize >> 1) & 31;
+        let width = [7, 8, 8, 16][format as usize];
+        let start = if format == 0 { 7 } else { 8 };
+        if units == 0 || start + width * units > self.body.len() * 8 {
+            return None;
+        }
+        let body = std::mem::take(&mut self.body);
+        let text: String = match format {
+            0 => unpack(&body)[7..7 + 7 * units].chunks_exact(7)
+                .map(|bits| bits.iter().fold(0u8, |v, bit| (v << 1) | *bit) as char).collect(),
+            1 => body[1..1 + units].iter().map(|b| char::from(*b)).collect(),
+            2 => std::str::from_utf8(&body[1..1 + units]).ok()?.to_string(),
+            _ => String::from_utf16(&body[1..1 + 2 * units].chunks_exact(2)
+                .map(|pair| u16::from_be_bytes([pair[0], pair[1]])).collect::<Vec<_>>()).ok()?,
+        };
+        let clean = text.trim_matches(char::from(0)).trim();
+        (!clean.is_empty() && !clean.chars().any(char::is_control)).then(|| clean.to_owned())
+    }
 }
 impl GpsReader {
     pub fn read(&mut self, b: &[u8]) -> Option<Value> {
@@ -257,7 +293,9 @@ impl GpsReader {
         }
         let n = (b[15] & 63) as usize;
         if n == 1 {
-            self.key = [&b[5..15], &b[16..20]].concat();
+            let key = [&b[5..15], &b[16..20]].concat();
+            if self.key != key { self.alias.body.clear(); }
+            self.key = key;
             self.parts.clear();
         }
         if !(1..=4).contains(&n)
@@ -279,7 +317,17 @@ impl GpsReader {
             raw.remove(32 + i * 11);
         }
         let lc = bytes(&raw);
-        if lc[0] != 8 || lc[1] != 0 || embedded(&lc) != self.parts {
+        if lc[1] != 0 || embedded(&lc) != self.parts {
+            self.alias.body.clear();
+            return None;
+        }
+        if (4..=7).contains(&lc[0]) {
+            let alias = self.alias.accept(&lc)?;
+            return Some(json!({"sourceId":id24(&b[5..8]),
+                "streamId":u32::from_be_bytes(b[16..20].try_into().ok()?).to_string(),
+                "talkerAlias":alias}));
+        }
+        if lc[0] != 8 {
             return None;
         }
         let d = u64::from_be_bytes(lc[1..].try_into().ok()?);
@@ -509,6 +557,33 @@ mod tests {
                 assert!(p.is_none());
             }
         }
+    }
+    #[test]
+    fn alias_blocks_are_ordered_and_isolated_by_stream() {
+        let mut reader = GpsReader::default();
+        let mut read = |lc: [u8; 9], stream| {
+            let mut result = None;
+            for (i, part) in embedded(&lc).chunks_exact(32).enumerate() {
+                let mut packet = [0; 55];
+                packet[..4].copy_from_slice(b"DMRD");
+                packet[15] = 1 + i as u8;
+                packet[19] = stream;
+                let mut payload = vec![0; 264];
+                payload[116..148].copy_from_slice(part);
+                packet[20..53].copy_from_slice(&bytes(&payload));
+                result = reader.read(&packet);
+            }
+            result
+        };
+        let first = [4,0,0x80 | (10<<1), b'B',b'V',b'1',b'A',b'B',b'C'];
+        let last = [5,0,b' ',b'T',b'o',b'm',0,0,0];
+        assert!(read(first, 1).is_none());
+        assert!(read(last, 2).is_none());
+        assert!(read(first, 2).is_none());
+        assert_eq!(read(last, 2).unwrap()["talkerAlias"], "BV1ABC Tom");
+        assert!(read(last, 2).is_none());
+        assert_eq!(read([4,0,0xc4,0x4e,0x2d,0x65,0x87,0,0], 2).unwrap()["talkerAlias"], "中文");
+        assert_eq!(read([4,0,3,4,0,0,0,0,0], 2).unwrap()["talkerAlias"], "A");
     }
     #[test]
     fn gps_info_signed_fields_and_invalid_frames() {

@@ -228,7 +228,9 @@ pub fn evaluate(
     if signed && (key.starts_with("windows-") || key.starts_with("darwin-")) {
         let target = &data["platforms"][key];
         if let Some(stem) = name.strip_suffix(".dmg") {
-            name = format!("{stem}.app.tar.gz");
+            if target["url"] != format!("{base}/download/{tag}/{name}") {
+                name = format!("{stem}.app.tar.gz");
+            }
         }
         if manual
             || target["url"] != format!("{base}/download/{tag}/{name}")
@@ -327,6 +329,25 @@ mod tests {
         assert!(offer["url"].as_str().unwrap().ends_with(
             "/download/v26.12.13.0001/WavePilot-iPhone-arm64-Unsigned-26.12.13.0001.ipa"
         ));
+    }
+    #[test]
+    fn signed_macos_interactive_and_legacy_packages() {
+        let current = normalize("26.12.12.2231").unwrap();
+        for target in ["darwin-x86_64", "darwin-aarch64"] {
+            let mut data = sample();
+            let stem = "WavePilot-macOS-universal-26.12.13.0001";
+            data["downloads"][target] = json!(format!("{stem}.dmg"));
+            for ext in ["dmg", "app.tar.gz"] {
+                let name = format!("{stem}.{ext}");
+                let url = format!("https://github.com/{REPO}/releases/download/v26.12.13.0001/{name}");
+                data["platforms"][target] = json!({"url":url,"signature":"placeholder"});
+                let offer = evaluate(&data, REPO, target, &current, true).unwrap();
+                assert_eq!(offer["url"], url);
+                assert_eq!(offer["action"], "install");
+                data["platforms"][target]["signature"] = json!("");
+                assert!(evaluate(&data, REPO, target, &current, true).is_err());
+            }
+        }
     }
     #[test]
     fn verification() {

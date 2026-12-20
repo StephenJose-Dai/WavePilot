@@ -361,6 +361,17 @@ function handleLink({token,event,data={}}){
     return;
   }
   if(!connected)return;
+  if(event==='alias'){
+    const m=normalizeStationMeta(data);
+    const seg=qsoSegments.find(s=>s.direction==='RX'&&s.sessionId===activeQsoSession?.id&&
+      m.streamId&&s.streamId===m.streamId&&s.sourceId===m.sourceId);
+    if(seg&&m.talkerAlias&&seg.alias?.split(' · ')[0]!==m.talkerAlias){
+      routeDetails(seg,m);
+      if($('liveFields').dataset.segment===seg.id)displayRoute(seg);
+      persistHistoryRecord('qso-segment',seg).catch(console.warn);refreshQsoViews();
+    }
+    return;
+  }
   if(event==='tx-pcm'){recordAudio('TX',data.samples);return;}
   if(['position','gps','location'].includes(event)){
     const m=normalizeStationMeta(data);
@@ -373,7 +384,14 @@ function handleLink({token,event,data={}}){
     if(m.sourceId||m.streamId||m.callsign||!capture)updateParticipantMetadata(m);
     return;
   }
-  if(event==='pcm'){recordAudio('RX',data.samples);if(!data.nativePlayback)playDmr(data);return;}
+  if(event==='pcm'){
+    recordAudio('RX',data.samples);
+    if(!data.nativePlayback)playDmr(data);
+    else if(!document.hidden&&!capture&&$('swrxToggle').checked){
+      rxMeter=measureLevel(data.samples,1/32768);rxTime=performance.now();wakeWave();
+    }
+    return;
+  }
   if(event==='tx'){
     if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
     return;
@@ -402,7 +420,7 @@ function handleLink({token,event,data={}}){
     if((currentPage==='qso'||$('qsoTalkTimeline'))&&Date.now()-(handleLink.lastPaint||0)>500){
       handleLink.lastPaint=Date.now();
       for(const field of document.querySelectorAll('.radio-fields[data-live]')){
-        if(field.dataset.live===seg.id)field.lastElementChild.lastElementChild.textContent=seg.info;
+        if(field.dataset.live===seg.id)field.lastElementChild.lastElementChild.textContent=radioValues(seg)[3];
       }
     }
   }
@@ -531,4 +549,50 @@ async function refreshSavedIdentity(){
     await persist();
   }catch{$('radioIdSourceState').textContent='使用本机缓存';}
   if(state.callsign===call)await lookupBrandMeisterProfile(true);
+}
+
+// A gateway ID can be the receiving hotspot. Preserve the actual source, any
+// declared upstream identity, and the on-air alias as distinct pieces of evidence.
+const routeLookups=new Map();
+function routeText(seg){
+  return [seg?.origin&&'上游台 · '+seg.origin,seg?.alias&&'空中别名 · '+seg.alias,
+    seg?.gateway&&'网关 · '+seg.gateway].filter(Boolean).join(' / ');
+}
+function displayRoute(seg){
+  const el=$('remoteRoute'),text=routeText(seg);
+  el.textContent=text;el.hidden=!text;
+}
+function routeDetails(seg,m){
+  if(!seg||seg.direction!=='RX'||activeQsoSession?.mode!=='DMR')return;
+  const clean=v=>typeof v==='string'?v.trim().slice(0,120):'';
+  function set(field,value,query){
+    if(!value||seg[field]===value||seg[field]?.startsWith(value+' · '))return;
+    seg[field]=value;
+    if(!nativeApp||!query)return;
+    const key=query.toUpperCase();
+    if(!routeLookups.has(key)){
+      if(routeLookups.size>=120)routeLookups.delete(routeLookups.keys().next().value);
+      routeLookups.set(key,invoke('lookup_radioid_user',{query:key,useSaved:false}).catch(()=>null));
+    }
+    routeLookups.get(key).then(user=>{
+      if(!user){routeLookups.delete(key);return;}
+      if(seg[field]!==value||!qsoSegments.includes(seg))return;
+      const call=clean(user.callsign).toUpperCase();
+      if(key!==call&&key!==String(user.dmrId))return;
+      seg[field]=[value,!value.toUpperCase().includes(call)&&call,user.name,user.qth].filter(Boolean).join(' · ');
+      if($('liveFields').dataset.segment===seg.id)displayRoute(seg);
+      persistHistoryRecord('qso-segment',seg).catch(console.warn);refreshQsoViews();
+    });
+  }
+  const call=/\b([A-Z0-9]{1,3}\d[A-Z]{1,4})\b/i;
+  const alias=clean(m.talkerAlias);
+  const upstream=clean(m.originalCallsign||m.originCallsign||m.upstreamCallsign);
+  if(upstream)set('origin',[upstream,clean(m.originalName),clean(m.originalQth)].filter(Boolean).join(' · '),upstream.match(call)?.[1]);
+  if(alias)set('alias',alias,alias.match(call)?.[1]);
+  const gateway=clean(m.gatewayCallsign||m.repeaterCallsign);
+  const id=String(m.gatewayId||''),base=/^\d{9}$/.test(id)?id.slice(0,7):id;
+  if(gateway)set('gateway',gateway,gateway.match(call)?.[1]);
+  else if(/^\d{7}$/.test(base)&&base!==String(activeQsoSession.localDmrId)&&base!==seg.sourceId&&!seg.gateway){
+    set('gateway',id,base);
+  }
 }

@@ -49,7 +49,7 @@ const wavePilotUpdates=(()=>{
   function dismissedOffer(){
     if(!active||$('appUpdateDialog').open)return;
     dismissed=active.version;
-    if(phase==='downloading'||phase==='ready')return;
+    if(phase==='downloading'||phase==='installing'||phase==='ready')return;
     active=file=null;phase='idle';$('checkAppUpdate').textContent='检查更新';
   }
   function hideOffer(){
@@ -68,10 +68,6 @@ const wavePilotUpdates=(()=>{
       status('未检测到应用更新服务，请从安装的客户端检查更新。');
       return;
     }
-    invoke('app_update_info').then(info=>{
-      $('appUpdateSource').textContent=info?.repository?
-        'GitHub · '+info.repository+(info.signed?' · 已启用更新验签':''):'GitHub · 此构建未绑定仓库';
-    }).catch(e=>status(error(e),true));
     auto.onchange=async()=>{
       try{await storage.setItem(option,auto.checked?'on':'off');}
       catch{auto.checked=storage.getItem(option)!=='off';status('未能保存自动更新设置',true);return;}
@@ -121,9 +117,9 @@ const wavePilotUpdates=(()=>{
       $('appUpdateNotes').textContent=item.notes||'此版本没有附加说明。';
       active={...item};phase='offer';file=null;
       $('appTransfer').hidden=$('installChoice').hidden=$('cancelTransfer').hidden=true;
-      $('acceptUpdate').hidden=false;$('acceptUpdate').textContent='下载更新';
+      $('acceptUpdate').hidden=false;$('acceptUpdate').textContent=signing(item)||item.platform?.endsWith('-appimage')?'下载更新':'下载并打开安装包';
       $('postponeUpdate').textContent='稍后再说';
-      message([item.file,item.size?bytes(item.size):'',signing(item)||'下载完成后可选择安装方式，下载期间可以继续通联。'].filter(Boolean).join(' · '));
+      message([item.file,item.size?bytes(item.size):'',signing(item)||'校验通过后自动打开安装程序。请先结束通联并保存工作。'].filter(Boolean).join(' · '));
       showOffer();
     }catch(e){
       next=Date.now()+15*60000;
@@ -133,13 +129,13 @@ const wavePilotUpdates=(()=>{
   function choices(){
     const p=active.platform||'',select=$('installMethod');
     const methods=[];
-    if(active.action==='install'||p.startsWith('windows-'))methods.push(['overwrite','覆盖安装当前版本']);
+    if(p.startsWith('darwin-')&&file.file.endsWith('.app.tar.gz')&&active.action==='install')methods.push(['overwrite','安装旧格式的已签名更新']);
     if(p.startsWith('android')||/^harmony-(phone|pad)$/.test(p))methods.push(['android','使用系统安装程序更新']);
     if(p.startsWith('windows-'))methods.push(['wizard','打开安装向导，自选安装路径']);
     else if(/\.(dmg|deb|rpm|uab|zip)$/i.test(file.file))methods.push(['wizard',p.startsWith('portable-')?'打开压缩包，手动解压':'打开系统安装包']);
     methods.push(['save','仅保存安装包，稍后安装']);
     select.replaceChildren(...methods.map(([k,v])=>new Option(v,k)));
-    $('installChoice').hidden=false;
+    $('installChoice').hidden=methods.length<2;
     describe();
   }
   function describe(){
@@ -161,7 +157,7 @@ const wavePilotUpdates=(()=>{
     $('appTransfer').hidden=$('cancelTransfer').hidden=$('cancelTransfer').disabled=false;
     $('acceptUpdate').hidden=true;
     $('postponeUpdate').textContent='后台下载';
-    message('下载时可继续使用软件，校验通过后再选择安装方式。');
+    message(signing(active)||'正在下载，校验通过后将自动打开安装包。');
     progress({payload:{version:active.version,total:active.size}});
     try{
       file=await invoke('prepare_app_update',{version:active.version});
@@ -171,11 +167,20 @@ const wavePilotUpdates=(()=>{
       phase='ready';
       $('transferLabel').textContent=active.action==='install'?'签名验证通过':'SHA-256 校验通过';
       $('appUpdateTitle').textContent='更新包已就绪';
-      $('checkAppUpdate').textContent='选择安装方式';
+      $('checkAppUpdate').textContent='继续更新';
       $('postponeUpdate').textContent='稍后处理';
       status(active.latest+' 已下载并校验 · '+bytes(file.size));
       choices();
-      if(!$('appUpdateDialog').open)toast('更新已下载，可在「关于软件」选择安装方式');
+      // Do not require another confirmation after the user requested the download.
+      if(['wizard','android'].includes($('installMethod').value)){
+        $('installChoice').hidden=true;
+        busy=false;
+        await install();
+        if(phase==='ready'){
+          $('installChoice').hidden=false;
+          showOffer();
+        }
+      }else showOffer();
     }catch(e){
       phase='failed';file=null;
       $('appUpdateTitle').textContent=cancelled?'已取消下载':'更新未完成';
@@ -197,7 +202,7 @@ const wavePilotUpdates=(()=>{
     busy=true;phase='installing';
     $('installMethod').disabled=$('acceptUpdate').disabled=$('postponeUpdate').disabled=true;
     try{
-      if(exit){message('正在保存通联记录…');await disconnectLink('软件更新');endCapture();}
+      if(exit||method==='android'){message('正在保存通联记录…');await disconnectLink('软件更新');endCapture();}
       if(exit||method==='android'){await writing;await storage.flush();}
       let result;
       if(method==='android'||active.platform.startsWith('android')&&androidDevice()){
@@ -224,6 +229,7 @@ const wavePilotUpdates=(()=>{
         status('更新包不可用，请重新下载',true);
       }
       message('操作未完成 · '+error(e),true);
+      if(phase==='ready')$('installChoice').hidden=false;
     }finally{
       busy=false;$('installMethod').disabled=$('acceptUpdate').disabled=$('postponeUpdate').disabled=false;
     }

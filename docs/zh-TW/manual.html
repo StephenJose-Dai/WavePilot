@@ -132,6 +132,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <h3>查詢錄音</h3><p>在「音訊與裝置」可查看實際完整路徑，按「恢復預設目錄」可依目前安裝位置重新設定。</p><p>在「音訊與裝置」開啟自動錄音，選擇 TX 本機發射、RX 對方接收或兩者。每次發言產生單獨的 8 kHz 單聲道檔案，可選 WAV PCM 16 位元（預設）、FLAC 無損壓縮、AIFF PCM 16 位元或 WAV G.711 μ-law。檔名包含日期時間、目標 ID、方向、呼號、臺站 ID、序號和會話編號字尾。呼號尚未解析時以 ID 區分。可在通聯詳情及 CSV 中檢視路徑。</p>
 <p>Windows 和 Linux 預設儲存到程式旁的 Recordings，無法寫入時改用應用程式資料目錄。macOS、手機和平板預設使用應用程式資料下的 Recordings。可在權限頁面檢查儲存與錄音目錄的實際路徑。錄音及匯出檔案未加密，錄製前請取得必要同意。</p>
 <p class="lead">一段連線可以有多位臺站輪流發言。主記錄概括整次會話，時間軸保留每一段發言及當時的標識。點「全部展開」或「全部收起」可一次切換整段通聯的發言詳情。</p>
+<p>閘道可能是接收端熱點。目前發言人、發言明細與匯出檔案會分別保留通訊協定提供的上游電台、空中別名及閘道資訊。別名由發射端填寫。若中繼改寫了身分且未傳送原始資訊，無法還原原呼號。地圖上每位有座標的參與者都與本機相連。「附近」表示離線參考位置，線上行政區解析完成後自動更新。</p>
 <table><thead><tr><th>欄位</th><th>如何理解</th></tr></thead><tbody><tr><td>Callsign</td><td>呼號，可能在收到源 ID 後補全。</td></tr><tr><td>SrcID</td><td>當前發言臺站的源 ID。</td></tr><tr><td>DestID</td><td>本段目標 ID，可能是通話組或個人。</td></tr><tr><td>GWID</td><td>該幀報告的閘道器 ID，可能與發言者不同。</td></tr><tr><td>Info</td><td>例如 Slot2 Group 33 表示時隙 2、組呼、十六進位制幀序號 33。組號看 DestID。</td></tr></tbody></table>
 <p>在控制檯檢視實時欄位。無上報時顯示空值或破折號。DMR 幀序號隨發言變化，結束時保留最後一次有效值。</p>
 <figure><a href="../web/log.png"><img loading="lazy" src="../web/log.png" alt="按協議和 ID 篩選歷史會話"></a></figure>
@@ -174,9 +175,8 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 
 <p>進入「關於軟體 → 軟體更新」。啟動後自動檢查預設開啟，前臺執行期間每 6 小時檢查一次。也可以隨時點選「檢查更新」。聲碼器外掛使用獨立設定。</p>
 <figure><a href="../web/about.png"><img loading="lazy" src="../web/about.png" alt="關於軟體中的主程式更新設定"></a><figcaption>在「軟體更新」中核對關聯倉庫並檢查更新。</figcaption></figure>
-<p>點選「下載更新」後，可查看進度、下載速度、已下載量及總大小。選擇「背景下載」可收起視窗並繼續通聯，之後可從「關於軟體」查看進度。取消後重試會從頭下載。</p>
-<p>驗證通過後，選擇安裝方式並確認。僅儲存安裝包可以保留目前的通聯，桌面版會存至下載目錄下的 WavePilot 資料夾。覆蓋安裝會先儲存通聯記錄並中斷連線。</p>
-<ul><li>Windows 安裝版可覆蓋目前版本，或開啟安裝精靈選擇目錄。免安裝版請解壓縮 ZIP。</li><li>啟用更新簽章驗證的 macOS 版本可覆蓋安裝，其餘版本可開啟 DMG。Linux 可開啟系統支援的安裝包，AppImage 儲存後需設定執行權限。</li><li>Android 手機與平板可另存 APK 或交由系統安裝。若系統要求允許此來源，授權後返回並再點選「繼續安裝」。應用程式識別碼與簽章須與目前版本一致。</li><li>iPhone、iPad 和原生鴻蒙可下載並儲存 IPA 或 HAP。未簽章的檔案需要先簽章，已簽章檔案仍須符合裝置及發佈管道的要求。</li></ul>
+<p>點選「下載並開啟安裝包」後，可查看進度、速度、已下載量與總大小。收起視窗不會取消下載。通過驗證後會自動開啟安裝程式，請先結束通聯。安裝路徑、覆蓋和授權依系統提示選擇。</p>
+<ul><li>Windows 安裝版啟動安裝精靈。免安裝版開啟 ZIP，需手動解壓縮。</li><li>macOS 開啟 DMG，依提示將程式拖到「應用程式」。若舊版簽章清單只有應用封存檔，需確認覆蓋。Linux 使用系統程式開啟 DEB、RPM 或 UAB。AppImage 請另存並授予執行權限。</li><li>Android 開啟系統安裝程式。若系統要求，請允許此來源安裝，返回後點選「繼續安裝」。升級須使用相同應用程式識別碼與簽章。</li><li>iPhone、iPad 和原生鴻蒙下載後可另存 IPA 或 HAP。安裝須符合裝置簽章和發行要求，未簽署的檔案請先簽署。</li></ul>
 </article>
 <article id="help">
 <h2>常見問題</h2>
@@ -210,7 +210,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <li><code>AMAP_KEY</code> 填高德 Web 服務 Key，用於標準底圖和地址查詢。</li>
 <li>啟用高德衛星時，<code>AMAP_JS_KEY</code> 填 Web 端 JS API Key，<code>AMAP_SECURITY_CODE</code> 填與該 JS Key 配對的安全金鑰。</li>
 <li>只有舊專案把 JS Key 填在 <code>AMAP_KEY</code> 時，才需用 <code>AMAP_WEB_SERVICE_KEY</code> 單獨提供 Web 服務 Key。</li>
-<li><code>TIANDITU_KEY</code> 填天地圖應用金鑰，確認已開通 WMTS 圖層和地名服務。</li>
+<li>天地圖底圖使用 <code>TIANDITU_KEY</code>。若地名服務與 WMTS 分開授權，在同一檔案或 Actions Secrets 另加 <code>TIANDITU_SERVICE_KEY</code>，留空則共用底圖金鑰。遇到 HTTP 403 請核對服務權限、應用程式類型、來源限制及配額。</li>
 </ul>
 <p>在專案根目錄執行以下命令。確認終端機顯示的地圖組合符合預期，再開啟客戶端確認底圖切換、衛星影像和地址查詢。每次打包都會重新產生客戶端設定。要更換本機金鑰，請修改根目錄的 <code>map-keys.local.json</code> 後重新打包。</p>
 <pre><code>npm ci --ignore-scripts

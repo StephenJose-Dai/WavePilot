@@ -98,9 +98,10 @@ for(const provider of ['amap','tianditu','both']){
     test(provider+' / '+satellite+' isolates credentials',t=>{
       const f=fixture(t);
       writeFileSync(path.join(f.dir,'map-build.json'),JSON.stringify({provider,satellite}));
-      f.actions({AMAP_KEY:key,AMAP_JS_KEY:'js-only',AMAP_SECURITY_CODE:'js-code',TIANDITU_KEY:code});
+      f.actions({AMAP_KEY:key,AMAP_JS_KEY:'js-only',AMAP_SECURITY_CODE:'js-code',TIANDITU_KEY:code,TIANDITU_SERVICE_KEY:'tdt-geo'});
       const obj=f.read();
       assert.equal(obj.provider,provider);
+      assert.equal(obj.tdtServiceKey,provider==='amap'?undefined:'tdt-geo');
       assert.equal(obj.satellite,satellite);
       assert.equal(JSON.stringify(obj).includes(key),provider!=='tianditu');
       assert.equal(JSON.stringify(obj).includes(code),provider!=='amap');

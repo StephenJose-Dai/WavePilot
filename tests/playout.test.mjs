@@ -89,5 +89,8 @@ test('suspended device keeps ordered PCM, resumes once and bridges a short compa
   speaker.currentTime=.435;
   ctx.playDmr(packet);
   assert.ok(starts[3]>.435&&starts[3]<.47);
+  speaker.currentTime=.54;
+  ctx.playDmr(packet);
+  assert.ok(starts[4]>.71&&starts[4]<.73);
   ctx.resetPlayback();assert.equal(ctx.cursor,0);
 });

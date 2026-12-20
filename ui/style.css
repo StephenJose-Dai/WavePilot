@@ -1410,3 +1410,13 @@ html,body{touch-action:pan-x pan-y}
 .export-actions select{background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:11px;padding:8px 12px;min-width:100px}
 .export-result{color:var(--mint);overflow-wrap:anywhere;user-select:text;margin:0 0 14px;font-size:.875rem}
 .export-result[data-error="true"]{color:var(--red)}
+
+/* The main document scrolls independently of desktop and tablet navigation. */
+@media(min-width:701px){
+  .app-shell>.sidebar{position:fixed;left:0;top:var(--bar-size);bottom:0;height:auto;width:248px;overscroll-behavior:contain}
+  body:not(.expanded) .app-shell>.main-area{grid-column:2}
+}
+@media(min-width:701px) and (max-width:980px){
+  .app-shell>.sidebar{width:210px}
+}
+.operator-route{font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:var(--mint);margin-block:8px}
