@@ -381,19 +381,39 @@ struct Index {
       return 'true';
     }
     if (a.op !== 'finish' || a.offset !== a.size) throw Error('文件尚未写完');
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [a.name];
-    const files = await new picker.DocumentViewPicker(this.ctx).save(options);
-    if (!files.length) return 'false';
-    const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    return this.saveExport(path, a.name, a.size);
+  }
+
+  private savingExport: boolean = false;
+
+  private async saveExport(path: string, name: string, size: number): Promise<string> {
+    if (this.savingExport) throw Error('请等待上次导出完成');
+    this.savingExport = true;
     try {
-      await fs.copyFile(path, out.fd);
-      await fs.fsync(out.fd);
-      if ((await fs.stat(out.fd)).size !== a.size) throw Error('文件未完整保存');
+      if (size <= 0 || (await fs.stat(path)).size !== size) throw Error('导出文件长度异常');
+      const dir = this.ctx.filesDir + '/Exports';
+      if (!await fs.access(dir)) await fs.mkdir(dir);
+      const dot = name.lastIndexOf('.');
+      for (let n = 0; n < 10000; ++n) {
+        const file = dir + '/' + (n === 0 ? name : name.slice(0, dot) + ' (' + n + ')' + name.slice(dot));
+        if (await fs.access(file)) continue;
+        const out = await fs.open(file, fs.OpenMode.WRITE_ONLY | fs.OpenMode.CREATE);
+        let complete = false;
+        try {
+          await fs.copyFile(path, out.fd);
+          await fs.fsync(out.fd);
+          if ((await fs.stat(out.fd)).size !== size) throw Error('文件未完整保存');
+          complete = true;
+        } finally {
+          await fs.close(out);
+          if (!complete) await fs.unlink(file).catch(() => {});
+        }
+        return JSON.stringify(file);
+      }
+      throw Error('同名文件过多');
     } finally {
-      await fs.close(out);
+      this.savingExport = false;
     }
-    return JSON.stringify(a.name);
   }
 
   async exportFile(a: Args): Promise<string> {
@@ -403,20 +423,7 @@ struct Index {
     }
     const path = this.ctx.filesDir + '/Recordings/' + a.name;
     if (!await fs.access(path)) throw Error('未找到录音文件');
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [a.name];
-    const files = await new picker.DocumentViewPicker(this.ctx).save(options);
-    if (!files.length) return 'false';
-    const out = await fs.open(files[0], fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-    try {
-      const length = (await fs.stat(path)).size;
-      await fs.copyFile(path, out.fd);
-      await fs.fsync(out.fd);
-      if (length <= 0 || (await fs.stat(out.fd)).size !== length) throw Error('录音未完整导出');
-    } finally {
-      await fs.close(out);
-    }
-    return 'true';
+    return this.saveExport(path, a.name, (await fs.stat(path)).size);
   }
 
   async backup(url: string): Promise<string> {

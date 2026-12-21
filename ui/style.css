@@ -1420,3 +1420,7 @@ html,body{touch-action:pan-x pan-y}
   .app-shell>.sidebar{width:210px}
 }
 .operator-route{font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:var(--mint);margin-block:8px}
+
+.rx-link-info{font-size:.9em;overflow-wrap:anywhere;line-height:1.65;padding:.7em 0;color:var(--muted)}
+.rx-link-info button{margin-top:.4em;white-space:normal}
+.rx-link-info [hidden],.rx-link-info[hidden]{display:none!important}

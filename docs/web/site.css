@@ -161,3 +161,16 @@ html[lang=en] .reader,html[lang=en] .package,html[lang=en] .intro{overflow-wrap:
 
 #build pre code{display:block;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
 #build h3{border-top:1px solid var(--line);padding-top:20px}
+
+/* Use a light surface so the two black counts remain legible in both themes. */
+footer .site-visits:not([hidden]){
+ display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:.2em .4em;
+ width:fit-content;max-width:calc(100% - 32px);margin:-12px auto 26px;padding:8px 16px;
+ border:1px solid #cbe5e3;border-radius:14px;background:#f0faf8;color:#214044;
+ text-align:center;font-size:14px;line-height:1.6;
+}
+footer .site-visits span{width:auto;margin:0}
+footer .site-visits strong,footer .site-visits strong span{
+ color:#000;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;
+}
+footer .site-visits strong{padding:0 .15em}

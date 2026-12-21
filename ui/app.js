@@ -202,7 +202,7 @@ function usableAddress(area){
 function placeForFix(p){
   if(usableAddress(p?.region))return p.region;
   if(p&&p===mapOwnPosition&&lastHistoryArea&&haversineMeters(p.lat,p.lon,lastHistoryArea.lat,lastHistoryArea.lon)<=75)return lastHistoryArea.region;
-  return nearbyAdmin(p);
+  return nearbyPlace(p);
 }
 function weatherPlace(p,local){
   return p?placeForFix(p)||p.callsign||'位置已获取':tr(local?'localWaiting':'remoteWaiting');
@@ -220,7 +220,7 @@ function reconcileLocalAddress(reload=false){
   }
   let changed=false;
   function repair(row,field,kind){
-    if(usableAddress(row[field])&&!row[field].endsWith('附近'))return;
+    if(usableAddress(row[field])&&!row[field].endsWith('附近')&&!/^距.+约\d+公里$/.test(row[field]))return;
     if(!matches(row)){
       if(row!==activeQsoSession||row.localFix)return;
       row.localFix=localCoordinates();
@@ -247,7 +247,7 @@ function liveRegion(p){
   if(!p)return tr('localWaiting');
   if(p===mapOwnPosition&&coarseFix())return fixQuality()+' · '+(usableAddress(p.region)?p.region:'区域估算');
   const area=p.region||'';
-  if(p===mapOwnPosition&&!usableAddress(area)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon))
+  if(!usableAddress(area)&&Number.isFinite(p.lat)&&Number.isFinite(p.lon))
     return placeForFix(p)||'经度 '+p.lon.toFixed(5)+'° · 纬度 '+p.lat.toFixed(5)+'°';
   if(!usableAddress(area))return area.startsWith('已定位 · ')?'地址暂不可用 · '+p.lat.toFixed(4)+', '+p.lon.toFixed(4):'正在解析地址…';
   return area;
@@ -270,7 +270,7 @@ function persist(){
   state.callsign=$('accountCallsign').value.toUpperCase();state.dmrid=$('accountDmrId').value;state.essid=$('accountEssid').value;state.mycall=$('mycall').value.toUpperCase();state.urcall=$('urcall').value.toUpperCase();state.rptr1=$('rptr1').value.toUpperCase();state.rptr2=$('rptr2').value.toUpperCase();state.userText=$('userText').value;
   state.profileLat=$('profileLat').value;state.profileLon=$('profileLon').value;state.profileLocation=$('profileLocation').value;state.profileDescription=$('profileDescription').value;state.identityLookupQuery=$('identityLookupQuery')?.value.trim()||state.identityLookupQuery||'';state.profileUrl=$('profileUrl').value;state.softwareId=$('softwareId').value;state.packageId=$('packageId').value;state.dmrOptions=$('dmrOptions').value;state.swtx=$('swtxToggle').checked;state.swrx=$('swrxToggle').checked;state.logRetentionYears=Number($('logRetentionYears').value);state.logRetentionDays=Number($('logRetentionDays').value);state.logRetentionHours=Number($('logRetentionHours').value);state.logRetentionMinutes=Number($('logRetentionMinutes').value);state.logRetentionSeconds=Number($('logRetentionSeconds').value);
   state.micGain=Number($('micGain').value);state.outputVolume=Number($('outputVolume').value);state.agc=$('agcToggle').checked;state.noiseSuppression=$('noiseSuppression').checked;state.echoCancellation=$('echoCancellation').checked;state.recording=$('recordToggle').checked;state.recordUplink=$('recordUplink').checked;state.recordDownlink=$('recordDownlink').checked;state.recordFormat=$('recordFormat').value;state.recordPath=requestedRecordingFolder();
-  if($('captureDevice').selectedIndex>=0)state.captureDevice=$('captureDevice').value;state.playbackDevice=$('playbackDevice').value;state.modemType=$('modemType').value;state.modemBaud=$('modemBaud').value;state.ipv6=$('ipv6Toggle').checked;state.mmdvmDirect=$('mmdvmDirect').checked;state.language=$('languageSelect')?.value||state.language||'zh-CN';state.theme=$('themeSelect')?.value||state.theme||'dark';
+  if($('captureDevice').selectedIndex>=0)state.captureDevice=$('captureDevice').value;if($('playbackDevice').selectedIndex>=0)state.playbackDevice=$('playbackDevice').value;state.modemType=$('modemType').value;state.modemBaud=$('modemBaud').value;state.ipv6=$('ipv6Toggle').checked;state.mmdvmDirect=$('mmdvmDirect').checked;state.language=$('languageSelect')?.value||state.language||'zh-CN';state.theme=$('themeSelect')?.value||state.theme||'dark';
   state.serverSource=$('serverSource').value;state.customServer=$('customServer').value;state.syncPolicy=$('syncPolicy').value;state.pluginSource=$('pluginSource').value;state.pluginUrl=$('pluginUrl').value;state.pluginArch=$('pluginArch').value;state.manualHosts=Object.fromEntries(Object.entries(manualHosts).map(([mode,hosts])=>[mode,hosts.map(({user,...host})=>host)]));
   const safeState={...state};delete safeState.profileDescription;delete safeState.gpsMode;delete safeState.gpsLat;delete safeState.gpsLon;delete safeState.profileLat;delete safeState.profileLon;delete safeState.profileLocation;return storage.setItem('wavepilot-app-full',JSON.stringify(safeState));
 }
@@ -336,8 +336,8 @@ function normalizeStationMeta(input={}){
     m.callsign=m.callsign||state.callsign;m.displayName=m.displayName||state.identityName;
   }
   m.registeredQth=read('registeredQth','registered_qth','qth','registeredLocation');
-  m.liveQth=reportAddress(m);
   const fix=reportedCoords(m);
+  m.liveQth=reportAddress(m);
   m.lat=fix?.lat;m.lon=fix?.lon;
   if(fix)m.accuracy=fix.accuracy;
   return m;
@@ -553,8 +553,7 @@ function updateParticipantMetadata(meta={}){
     for(const key of ['callsign','displayName','sourceId','registeredQth','dmrId'])if(participant[key])seg[key]=participant[key];
     if(seg===target){
       if(!latest&&(m.lat!=null||m.liveQth)){
-        reportSegments.delete(seg);
-        seg.liveQth=m.liveQth||nearbyAdmin(m)||coordinateLabel(m);seg.qthSource='实时位置';
+        resolvePastReport(seg,m);
       }
       mergeSegmentFields(seg,m);routeDetails(seg,m);noteStation(seg,m);
     }
@@ -997,7 +996,7 @@ function syncPluginSource(){
       :`手动指定：${names[source]}；只使用此来源，不自动切换到其他镜像。`;
   if(state){state.pluginSource=source;state.pluginUrl=$('pluginUrl')?.value.trim()||'';persist();}
 }
-function updateOperatorCards(){$('ownCallsignDisplay').textContent=$('accountCallsign').value.trim().toUpperCase()||'未设置呼号';if($('liveOwnCallsign'))$('liveOwnCallsign').textContent=$('accountCallsign').value.trim().toUpperCase()||'未设置呼号';$('ownIdDisplay').textContent=$('accountDmrId').value.trim()||'未设置 DMR ID';$('ownEssidDisplay').textContent=$('accountEssid').value;$('mycallMain').value=$('mycall').value;$('urcallMain').value=$('urcall').value;}
+function updateOperatorCards(){reception.present();$('ownCallsignDisplay').textContent=$('accountCallsign').value.trim().toUpperCase()||'未设置呼号';if($('liveOwnCallsign'))$('liveOwnCallsign').textContent=$('accountCallsign').value.trim().toUpperCase()||'未设置呼号';$('ownIdDisplay').textContent=$('accountDmrId').value.trim()||'未设置 DMR ID';$('ownEssidDisplay').textContent=$('accountEssid').value;$('mycallMain').value=$('mycall').value;$('urcallMain').value=$('urcall').value;}
 function localIpText(){
   const parts=[];
   if(networkInfo.publicIpv4)parts.push('IPv4 '+networkInfo.publicIpv4);
@@ -1769,6 +1768,8 @@ function mapMessage(data){
   }
   if(data.type==='region'||data.type==='geocode-failed'){
     if(data.stationKey!=null){
+      const pending=pastLookups.get(data.id);
+      if(pending&&pending.point.key===data.stationKey){pending.finish(data.parts);return;}
       const rec=recentStations.get(data.stationKey);
       if(!isTdt()&&rec?.area?.mode==='sdk'&&rec.area.id===data.id)stationAreaResult(rec,rec.area,data.parts);
       return;
@@ -2038,6 +2039,7 @@ function openMapForCoordinates(lat,lon,label='位置'){
   let url;const [gLat,gLon]=wgs84ToGcj02(lat,lon);url=`https://uri.amap.com/marker?position=${encodeURIComponent(gLon+','+gLat)}&name=${encodeURIComponent(label)}`;if(window.__TAURI__?.opener?.openUrl){window.__TAURI__.opener.openUrl(url).catch(e=>addError(`打开地图失败：${String(e)}`));}else window.open(url,'_blank','noopener,noreferrer');}
 function renderLocationStatusSummary(){renderLocationStatus();}
 function updateConnectionUI(){
+  reception.present();
   syncTray();
   const lang=getLang();
   const status=connecting?(lang==='en'?'Connecting':lang==='zh-TW'?'連線中':'连接中'):
@@ -2250,7 +2252,8 @@ function showQsoDetail(record){
       save.onclick=async()=>{
         save.disabled=true;
         try{
-          if(await invoke('export_file',{name:seg.recordingStatus.split('/').pop()}))toast('录音已导出');else toast('已取消保存');
+          const file=await invoke('export_file',{name:seg.recordingStatus.split('/').pop()});
+          if(file)toast('录音已导出 · '+file);else toast('已取消保存');
         }catch(e){toast('导出失败 · '+errorText(e),'error');}
         finally{save.disabled=false;}
       };
@@ -2495,6 +2498,7 @@ async function lookupBrandMeisterProfile(auto=false){
       $('bmHotspotStatus').dataset.profile=data.profileLoaded?'loaded':'';
       $('bmHotspotStatus').textContent=data.profileLoaded?`热点 ${data.hotspotId} · 只读已加载`:(storage.credentials.brandmeister?'热点配置未返回':bmPublicLabel());
       $('bmTalkgroupSummary').textContent=data.profileLoaded?`静态 ${data.staticTalkgroups?.length||0} / 动态 ${data.dynamicTalkgroups?.length||0}`:'—';
+      reception.profileLoaded(data);
       $('bmDeviceSummary').textContent=(data.devices?.length||0)?`${data.devices.length} 个 · ${data.devices[0].qth||data.devices[0].name||data.devices[0].id}`:'未查询到登记设备';
       if(data.profileLoaded)addSystem(`BrandMeister 只读同步完成：热点 ${data.hotspotId}；静态 TG ${data.staticTalkgroups?.length||0} 个，动态 TG ${data.dynamicTalkgroups?.length||0} 个。`,'INFO');
     }else{throw new Error('当前环境不支持 BrandMeister 原生查询。');}

@@ -98,7 +98,7 @@ function renameStation(prev,person){
 }
 function clearStations(){
   for(const rec of recentStations.values()){clearTimeout(rec.area?.timer);rec.placeRequest?.finish(null);}
-  recentStations.clear();earlyReports.clear();
+  recentStations.clear();earlyReports.clear();stationRegions.clear();clearPastLookups();
   displayedStation=remoteLabel='';mapRemotePosition=null;
 }
 function expireStations(now=Date.now()){
@@ -136,30 +136,60 @@ function paintRoster(){
 }
 // A radio can supply an address, a fix, or just the name of its position service.
 // Keep service names out of addresses, including events from older native clients.
+function coordinateText(s){
+  if(typeof s!=='string')return null;
+  const input=s.slice(0,256).normalize('NFKC');
+  const lat=/(?:纬度|緯度|\blat(?:itude)?\b)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)/i.exec(input);
+  const lon=/(?:经度|經度|\b(?:lng|lon(?:gitude)?)\b)\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)/i.exec(input);
+  if(lat&&lon)return {lat:+lat[1],lon:+lon[1]};
+  const point=/^\s*POINT\s*\(\s*([+-]?[\d.]+)\s+([+-]?[\d.]+)\s*\)\s*$/i.exec(input);
+  if(point)return {lat:+point[2],lon:+point[1]};
+  const pair=/^\s*([+-]?\d+(?:\.\d+)?)°?\s*[,;]\s*([+-]?\d+(?:\.\d+)?)°?\s*$/.exec(input);
+  // An unlabelled pair with two possible axis orders is not a valid fix.
+  if(pair&&Math.abs(+pair[1])>90)return {lon:+pair[1],lat:+pair[2]};
+  if(pair&&Math.abs(+pair[2])>90)return {lon:+pair[2],lat:+pair[1]};
+  return null;
+}
 function reportedArea(value){
+  if(value&&typeof value==='object'){
+    value=value.formattedAddress||value.formatted_address||
+      composeAdminRegion([value.province||value.state,value.city||value.prefecture,value.district||value.county].filter(v=>typeof v==='string'));
+  }
   if(typeof value!=='string')return '';
   const s=value.trim().slice(0,180);
-  return usableAddress(s)&&!/^(?:未收到实时位置|未上报|未知|未提供|待定位|等待位置|unknown|none|null|n\/a|(?:对方\s*)?(?:(?:DMR|GPS|GNSS|APRS|北斗|实时)\s*)*(?:定位|位置|坐标|上报)?)$/i.test(s)?s:'';
+  if(!usableAddress(s)||coordinateText(s)||/^[\s\d+.,，;°-]+$/.test(s))return '';
+  return /^(?:未收到实时位置|未上报|未知|未提供|待定位|等待位置|unknown|none|null|n\/a|(?:(?:对方|对端|DMR|GPS|GNSS|APRS|北斗|实时|定位|位置|坐标|上报|location|position|coordinates?|fix|WGS[- ]?84|[\s·:-]))+)$/i.test(s)?'':s;
 }
 function reportAddress(meta){
+  if(meta.valid===false)return '';
   for(const v of [meta.liveQth,meta.live_qth,meta.gpsRegion,meta.gps_region,meta.region,
-    meta.gpsAddress,meta.reportedAddress,meta.position?.address,meta.gps?.address,meta.location?.address]){
+    meta.gpsAddress,meta.reportedAddress,meta.position?.address,meta.gps?.address,meta.location?.address,
+    meta.position?.region,meta.gps?.region,meta.location?.region,meta.geometry?.properties?.address,
+    meta.properties?.address,meta.address,meta.location]){
     const area=reportedArea(v);
     if(area)return area;
   }
   return '';
 }
 function reportedCoords(meta){
-  if(meta.valid===false)return null;
-  const number=v=>(typeof v==='number'||typeof v==='string'&&v.trim())?Number(v):NaN;
-  for(const item of [meta,meta.coords,meta.gps,meta.position?.coords,meta.position,meta.location,meta.geometry]){
-    if(!item||typeof item!=='object'||item.valid===false)continue;
-    const pair=item.type==='Point'&&Array.isArray(item.coordinates)?item.coordinates:[];
-    const lat=number(item.lat??item.latitude??item.gpsLat??pair[1]);
-    const lon=number(item.lon??item.lng??item.longitude??item.gpsLon??item.gpsLng??pair[0]);
-    if(Math.abs(lat)<=90&&Math.abs(lon)<=180&&(lat||lon)){
-      return {lat,lon,accuracy:item.accuracy??item.accuracyMeters??meta.accuracy??meta.accuracyMeters};
+  if(!meta||meta.valid===false)return null;
+  const number=v=>typeof v==='number'||(typeof v==='string'&&v.trim())?Number(v):NaN;
+  const candidates=[meta,meta.coords,meta.gps,meta.position,meta.location,meta.geometry,meta.latLng];
+  for(const src of candidates){
+    if(!src||src.valid===false)continue;
+    for(const item of src===meta?[src]:[src,src.coords,src.geometry]){
+      if(!item||typeof item!=='object'||item.valid===false)continue;
+      const pair=item.type==='Point'&&Array.isArray(item.coordinates)?item.coordinates:[];
+      const lat=number(item.lat??item.latitude??item.gpsLat??item.gps_lat??item.Latitude??item.Lat??pair[1]);
+      const lon=number(item.lon??item.lng??item.longitude??item.gpsLon??item.gpsLng??item.gps_lon??item.gps_lng??item.Longitude??item.Lng??item.Lon??pair[0]);
+      if(Math.abs(lat)<=90&&Math.abs(lon)<=180&&(lat||lon)){
+        return {lat,lon,accuracy:item.accuracy??item.accuracyMeters??src.accuracy??meta.accuracy??meta.accuracyMeters};
+      }
     }
+  }
+  for(const v of [meta.liveQth,meta.live_qth,meta.gps,meta.position,meta.location,meta.coordinates,meta.gpsRegion,meta.address]){
+    const fix=coordinateText(v);
+    if(fix&&Math.abs(fix.lat)<=90&&Math.abs(fix.lon)<=180&&(fix.lat||fix.lon))return fix;
   }
   return null;
 }
@@ -167,7 +197,11 @@ function coordinateLabel(p){
   return '经度 '+p.lon.toFixed(5)+'° · 纬度 '+p.lat.toFixed(5)+'°';
 }
 function stationQth(p){
-  return reportedArea(p?.liveQth)||knownPlace(p)||'未记录';
+  const address=reportedArea(p?.liveQth);
+  if(address)return address;
+  const fix=coordinateText(p?.liveQth)||(/^对方(?:上次)?定位 /.test(p?.remoteFix)&&coordinateText(p.remoteFix));
+  if(fix)return nearbyPlace(fix)||coordinateLabel(fix);
+  return knownPlace(p)||'未记录';
 }
 // Some bridges deliver the location just before the first voice event.
 // Match by station and stream only, and drop unclaimed reports on disconnect.
@@ -203,9 +237,15 @@ function updateStationCard(rec){
 }
 // Reverse lookups are independent of the host and the currently selected speaker.
 function stationAreaResult(rec,area,parts){
-  if(!stationAreaActive(rec,area))return;
-  const region=Array.isArray(parts)?composeAdminRegion(parts.filter(v=>typeof v==='string')).slice(0,100):'';
-  if(!reportedArea(region)){
+  if(!connected||area.provider!==activeMap)return;
+  const region=partsRegion(parts);
+  if(!stationAreaActive(rec,area)){
+    // A moving station may already be on another transmission. Only backfill
+    // segments still bound to this location and never move the current marker.
+    if(region&&saveSegmentArea(area,region))refreshQsoViews();
+    return;
+  }
+  if(!region){
     if(area.mode==='service'&&!isTdt()&&!usesWebService()&&amapKeyValue()){
       area.mode='sdk';renderStationMap();return;
     }
@@ -221,16 +261,77 @@ function stationAreaResult(rec,area,parts){
   }
   area.region=region;area.mode='done';
   rec.point.region=rec.person.liveQth=region;
-  for(const seg of qsoSegments){
-    if(reportSegments.get(seg)!==area)continue;
-    seg.liveQth=region;
-    persistHistoryRecord('qso-segment',seg).catch(console.warn);
-  }
+  saveSegmentArea(area,region);
   if(displayedStation===rec.person.key){
     if(activeQsoSegment?.direction!=='TX')updateStationCard(rec);
     $('remoteWeatherPlace').textContent=region;
   }
   persistActiveQsoSession();renderSessionParticipants();refreshQsoViews();renderStationMap();
+}
+function saveSegmentArea(area,region){
+  let changed=false;
+  for(const seg of qsoSegments){
+    if(seg.sessionId!==activeQsoSession?.id||reportSegments.get(seg)!==area||seg.liveQth===region)continue;
+    seg.liveQth=region;changed=true;
+    persistHistoryRecord('qso-segment',seg).catch(console.warn);
+  }
+  return changed;
+}
+// In-flight requests and successful addresses are shared only for an identical
+// provider and point. Failed requests are evicted so retries really go online.
+const stationRegions=new Map(),pastLookups=new Map();
+function stationRegion(area,key){
+  const tdt=isTdt();
+  const [lon,lat]=tdt?[area.lon,area.lat]:amapPosition(area);
+  const id=[activeMap,lon,lat].join(':');
+  const cached=stationRegions.get(id);
+  if(cached)return cached;
+  const task=bounded(placeLookup(tdt?'tdt_region':'amap_region',{key,lon,lat}),12000)
+    .catch(()=>null).then(parts=>{
+      if(!partsRegion(parts)&&stationRegions.get(id)===task)stationRegions.delete(id);
+      return parts;
+    });
+  if(stationRegions.size>=128)stationRegions.delete(stationRegions.keys().next().value);
+  stationRegions.set(id,task);
+  return task;
+}
+function partsRegion(parts){
+  const valid=Array.isArray(parts)?parts.map(reportedArea).filter(Boolean):[];
+  return composeAdminRegion(valid).slice(0,100);
+}
+function resolvePastReport(seg,m){
+  const area=newStationArea(m);
+  reportSegments.set(seg,area);
+  seg.liveQth=m.liveQth||nearbyPlace(m)||coordinateLabel(m);
+  seg.qthSource='实时位置';
+  if(m.liveQth||m.lat==null)return;
+  const current=()=>connected&&activeQsoSession?.id===seg.sessionId&&
+    reportSegments.get(seg)===area&&area.provider===activeMap;
+  function finish(parts){
+    const region=partsRegion(parts);
+    if(!current()||!region)return;
+    seg.liveQth=region;
+    persistHistoryRecord('qso-segment',seg).catch(console.warn);
+    refreshQsoViews();
+  }
+  function useSdk(){
+    if(!current()||isTdt()||usesWebService()||!amapKeyValue()||pastLookups.size>=32)return;
+    const timer=setTimeout(()=>pastLookups.delete(area.id),15000);
+    pastLookups.set(area.id,{
+      timer,point:{id:area.id,key:seg.participantKey,xy:amapPosition(area)},
+      finish(parts){
+        clearTimeout(timer);pastLookups.delete(area.id);finish(parts);
+      }
+    });
+    renderStationMap();
+  }
+  const key=stationServiceKey();
+  if(key&&nativeApp)stationRegion(area,key).then(parts=>partsRegion(parts)?finish(parts):useSdk());
+  else useSdk();
+}
+function clearPastLookups(){
+  for(const item of pastLookups.values())clearTimeout(item.timer);
+  pastLookups.clear();
 }
 function stationServiceKey(){
   if(isTdt())return tdtServiceKey();
@@ -243,12 +344,10 @@ function resolveStationArea(rec){
   const key=stationServiceKey();
   if(key&&nativeApp){
     area.mode='service';
-    const [lon,lat]=tdt?[area.lon,area.lat]:amapPosition(area);
     const id=area.id;
-    bounded(placeLookup(tdt?'tdt_region':'amap_region',{key,lon,lat}),12000)
-      .catch(()=>null).then(parts=>{
-        if(area.id===id)stationAreaResult(rec,area,parts);
-      });
+    stationRegion(area,key).then(parts=>{
+      if(area.id===id)stationAreaResult(rec,area,parts);
+    });
   }else if(!tdt&&amapKeyValue()){
     area.mode='sdk';
   }
@@ -273,13 +372,14 @@ function trackStation(person,meta,select){
       rec.area=newStationArea(fix);
       if(address)rec.area.region=address;
     }
-    rec.point={...fix,stationKey:key,region:rec.area.region||nearbyAdmin(fix)||coordinateLabel(fix),source:'对端协议 GPS'};
+    rec.point={...fix,stationKey:key,region:rec.area.region||(rec.area.nearby??=nearbyPlace(fix))||coordinateLabel(fix),source:'对端协议 GPS'};
     resolveStationArea(rec);
   }else if(address&&rec.area){
     // A station may send its address in a second event after the numbers.
     clearTimeout(rec.area.timer);
     rec.area.id='station-'+(++stationAddressSerial);
     rec.area.region=rec.point.region=address;rec.area.mode='done';
+    saveSegmentArea(rec.area,address);
   }else if(address){
     // A supplied place name can be mapped even without numerical coordinates.
     rec.report=address;
@@ -311,53 +411,6 @@ function knownPlace(person){
   const qth=String(person.registeredQth||'').trim();
   return /^(?:未收录|未记录|未提供|unknown|none|null|n\/a)$/i.test(qth)?'':qth;
 }
-function placeName(s){
-  return s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f\s'’.,_-]/g,'');
-}
-// Index once. A station's regional licensing group can contain several provinces.
-const placeIndex=new Map(),provinceNames=new Set();
-for(const row of registeredPlaces){
-  provinceNames.add(placeName(row[1]));
-  for(const name of new Set([row[0],...row[4].split('|')].filter(Boolean).map(placeName))){
-    if(!placeIndex.has(name))placeIndex.set(name,[]);
-    placeIndex.get(name).push(row);
-  }
-}
-function registeredQuery(qth){
-  const fields=qth.split(/\s*·\s*/).map(s=>s.trim());
-  const [city,group='',country='']=fields;
-  if(!city||/^(none|null|n\/a|unknown|未收录|未提供)$/i.test(city))return {};
-  const china=/^(china|cn|chn|中国|中國|中华人民共和国|pr china)$/i;
-  const cn=china.test(fields[fields.length-1]);
-  if(!cn&&!/[一-鿿]/.test(city))return {address:fields.join(' ')};
-  if(country&&!cn)return {address:fields.join(' ')};
-  // Keep the territory when geocoding a place name shared by several cities.
-  if(cn&&/^(?:macau|macao|澳门|澳門|hong kong|香港)$/i.test(group)){
-    const territory=/^(?:hong kong|香港)$/i.test(group)?'香港':'澳门';
-    return {address:territory+' '+city};
-  }
-  const district=districtMatch(city);
-  if(district)return {offline:district};
-  const compact=placeName(city).replace(/(?:city|shi)$/,'');
-  let name=placeIndex.has(compact)?compact:placeName(city),region='';
-  for(const province of provinceNames){
-    if(name.length<=province.length)continue;
-    const rest=name.endsWith(province)?name.slice(0,-province.length):
-      name.startsWith(province)?name.slice(province.length):'';
-    if(rest){region=province;name=rest.replace(/city$/,'');break;}
-  }
-  const provinces=Array.from(provinceNames).filter(k=>placeName(group).includes(k));
-  let matches=placeIndex.get(name)||[];
-  if(region)matches=matches.filter(r=>placeName(r[1])===region);
-  else if(provinces.length)matches=matches.filter(r=>provinces.includes(placeName(r[1])));
-  if(matches.length>1)return {ambiguous:true};
-  const row=matches[0];
-  const offline=row&&{lat:row[3],lon:row[2],label:row[4].split('|').find(n=>n.endsWith('市'))||row[4].split('|')[0]||row[0]};
-  // A city-only Chinese address can have more precise provider results.
-  if(offline&&cn)return {offline};
-  if(provinces.length>1&&provinceNames.has(name)&&!offline)return {};
-  return {address:cn?city:fields.join(' '),offline};
-}
 // The isolated AMap SDK can resolve a registered address with a JS-only key.
 // Send only the address and an opaque request id, never the station's identity.
 function requestSdkPlace(rec,address){
@@ -374,7 +427,8 @@ function requestSdkPlace(rec,address){
   });
 }
 function sdkPlaces(){
-  return [...recentStations.values()].filter(rec=>rec.placeRequest).map(({placeRequest:{id,address}})=>({id,address}));
+  const forward=[...recentStations.values()].filter(rec=>rec.placeRequest).map(({placeRequest:{id,address}})=>({id,address}));
+  return forward.concat([...pastLookups.values()].map(item=>item.point));
 }
 function validPlace(xy){
   return Array.isArray(xy)&&xy.length===2&&xy.every(Number.isFinite)&&Math.abs(xy[0])<=180&&Math.abs(xy[1])<=90&&xy.some(Boolean);
@@ -392,18 +446,24 @@ async function showRegistered(participant){
   rec.placeRequest?.finish(null);
   const request=rec.placeTicket=(rec.placeTicket||0)+1;
   rec.lookup=lookup;rec.retryAt=Infinity;rec.placeState='登记地解析中';
-  const {address,offline,ambiguous}=registeredQuery(qth);
+  let {address,offline,ambiguous,world}=registeredQuery(qth);
+  const street=world&&/(?:路|街|巷|弄|大道|号|號)$|\b(?:road|avenue|street|boulevard|lane)\b/i.test(world.city);
+  if(world&&!street&&(!offline||world.state)){
+    const hit=await worldPlaces.search(world);
+    if(request!==rec.placeTicket||provider!==activeMap||recentStations.get(key)!==rec||rec.point||rec.lookup!==lookup)return;
+    if(hit){address='';offline=hit.offline;ambiguous=hit.ambiguous;}
+  }
   let xy;
   if(address&&token&&nativeApp){
     if(!placeCache.has(lookup)){
       if(placeCache.size>=128)placeCache.clear();
-      placeCache.set(lookup,placeLookup(tdt?'tdt_registered':'amap_registered',{key:token,address}).catch(()=>null));
+      placeCache.set(lookup,bounded(placeLookup(tdt?'tdt_registered':'amap_registered',{key:token,address}),12000).catch(()=>null));
     }
     xy=await placeCache.get(lookup);
     if(!validPlace(xy)){placeCache.delete(lookup);xy=null;}
   }
   if(request!==rec.placeTicket||rec.lookup!==lookup||provider!==activeMap||recentStations.get(key)!==rec)return;
-  if(!xy&&address&&!offline&&!tdt&&!usesWebService()&&amapKeyValue()&&
+  if(!xy&&address&&!tdt&&!usesWebService()&&amapKeyValue()&&
       $('gridView').getAttribute('aria-pressed')!=='true'){
     xy=await requestSdkPlace(rec,address);
     if(!validPlace(xy))xy=null;
@@ -437,37 +497,4 @@ async function showRegistered(participant){
     if(activeQsoSegment?.direction!=='TX')$('remoteAddressDisplay').textContent=region;
   }
   mapAutoFit=true;renderStationMap();
-}
-
-// Resolve a multi-part RadioID town only when both the city and district match.
-const districtIndex=new Map(),areaGrid=new Map();
-for(const row of adminAreas){
-  const [province,city,county,enCity,enCounty,lon,lat]=row;
-  const cell=Math.floor(lon)+','+Math.floor(lat);
-  if(!areaGrid.has(cell))areaGrid.set(cell,[]);
-  areaGrid.get(cell).push(row);
-  const short=city.replace(/市$/,''),district=county.replace(/[区县市]$/,'');
-  for(const key of new Set([enCity+enCounty,enCounty+enCity,city+county,province+city+county,short+district,short+county].map(placeName))){
-    if(!districtIndex.has(key))districtIndex.set(key,row);
-    else if(districtIndex.get(key)!==row)districtIndex.set(key,null);
-  }
-}
-function districtMatch(city){
-  const r=districtIndex.get(placeName(city).replace(/(?:district|county|qu|xian)$/,''));
-  if(r)return {lon:r[5],lat:r[6],label:composeAdminRegion(r.slice(0,3))};
-}
-// A nearby reference point is only a fallback. Never treat it as a provider
-// result or use it for distance, transmission, coordinates or subsequent lookups.
-function nearbyAdmin(p){
-  if(!p||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return '';
-  let best=30000,hit;
-  for(let x=Math.floor(p.lon)-1;x<=Math.floor(p.lon)+1;x++){
-    for(let y=Math.floor(p.lat)-1;y<=Math.floor(p.lat)+1;y++){
-      for(const r of areaGrid.get(x+','+y)||[]){
-        const d=haversineMeters(p.lat,p.lon,r[6],r[5]);
-        if(d<best){best=d;hit=r;}
-      }
-    }
-  }
-  return hit?composeAdminRegion(hit.slice(0,best<3000?3:2))+'附近':'';
 }

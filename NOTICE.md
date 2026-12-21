@@ -23,4 +23,6 @@
 
 ## 登记地估算
 
-[GeoNames](https://www.geonames.org/)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。从 cities15000 和 admin1CodesASCII 中筛选中国部分城市、行政区、别名及代表点，整理为离线索引。代表点仅用于登记地估算。
+[GeoNames](https://www.geonames.org/)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。从 [CN、cities15000、cities500、countryInfo 和 admin1CodesASCII](https://download.geonames.org/export/dump/) 中筛选行政区、乡镇、城市与地名别名，整理简繁写法，按地理网格编排并对补充参考点坐标取整至小数点后四位。代表点用于登记地标记与附近地名提示，不能证明实时位置或行政区边界。
+
+国家和地区的本地名称部分来自通过 Babel 读取的 [Unicode CLDR](https://cldr.unicode.org/)，适用 [Unicode 许可](https://www.unicode.org/license.txt)。地名别名经过规范化、拼音转换与分组。

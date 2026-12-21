@@ -40,6 +40,16 @@ with sync_playwright() as pw:
         wait_ui(p,'!exportReport.busy')
         assert expect in p.locator('#logExportResult').text_content()
         p.evaluate('window.'+flag+'=false')
+    shared=p.evaluate('''async()=>{
+      window.WaveFolders={postMessage(text){
+        const {id,cmd,path}=JSON.parse(text);
+        if(cmd!=='report')throw Error('unexpected folder picker');
+        WaveFolders.onmessage({data:JSON.stringify({id,ok:true,value:'Documents/WavePilot/Exports/'+path})});
+      }};
+      return await saveReport('WavePilot-system-logs.txt',new Uint8Array([1,2,3]));
+    }''')
+    assert shared=='已保存 · Documents/WavePilot/Exports/WavePilot-system-logs.txt',shared
+    print('PASS Android publishes the report in the authorized folder under Exports')
     assert not issues,issues
     b.close()
     print('PASS TXT, cancel and IO error')

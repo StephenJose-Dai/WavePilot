@@ -1,6 +1,7 @@
 mod awake;
 #[cfg(target_os="android")]
 mod android_audio;
+mod export_paths;
 mod exports;
 #[cfg(windows)]
 mod access_windows;

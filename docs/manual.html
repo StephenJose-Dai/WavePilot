@@ -90,7 +90,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p class="lead">使用纯血鸿蒙的手机和平板共用一个 ARM64 原生 HAP。旧版鸿蒙兼容 APK 仅适用于支持 Android 应用的系统。</p>
 <p><a href="index.html?device=HarmonyNext#downloads">鸿蒙 NEXT · 手机 / 平板通用 · HAP</a></p>
 <div class="callout">如果下载页提供官方安装链接，点开后按系统提示安装。如果只有 Unsigned HAP，请联系维护者登记设备，由维护者签名并通过 USB 安装。直接打开未签名的文件无法安装。调试资格到期后可能需要重新签名。</div>
-<p>鸿蒙版随构建配置启用高德、天地图及卫星影像。未设置密钥时显示简洁定位图。可通过系统文件选择器导出通联表格、系统日志和已结束的分段录音。首次启动时请允许定位和麦克风，只有发射时才采音。</p>
+<p>鸿蒙版随构建配置启用高德、天地图及卫星影像。未设置密钥时显示简洁定位图。通联表格、系统日志和已结束的分段录音可导出到应用目录的 Exports 文件夹。首次启动时请允许定位和麦克风，只有发射时才采音。</p>
 </article>
 <article id="android">
 <h2>安装 Android 手机和平板版</h2>
@@ -104,6 +104,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="connect">
 <h2>连接第一个节点</h2>
+<h3>多端同时收听同一个话组</h3><p>同一个 DMR ID 同时登录 BrandMeister 时，每台设备要使用不同的 ESSID。新安装的 Windows 默认 02，Android 手机默认 01。升级保留原值。若两端相同，先断开其中一端，在「账户与身份」点「使用本机建议值」或选择未占用的后缀，核对该热点的密码并保存。改变 Color Code 不会改变登录身份。请分别为两个热点配置同一 TG 的订阅。</p><p>在「设备状态」核对热点 ID 和 TG。有人发言时若仍未收到语音帧，请检查该热点的订阅和网络。已解码但无声时，检查 SWRX、音量和「音频与设备」的扬声器。</p>
 <p class="lead">下面以 DMR 为例。使用自己的合法呼号、数字 ID 和已获准访问的节点。</p>
 <h3>1　选择协议和服务器</h3>
 <p>打开「服务器列表」并选择 DMR。无需先同步就能搜索内置节点，例如 <code>BM_4602_China</code>。联网后可点击「同步当前协议」获取最新目录。刷新失败会保留原有节点。IAX 需按运营方提供的地址和端口手动添加。切换节点前请断开当前连接。</p>
@@ -126,7 +127,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="log">
 <h2>实时字段与通联记录</h2>
-<p>在「通联记录」或「系统日志」选择 CSV、XLS 或 XLSX，再点导出。系统日志还支持 TXT。通联表包含已保存的会话及每段发言，日志表包含四类日志。表格和日志是明文，请妥善保管。</p><p>桌面版保存到系统下载目录的 WavePilot/Exports，重名自动编号。Android 和鸿蒙请在系统窗口选择文件夹并确认保存。iPhone 和 iPad 请在「文件」的本机应用目录中打开 WavePilot/Exports。取消或失败时不会提示已保存。</p>
+<p>在「通联记录」或「系统日志」选择 CSV、XLS 或 XLSX，再点导出。系统日志还支持 TXT。通联表包含已保存的会话及每段发言，日志表包含四类日志。表格和日志是明文，请妥善保管。</p><p>Windows 和 Linux 默认在安装目录创建 <code>Exports</code>，例如 <code>D:\WavePilot\Exports\</code>。安装位置只读时改用应用数据目录。macOS、iOS 和鸿蒙使用应用目录中的 <code>Exports</code>。Android 使用已授权的录音文件夹下的 <code>Exports</code>。同名文件自动编号，导出完成后可查看实际路径。</p>
 
 <h3>查找录音</h3><p>在「音频与设备」开启自动录音，选择 TX 本机发射、RX 对方接收或两者。每次发言生成单独的 8 kHz 单声道文件，可选 WAV PCM 16 位（默认）、FLAC 无损压缩、AIFF PCM 16 位或 WAV G.711 μ-law。文件名包含日期时间、目标 ID、方向、呼号、台站 ID、序号和会话编号后缀。呼号尚未解析时以 ID 区分。可在通联详情及 CSV 中查看路径。</p>
 <p>在「音频与设备」可查看实际完整路径，用「恢复默认目录」重新按安装位置选择。Windows 和 Linux 默认保存到程序旁的 Recordings，无法写入时改用应用数据目录。macOS、手机和平板默认使用应用数据下的 Recordings。在「权限查看 → 检测存储和录音目录」查看路径。录音及导出文件未经加密，录制前请取得必要同意。</p>
@@ -141,6 +142,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="location">
 <h2>定位、地图与隐私</h2>
+<p>未收到上报位置时，地图按登记地址中的国家或地区、省州和地名匹配。支持拼音、当地文字和别名。登记地标记只代表地名参考点，收到坐标后使用上报位置。重名且无法区分时保留原文。</p>
 <p>Android 和鸿蒙 NEXT 手机、平板使用移动数据时，请开启系统定位，并允许频航使用精确位置。首次定位可能需要一点时间，请在开阔处保持应用在前台。「位置与地图」会先显示经纬度，查到地址后再补上行政区。时间和精度相近时，频航优先采用北斗参与定位的结果。「卫星星座」列出系统报告的参与星座，实际选星由系统和芯片决定。</p>
 <p>在「电台控制台」或「位置与地图」查看通联位置。两页共用视图，拖动或缩放后切换页面仍保留当前范围。选择「显示全部」恢复自动取景，选择「地图定位到本机」只看自己。</p>
 <p>地图高亮当前发言人。其他台站在各自最后一次发言结束后保留 5 分钟。本机定位不随发言结束而消失。Windows IP 仅表示区域估算，已授权但坐标过期时会继续等待新位置。</p>
@@ -304,5 +306,10 @@ python3 tests/harmony.py</code></pre>
 <div class="pager"><a class="link" id="prev" hidden></a><a class="link" id="next" hidden></a></div>
 </div>
 </main>
-<footer><div class="wrap"><span>频航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下载中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反馈问题 ↗</a></div></footer>
+<footer><div class="wrap"><span>频航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下载中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反馈问题 ↗</a></div>
+<p class="site-visits" hidden>
+  <span id="busuanzi_container_site_pv">本站总访问量<strong><span id="busuanzi_value_site_pv"></span>次</strong>，</span>
+  <span id="busuanzi_container_site_uv">您是第<strong><span id="busuanzi_value_site_uv"></span>位</strong>访问本站的 HAM</span>
+</p></footer>
+<script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
 </body></html>

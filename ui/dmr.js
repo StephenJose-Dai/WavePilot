@@ -13,6 +13,46 @@ function winInput(op,c){
     ...(op==='start'?{agc:$('agcToggle').checked,noise:$('noiseSuppression').checked,echo:$('echoCancellation').checked}:{})});
   return invoke(shell.os==='harmony'?'mic':'windows_input',{op,id:c?.nativeId||'',device:c?.device||'',token:c?.args.token||''});
 }
+function syncOutputs(devices){
+  const box=$('playbackDevice'),Context=window.AudioContext||window.webkitAudioContext;
+  const pickable=shell.desktop&&typeof Context?.prototype?.setSinkId==='function';
+  const wanted=box.value||state.playbackDevice||'';
+  const choices=[new Option('系统默认扬声器','')];
+  if(pickable)for(const output of devices){
+    if(output.kind!=='audiooutput'||!output.deviceId||['default','communications'].includes(output.deviceId))continue;
+    if(!choices.some(o=>o.value===output.deviceId))choices.push(new Option(output.label||'音频输出 '+choices.length,output.deviceId));
+  }
+  box.replaceChildren(...choices);
+  box.disabled=choices.length===1;
+  box.value=choices.find(o=>o.value===wanted||o.text===wanted)?.value||'';
+  if(speaker&&speaker.state!=='closed'&&pickable&&speaker.sinkId!==box.value)void useOutput(speaker);
+}
+async function useOutput(ctx){
+  if(!ctx||ctx.state==='closed'||typeof ctx.setSinkId!=='function'||!shell.desktop)return;
+  const box=$('playbackDevice'),id=box.value;
+  if(ctx.sinkId===id)return;
+  try{await ctx.setSinkId(id);}
+  catch{
+    if(ctx!==speaker||box.value!==id)return;
+    box.value='';
+    try{
+      await ctx.setSinkId('');
+      addSystem('所选扬声器已不可用，已切换系统默认输出','WARN');
+    }catch{addSystem('无法打开音频输出，请检查系统扬声器和远程桌面音频设置','WARN');}
+  }
+}
+$('playbackDevice').addEventListener('change',()=>{
+  persist();
+  if(speaker)void useOutput(speaker);
+  resumeSpeaker(true);
+});
+function wakeOutput(){
+  if(connected&&dmrReady&&!document.hidden&&!capture){
+    try{resumeSpeaker();}catch{addSystem('无法恢复扬声器','WARN');}
+  }
+}
+document.addEventListener('visibilitychange',wakeOutput);
+window.addEventListener('focus',wakeOutput);
 async function syncMicInputs(){
   const serial=++inputSerial,box=$('captureDevice');
   const [devices,native]=await Promise.all([
@@ -20,6 +60,7 @@ async function syncMicInputs(){
     shell.os==='windows'||androidDevice()?bounded(winInput('list'),3500).catch(()=>[]):[]
   ]);
   if(serial!==inputSerial)return true;
+  syncOutputs(devices);
   speakerFound=devices.some(d=>d.kind==='audiooutput');
   setPermissionRow('speaker',speakerFound?'可用':'应用已允许 · 系统管理');
   const web=devices.filter(d=>d.kind==='audioinput');
@@ -91,7 +132,10 @@ window.addEventListener('focus',()=>{
 $('soundSettings').onclick=()=>invoke('device_access',{kind:'sound-settings',request:true})
   .catch(()=>toast('请检查 Windows 设置 → 系统 → 声音 → 输入','warn'));
 navigator.mediaDevices?.addEventListener?.('devicechange',()=>{
-  if((shell.os==='windows'||androidDevice())&&!$('gpsGate').classList.contains('visible')&&!capture)void syncMicInputs();
+  if($('gpsGate').classList.contains('visible')||capture)return;
+  if(shell.os==='windows'||androidDevice())void syncMicInputs();
+  else if(shell.desktop)navigator.mediaDevices.enumerateDevices().then(syncOutputs).catch(()=>{});
+  wakeOutput();
 });
 function measureLevel(samples,scale=1){
   let sum=0;
@@ -134,8 +178,12 @@ function flushRx(){
 }
 function resumeSpeaker(gesture=false){
   if(!connected||!dmrReady||!$('swrxToggle').checked)return;
+  if(speaker?.state==='closed'){
+    rxNode=null;openingRx=false;resumingRx=null;speaker=null;cursor=0;
+  }
   if(!speaker){
     const ctx=speaker=new (window.AudioContext||window.webkitAudioContext)();
+    void useOutput(ctx);
     ctx.onstatechange=()=>{if(ctx===speaker)flushRx();};
     if(ctx.audioWorklet&&window.AudioWorkletNode){
       openingRx=true;

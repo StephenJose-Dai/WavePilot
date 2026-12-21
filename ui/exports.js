@@ -91,13 +91,16 @@ async function saveReport(name,bytes){
       for(let j=i;j<Math.min(bytes.length,i+98304);j+=8192)raw+=String.fromCharCode(...bytes.subarray(j,j+8192));
       await send('write',i,btoa(raw));
     }
-    let receipt=await send('finish',bytes.length);
-    if(receipt==='android-picker'){
-      if(!androidDevice())throw Error('系统文件选择器暂不可用');
-      receipt=await phoneCommand('saveReport',{name,transfer:id,size:bytes.length},300000);
-    }
+    const receipt=await send('finish',bytes.length);
     if(receipt===false||receipt==='cancelled')return '';
     if(typeof receipt!=='string'||!receipt.trim())throw Error('未收到系统保存确认');
+    if(androidTree()){
+      try{
+        const shared=await treeOperation('report',receipt);
+        if(shared)return '已保存 · '+shared;
+      }catch{}
+      return '未能写入已授权目录，文件保留在应用内 · '+receipt;
+    }
     return '已保存 · '+receipt;
   }finally{await send('clear',0).catch(()=>{});}
 }

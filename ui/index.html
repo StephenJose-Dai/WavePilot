@@ -272,6 +272,7 @@
               <div class="operator-callsign" id="ownCallsignDisplay">N0CALL</div>
               <div class="operator-meta"><span>DMR ID</span><b id="ownIdDisplay">—</b></div>
               <div class="operator-meta"><span>ESSID</span><b id="ownEssidDisplay">02</b></div>
+              <div class="rx-link-info" id="rxPeerState" hidden></div>
               <div class="operator-meta"><span>公网出口 IP</span><b id="ownIpDisplay" aria-live="polite">正在检测…</b><button type="button" class="table-action" id="refreshPublicIp" title="重新检测公网 IPv4 和 IPv6">刷新</button></div>
               <div class="ip-note" id="ipNote" hidden><span id="ipReason"></span>
                 <button type="button" class="table-action" id="directIPv6" hidden>仅本次直连检测 IPv6（绕过系统代理）</button>
@@ -386,6 +387,7 @@
         <div class="card account-main-card">
           <div class="section-title"><div><span class="eyebrow">STATION IDENTITY</span><h3>电台身份</h3></div><span class="verified-chip">本机资料</span></div>
           <div class="settings-grid two-col"><label class="field"><span>业余无线电呼号 Callsign</span><input id="accountCallsign" value="" autocomplete="off" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>DMR ID</span><input id="accountDmrId" inputmode="numeric" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>ESSID</span><select id="accountEssid"><option value="None">None</option><option value="01">01</option><option value="02" selected>02</option><option value="03">03</option><option value="04">04</option><option value="05">05</option><option value="06">06</option><option value="07">07</option><option value="08">08</option><option value="09">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option></select></label><label class="field"><span>默认呼叫组 TGID</span><input id="accountTgid" value="91" inputmode="numeric"></label></div>
+          <div class="rx-link-info"><span id="essidAdvice"></span> <button id="applyEssid" class="secondary-button" type="button" hidden></button></div>
           <div class="section-divider"></div>
           <div class="section-title"><div><span class="eyebrow">D-STAR CALL SETTINGS</span><h3>D-STAR 呼叫设置</h3></div></div>
           <div class="settings-grid two-col"><label class="field"><span>MYCALL · 本机呼号</span><input id="mycall" value="" placeholder="自动跟随登记呼号" readonly></label><label class="field"><span>URCALL · 目标呼号</span><input id="urcall" value="CQCQCQ"></label><label class="field"><span>RPTR1</span><input id="rptr1" placeholder="本机中继器呼号"></label><label class="field"><span>RPTR2</span><input id="rptr2" placeholder="目标反射器呼号"></label><label class="field full-span"><span>用户文本 USRTXT</span><input id="userText" placeholder="最多 20 个字符"></label></div>
@@ -429,7 +431,7 @@
         <div class="card">
           <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><button class="secondary-button" type="button" id="refreshInputs" hidden>刷新输入设备</button><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
           <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option value="">系统默认麦克风</option></select></label>
-          <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option>系统默认扬声器</option><option>Speakers (Realtek Audio)</option><option>USB Audio Device</option><option>Headset Earphone</option></select></label>
+          <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option value="">系统默认扬声器</option></select></label>
           <div id="inputHelp" hidden><span id="inputAdvice"></span> <button class="secondary-button" type="button" id="soundSettings">打开 Windows 声音设置</button></div>
           <div class="audio-meter-block"><div class="level-label"><span>输入电平</span><strong id="inputMeterText">0%</strong></div><div class="meter-track"><i id="inputMeter"></i></div><div class="level-label"><span>输出电平</span><strong id="outputMeterText">0%</strong></div><div class="meter-track"><i id="outputMeter"></i></div></div>
           <div class="inline-actions"><span class="inline-status" id="audioPermissionStatus">点击开始发射时采音</span></div>
@@ -756,8 +758,13 @@
 <script src="updates.js"></script>
 <script src="registered-places.js"></script>
 <script src="admin-areas.js"></script>
+<script src="localities.js"></script>
+<script src="place-names.js"></script>
+<script src="world-places.js"></script>
+<script src="places.js"></script>
 <script src="tracks.js"></script>
 <script src="dmr.js"></script>
+<script src="reception.js"></script>
 <script src="lifecycle.js"></script>
 </body>
 </html>

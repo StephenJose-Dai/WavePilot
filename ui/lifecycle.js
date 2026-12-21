@@ -214,6 +214,7 @@ async function bindShell(){
   if(nativeApp){
     try{
       shell=await invoke('shell_state');
+      reception.init();
       applySize(shell.maximized);syncCredentialVisibility();
       await window.__TAURI__.event.listen('shell-close',askToClose);
       await window.__TAURI__.event.listen('shell-quit',quitApp);
@@ -357,7 +358,7 @@ function handleLink({token,event,data={}}){
     $('lastUpdate').textContent='最后更新：'+now();
     createQsoSession();renderTgActivity();refreshNetworkInfo(selectedHost());
     const label='服务器已确认 · '+$('radioHost').value;
-    addServerLog(label);showLinkHint(label);
+    addServerLog(label);showLinkHint(label);reception.online();
     return;
   }
   if(!connected)return;
@@ -375,7 +376,6 @@ function handleLink({token,event,data={}}){
   if(event==='tx-pcm'){recordAudio('TX',data.samples);return;}
   if(['position','gps','location'].includes(event)){
     const m=normalizeStationMeta(data);
-    m.liveQth=m.liveQth||reportedArea(data.address)||reportedArea(data.location);
     const seg=activeQsoSegment;
     // Many radios repeat identical GPS blocks throughout the same transmission.
     if(event==='position'&&m.lat!=null&&!m.liveQth&&seg?.direction==='RX'&&
@@ -390,6 +390,7 @@ function handleLink({token,event,data={}}){
     else if(!document.hidden&&!capture&&$('swrxToggle').checked){
       rxMeter=measureLevel(data.samples,1/32768);rxTime=performance.now();wakeWave();
     }
+    reception.audio(data);
     return;
   }
   if(event==='tx'){
@@ -397,6 +398,7 @@ function handleLink({token,event,data={}}){
     return;
   }
   if(event==='tx-end'){if(transmitting)stopTransmit();return;}
+  if(event==='rx')reception.incoming(data);
   if(['rx','frame','end'].includes(event))hearDmr(event,data);
   if(capture&&['rx','frame','end'].includes(event))return;
   const starts=event==='rx'||(event==='frame'&&!activeQsoSegment&&!transmitting);
@@ -445,7 +447,7 @@ async function disconnectLink(reason='已断开连接',log=true,keepBackground=f
   if(!keepBackground&&shell.os==='android')void radioBackground('stop');
   clearTimeout(loginTimer);cancelRecovery();recovering=false;
   if(!connected&&!connecting&&!linkToken){updateConnectionUI();showLinkHint(reason);return;}
-  stopTransmit('disconnect');closeDmr();seenDmr.clear();lastHeardSnapshot=[];
+  stopTransmit('disconnect');closeDmr();reception.reset();seenDmr.clear();lastHeardSnapshot=[];
   linkToken='';automatic=false;stopping=true;
   connected=false;connecting=false;sessionStart=null;
   finishQsoSession(reason);showRadioFields(null);
@@ -521,6 +523,7 @@ async function bootStorage(){
   try{
     if(!nativeApp)throw Error('请从安装的 WavePilot 客户端启动');
     await storage.open();
+    reception.remember();
     restoreSettings();
   }catch(e){
     $('vaultHeading').textContent='未能打开或迁移本机数据';

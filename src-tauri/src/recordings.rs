@@ -4,7 +4,7 @@ include!("wav.rs");
 static TRACK: Mutex<Option<Track>> = Mutex::new(None);
 static CHECK: Mutex<()> = Mutex::new(());
 
-fn folders(app: &tauri::AppHandle, folder: &str) -> Result<(PathBuf, Vec<PathBuf>), String> {
+pub(crate) fn folders(app: &tauri::AppHandle, folder: &str) -> Result<(PathBuf, Vec<PathBuf>), String> {
     let base = app
         .path()
         .app_local_data_dir()
@@ -100,7 +100,7 @@ pub async fn record_pcm(
     .map_err(|_| "录音任务失败".to_owned())?
 }
 
-fn display_path(path: &Path) -> String {
+pub(crate) fn display_path(path: &Path) -> String {
     let value = path.to_string_lossy();
     #[cfg(windows)]
     if let Some(rest) = value.strip_prefix(r"\\?\") {

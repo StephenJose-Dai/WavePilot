@@ -116,7 +116,7 @@ def run(browser,width,height,deny=False):
                     wait(page,"satelliteOn&&services.some(v=>v.startsWith('tdt_tile_')&&v.endsWith('img'))")
                     assert page.evaluate("""async()=>{
                       const cfg=window.WAVEPILOT_MAP_CONFIG;
-                      for(const [tag,key] of [['amap',cfg.amapServiceKey||cfg.amapKey],['tdt',cfg.tdtKey]]){
+                      for(const [tag,key] of [['amap',cfg.amapServiceKey||cfg.amapKey],['tdt',cfg.tdtServiceKey||cfg.tdtKey]]){
                         const pt=await invoke(tag+'_registered',{address:'测试',key});
                         const region=await invoke(tag+'_region',{lat:25,lon:118,key});
                         if(pt[0]!==118||pt[1]!==25||region[0]!=='测试省')return false;

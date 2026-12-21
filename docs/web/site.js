@@ -33,3 +33,18 @@ if(locale){
    location.assign(url.href);
  });
 }
+
+// Both values are site-wide. Keep the footer clean if the service is blocked
+// or returns a partial response, regardless of the order the scripts finish.
+const siteVisits=document.querySelector('.site-visits');
+if(siteVisits){
+ const counts=['pv','uv'].map(key=>document.getElementById('busuanzi_value_site_'+key));
+ const changes=new MutationObserver(revealVisits);
+ function revealVisits(){
+   if(!counts.every(node=>node&&/^\d+$/.test(node.textContent.trim())))return;
+   siteVisits.hidden=false;
+   changes.disconnect();
+ }
+ changes.observe(siteVisits,{subtree:true,childList:true,characterData:true});
+ revealVisits();
+}

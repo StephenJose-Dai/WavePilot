@@ -40,3 +40,7 @@ Windows 按 Win + R，输入 `%LOCALAPPDATA%\roc.tw.wavepilot\Data` 并回车即
 ## 验证
 
 在项目根目录运行 `cargo test --locked --manifest-path src-tauri/vault/Cargo.toml`。测试用临时目录和随机密钥。错密钥测试可能输出 SQLCipher 的 HMAC 校验错误，这是预期的拒绝读取结果。运行 `python tests/ui.py` 验证界面和升级流程，需安装 Playwright 及 Chromium。界面测试模拟原生系统接口，系统凭据跨版本保留需在真机上验证。
+
+## 导出目录
+
+Windows 和 Linux 会在可执行文件旁创建 Exports，安装位置不可写时使用应用数据目录。macOS、iOS 和鸿蒙使用应用目录的 Exports。Android 会把报表写到已授权的录音文件夹内的 Exports，校验副本后才删除应用内的临时副本。若授权失效，界面显示应用内保留的路径。重名文件不会覆盖旧文件。CSV、XLS、XLSX 和 TXT 为明文，请妥善保管。

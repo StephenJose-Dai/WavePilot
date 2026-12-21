@@ -40,18 +40,45 @@
       throw e
     }
   }
-  private fun exportRecording(tree:android.net.Uri,path:String):String {
+  private fun publishFile(tree:android.net.Uri,path:String,report:Boolean):String {
     val src=java.io.File(path).canonicalFile
-    check(src.name.matches(Regex("WP-[A-Za-z0-9_-]+[.](wav|flac|aiff)")) && src.length()>44)
-    check(src.parentFile?.name=="Recordings" && src.path.startsWith(dataDir.canonicalPath+java.io.File.separator))
+    check(src.path.startsWith(dataDir.canonicalPath+java.io.File.separator) && src.isFile)
+    if(report){
+      check(src.name.matches(Regex("WavePilot-(QSO-and-Talkspurts|system-logs)( [(][0-9]+[)])?[.](csv|xls|xlsx|txt)")))
+      check(src.parentFile?.name=="Exports" && src.length()>0)
+    }else{
+      check(src.name.matches(Regex("WP-[A-Za-z0-9_-]+[.](wav|flac|aiff)")) && src.length()>44)
+      check(src.parentFile?.name=="Recordings")
+    }
     val cr=contentResolver
     val id=android.provider.DocumentsContract.getTreeDocumentId(tree)
-    val parent=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,id)
+    val root=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,id)
+    val parent=if(!report)root else {
+      val children=android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree,id)
+      val columns=arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE)
+      val directoryMime=android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+      var folder:android.net.Uri?=null
+      checkNotNull(cr.query(children,columns,null,null,null)).use {cursor->
+        while(cursor.moveToNext()){
+          if(cursor.getString(1)=="Exports" && cursor.getString(2)==directoryMime){
+            folder=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,cursor.getString(0))
+            break
+          }
+        }
+      }
+      folder ?: checkNotNull(android.provider.DocumentsContract.createDocument(cr,root,directoryMime,"Exports"))
+    }
     val mime=when(src.extension){
       "wav" -> "audio/wav"
       "flac" -> "audio/flac"
       "aiff" -> "audio/x-aiff"
-      else -> error("Invalid audio type")
+      "csv" -> "text/csv"
+      "txt" -> "text/plain"
+      "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      "xls" -> "application/vnd.ms-excel"
+      else -> error("Invalid export type")
     }
     val dest=checkNotNull(android.provider.DocumentsContract.createDocument(cr,parent,mime,src.name))
     try {
@@ -82,7 +109,7 @@
       }
     }.getOrNull() ?: src.name
     src.delete()
-    return "$id/$label"
+    return if(report)"$id/Exports/$label" else "$id/$label"
   }
   private fun folderCommand(raw:String,reply:DeviceReply){
     val req=runCatching {org.json.JSONObject(raw)}.getOrNull() ?: return
@@ -97,12 +124,12 @@
         try {
           val tree=selected ?: treePrefs.getString("tree",null)?.let {android.net.Uri.parse(it)}
           if(tree==null)send(false,"请先选择录音文件夹并允许访问")
-          else send(true,if(cmd=="save")exportRecording(tree,req.getString("path")) else folderCheck(tree,selected!=null))
+          else send(true,if(cmd=="save" || cmd=="report")publishFile(tree,req.getString("path"),cmd=="report") else folderCheck(tree,selected!=null))
         } catch(_:Exception){send(false,"录音文件夹不可读写，请重新授权可写的本地文件夹")}
       }
     }
     when(cmd){
-      "check","save" -> work(null)
+      "check","save","report" -> work(null)
       "choose" -> {
         if(folderWaiting!=null){send(false,"文件夹选择器已打开");return}
         folderWaiting={uri -> if(uri==null)send(false,"已取消文件夹授权") else work(uri)}
@@ -401,7 +428,6 @@
           }
           respond(true)
         }
-        "saveReport" -> saveReport(req,::respond)
         "permission" -> permission()
         "authorize" -> if(locationGrant()!="prompt")permission()
           else if(locationReply!=null)respond("正在请求定位授权",false)
@@ -629,48 +655,5 @@
     runCatching {
       notificationRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
       prefs.edit().putBoolean("notificationAsked",true).apply()
-    }
-  }
-  private var reportWaiting:Pair<java.io.File,(Any,Boolean)->Unit>?=null
-  private val reportPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()){ result ->
-    val (source,done)=reportWaiting ?: return@registerForActivityResult
-    reportWaiting=null
-    val uri=result.data?.data
-    if(result.resultCode!=android.app.Activity.RESULT_OK)done("cancelled",true)
-    else if(uri==null)done("未收到文件保存地址",false)
-    else treeIo.execute {
-      try {
-        val count=source.inputStream().use { input ->
-          checkNotNull(contentResolver.openOutputStream(uri,"wt")).use { output ->
-            input.copyTo(output)
-          }
-        }
-        check(count>0 && count==source.length())
-        val length=runCatching { contentResolver.openAssetFileDescriptor(uri,"r")?.use { it.length } }.getOrNull()
-        check(length==null || length<0 || length==count)
-        val doc=runCatching {contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use {if(it.moveToFirst()) it.getString(0) else null}}.getOrNull()
-        done(doc ?: uri.lastPathSegment ?: "所选文件夹",true)
-      }catch(_:Exception){done("文件未完整保存，请检查剩余空间和目录权限",false)}
-    }
-  }
-  private fun saveReport(req:org.json.JSONObject,done:(Any,Boolean)->Unit){
-    val id=req.getString("transfer")
-    val name=req.getString("name")
-    require(id.matches(Regex("[0-9a-f]{32}")) && name.matches(Regex("WavePilot-(QSO-and-Talkspurts|system-logs)[.](csv|xls|xlsx|txt)")))
-    val source=java.io.File(cacheDir,"WavePilotExports/$id.part")
-    require(source.isFile && source.length()>0 && source.length()==req.getLong("size"))
-    val mime=when(name.substringAfterLast('.')){
-      "xlsx"->"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      "xls"->"application/vnd.ms-excel"
-      "csv"->"text/csv"
-      else->"text/plain"
-    }
-    runOnUiThread{
-      if(reportWaiting!=null)done("请先完成上次导出",false)
-      else try{
-        reportWaiting=source to done
-        reportPicker.launch(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-          .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(mime).putExtra(android.content.Intent.EXTRA_TITLE,name))
-      }catch(_:Exception){reportWaiting=null;done("无法打开系统文件选择器",false)}
     }
   }

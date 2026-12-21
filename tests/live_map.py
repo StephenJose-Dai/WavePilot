@@ -4,6 +4,108 @@ import os, threading
 from ui import app_url, app_asset, root, csp, client, receive_first, new, stub, wait_ui, issues, sync_playwright, check
 
 
+def world_qth(b):
+    p=client(b)
+    tests=[
+      ('Pinbian countyHongh · China','屏边苗族自治县'),
+      ('wulumuqi · Xinjiang · China','乌鲁木齐市'),
+      ('Wulumuqi County · Xinjiang · China','乌鲁木齐县'),
+      ('Pingbian County · Honghe · Yunnan · China','屏边'),
+      ('München · Bayern · Deutschland','Munich'),
+      ('东京 · 日本','Tokyo'),
+      ('São Paulo · Brazil','São Paulo'),
+      ('Bogotá · Colombia','Bogotá'),
+      ('Springfield · IL · USA','Illinois'),
+      ('Springfield · MA · USA','Massachusetts'),
+      ('Springfield · USA','ambiguous'),
+      ('Cape Town · South Africa','Cape Town'),
+      ('Oslo · Norway','Oslo'),
+      ('Brisbane · Australia','Brisbane'),
+      ('zxxyyyzzz · Peru',None)]
+    results=p.evaluate("""async queries=>Promise.all(queries.map(async s=>{
+      const q=registeredQuery(s);
+      const match=(q.world&&(!q.offline||q.world.state)&&await worldPlaces.search(q.world))||q;
+      return match.ambiguous?'ambiguous':match.offline?.label||null;
+    }))""",[s for s,_ in tests])
+    errors=[(q,part,result) for (q,part),result in zip(tests,results)
+            if not (part in (result or '') if part else result is None)]
+    assert not errors, errors
+    for i,(qth,label) in enumerate(tests[:3]+tests[8:10]):
+        p.evaluate("""([i,registeredQth])=>{
+          endRxTalkspurt({});
+          beginRxTalkspurt({sourceId:String(880+i),callsign:'QTH'+i,streamId:'world-'+i,registeredQth});
+        }""",[i,qth])
+        wait_ui(p,"mapRemotePosition?.callsign==='QTH"+str(i)+"'&&mapRemotePosition.source==='登记地估算'")
+        region=p.evaluate("mapRemotePosition.region")
+        assert label in region and qth in region,region
+    check(True,'radio roster and map keep original QTH alongside the estimated point')
+    check(True,'countries, multilingual aliases, administrative pairs, abbreviations, homonyms and unknown QTH')
+    p.close()
+
+
+def general_places(b):
+    p=client(b)
+    stats=p.evaluate("""()=>{
+      const stats={checked:0,resolved:0,duplicate:0,ambiguous:0,errors:[]};
+      for(const [province,city,county,enCity,enCounty,lon,lat] of adminAreas){
+        const label=composeAdminRegion([province,city,county]);
+        for(const [n,query] of [province+city+county, county+' · '+city+' · '+province+' · 中国',
+            enCity+' '+enCounty+' · '+province+' · China',
+            enCounty+' District, '+enCity+' City, '+province+', China',enCity+' '+enCounty+' · China'].entries()){
+          stats.checked++;
+          const q=registeredQuery(query);
+          if(q.offline?.label===label&&q.offline.lon===lon&&q.offline.lat===lat)stats.resolved++;
+          else if(q.address===label.replace(/ · /g,''))stats.duplicate++;
+          else if(n>=2&&q.ambiguous)stats.ambiguous++;
+          else if(stats.errors.length<10)stats.errors.push([query,q]);
+        }
+      }
+      return stats;
+    }""")
+    assert not stats['errors'] and stats['resolved']>=stats['checked']*.97,stats
+    check(True,'all administrative records · '+str(stats))
+    check(p.evaluate("""()=>[
+        ['廣東省深圳市南山區','南山区'],['Nanshan Qu, Shenzhen Shi, Guangdong, CN','南山区'],
+        ['Xi’an Yanta · Shaanxi · China','雁塔区'],['Nanjing Jiangning · Shanghai Shandong Jiangsu · China','江宁区'],
+        ['Haidian District, Beijing, China','海淀区'],['Xihu, Hangzhou, Zhejiang, China','西湖区'],
+        ['陝西省西安市新城區','西安市'],['Qīngdǎo Láoshān District, Shandong, China','崂山区'],
+        ['Chengdu · Xindu · Sichuan · China','新都区'],['Pudong New Area, Shanghai, China','浦东新区'],
+        ['Taipei City · Taiwan','台北'],['Sydney, NSW, Australia','Sydney'],['Macao · China','澳门'],['Macau · China','澳门'],
+        ['Chongqing · Sichuan Guizhou Chongqing Yunnan · China','重庆市'],['Shanghai/Pudong/China','浦东新区'],
+        ['Tianjin · Tianjin Hebei Shanxi · China','天津市'],['Fuzhou · Fujian · Zhejiang Fujian Jiangxi · China','福州市'],
+        ['Paris · France','Paris'],['London · England · United Kingdom','London']
+      ].every(([s,part])=>registeredQuery(s).offline?.label.includes(part))&&
+      registeredQuery('Gulou · Jiangsu · China').ambiguous&&
+      !registeredQuery('Shenzhen Nanshan · Heilongjiang · China').offline&&
+      !registeredQuery('Unknown · Guangdong · China').address&&
+      registeredQuery('Shenzhen Nanshan Tech Park · Guangdong · China').offline?.label.includes('南山')"""),
+      'multiple provinces, district order, traditional names, accents, international names and ambiguity')
+    check(p.evaluate("""()=>[
+        [{gps:{coords:{latitude:34.2,longitude:108.93}}},108.93,34.2],
+        [{location:{geometry:{type:'Point',coordinates:[-73.9,40.8]}}},-73.9,40.8],
+        [{position:{Lat:'0',Lng:'115.04'}},115.04,0],
+        [{gps_lat:-33.865,gps_lon:151.209},151.209,-33.865],
+        [{liveQth:'经度 118.1° · 纬度 24.5°'},118.1,24.5],
+        [{location:'latitude: 49.88 longitude: -119.2'},-119.2,49.88],
+        [{position:'POINT(-4.2 40.3)'},-4.2,40.3],
+        [{location:'24.5,118.2'},118.2,24.5]
+      ].every(([input,x,y])=>{const m=normalizeStationMeta(input);return m.lat===y&&m.lon===x&&!m.liveQth;})&&
+      !reportedCoords({location:'12,35'})&&!reportedCoords({position:{valid:false,coords:{lat:15,lon:38}}})&&
+      !reportedCoords({gps_lat:91,gps_lon:160})&&!reportedCoords({lat:0,lon:0})&&
+      !reportedArea('对方 DMR 定位')&&!reportedArea('GPS position')&&
+      reportAddress({location:{address:{province:'安徽省',city:'合肥市',county:'肥西县'}}})==='安徽省 · 合肥市 · 肥西县'"""),
+      'labelled axes, nested fixes, GeoJSON, explicit address, validation and ambiguous pairs')
+    check(p.evaluate("""()=>[
+        [117.66156,24.50927,'漳州'],[87.52533,43.83919,'乌鲁木齐'],
+        [113.95319,22.56416,'南山区'],[121.56,25.04,'台北'],[151.209,-33.865,'Sydney'],
+        [2.35,48.86,'Paris'],[139.69,35.69,'Tokyo']
+      ].every(([lon,lat,name])=>nearbyPlace({lon,lat}).includes(name))&&
+      !nearbyPlace({lat:-22.5,lon:112.5})&&!nearbyPlace({lat:0,lon:0})&&
+      stationQth({liveQth:'经度 117.66156° · 纬度 24.50927°',registeredQth:'异地'}).includes('漳州')"""),
+      'offline coordinates and history across different countries, no fabricated location at sea')
+    p.close()
+
+
 def address_and_route(b):
     p=client(b)
     check(p.evaluate("""()=>{
@@ -195,8 +297,29 @@ def station_reports(b):
         }""")
         check(p.evaluate("""mapRemotePosition.lat===0&&mapRemotePosition.lon===-115&&mapRemotePosition.region==='Reported area'&&
           qsoSegments[0].liveQth==='Reported area'"""),'position fields accepted on voice and end, zero latitude is valid')
-        p.evaluate("""async()=>{
+        p.evaluate("""()=>{
           $('mapProvider').value='amap';$('mapProvider').dispatchEvent(new Event('change'));
+          window.pending=[];
+          send('rx',{sourceId:881,streamId:'old',callsign:'W1',registeredQth:'Wuhan Wuchang · Hubei · China'});
+          send('end',{sourceId:881,streamId:'old'});
+          send('rx',{sourceId:881,streamId:'new',callsign:'W1',gps:{coords:{longitude:113.95,latitude:22.56}}});
+          send('gps',{sourceId:881,streamId:'old',liveQth:'经度 120.13333° · 纬度 30.26667°'});
+          send('rx',{sourceId:882,streamId:'other',callsign:'W2',location:{geometry:{type:'Point',coordinates:[113.95,22.56]}}});
+        }""")
+        check(p.evaluate("""pending.length===2&&mapRemotePosition.stationKey==='882'&&
+          qsoSegments.find(row=>row.streamId==='old').liveQth.includes('西湖')&&
+          qsoSegments.find(row=>row.streamId==='new').liveQth.includes('南山')"""),
+          'reverse lookup shared by coordinates without mixing speaker and historical reports')
+        p.evaluate("""()=>{
+          pending[1].done(['浙江省','杭州市','西湖区']);
+          pending[0].done(['广东省','深圳市','南山区']);
+        }""")
+        wait_ui(p,"mapRemotePosition?.region==='广东省 · 深圳市 · 南山区'")
+        check(p.evaluate("""qsoSegments.find(row=>row.streamId==='old').liveQth==='浙江省 · 杭州市 · 西湖区'&&
+          ['new','other'].every(s=>qsoSegments.find(row=>row.streamId===s).liveQth==='广东省 · 深圳市 · 南山区')&&
+          $('remoteWeatherPlace').textContent==='广东省 · 深圳市 · 南山区'&&mapRemotePosition.lon===113.95"""),
+          'late positions repair only their own stream and update shared live weather, map and history')
+        p.evaluate("""async()=>{
           send('rx',{sourceId:806,callsign:'F',streamId:'f',lat:30,lon:110});
           const outstanding=pending.at(-1);
           send('position',{sourceId:807,streamId:'future',lat:26,lon:110});
@@ -452,7 +575,7 @@ def measure_output(b,origin):
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        for test in (address_and_route,stations,station_reports,animation,permission,windows_quality,host_only,playback):
+        for test in (world_qth,general_places,address_and_route,stations,station_reports,animation,permission,windows_quality,host_only,playback):
             test(browser)
         assert not issues,issues
         browser.close()

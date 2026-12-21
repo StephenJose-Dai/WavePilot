@@ -93,8 +93,12 @@ def verify(hap, version=None):
         if version:
             cfg = read_policy(z.read(prefix+'map-config.local.js').decode())
             require((prefix+'amap.html' in names)==(cfg['provider']!='tianditu'), 'Incorrect map frame')
-            for resource in ('rx-worklet.js','tracks.js','dmr.js','registered-places.js','admin-areas.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
+            for resource in ('rx-worklet.js','tracks.js','dmr.js','registered-places.js','admin-areas.js','localities.js','place-names.js','world-places.js','places.js','reception.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
                 require(prefix+resource in names,'Missing '+resource)
+            blocks=re.search(r'const gazetteerBlocks=(.+);',z.read(prefix+'place-names.js').decode())
+            require(blocks, 'Missing country index')
+            for group in set(json.loads(blocks[1]).values()):
+                require(prefix+f'gazetteer/{group}.js' in names,'Missing place database')
             require('id="txGps"' not in html and html.count('id="locationBroadcastToggle"')==1,'GPS switch mismatch')
         require('src="harmony.js"' in html and app['versionName'] in html, 'Missing UI bridge or app version')
         for obj in re.findall(r'(?:src|href)="([a-zA-Z0-9_.\-/]+\.(?:js|css|png|webp))"', html):

@@ -65,52 +65,11 @@ pub async fn export_chunk(
         if op != "finish" || offset != size || fs::metadata(&path)?.len() != size {
             return Err(invalid());
         }
-        #[cfg(target_os = "android")]
-        {
-            Ok("android-picker".to_string())
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            #[cfg(target_os = "ios")]
-            let dir = app.path().document_dir();
-            #[cfg(desktop)]
-            let dir = app
-                .path()
-                .download_dir()
-                .or_else(|_| app.path().home_dir().map(|d| d.join("Downloads")));
-            let dir = dir.map_err(io::Error::other)?.join("WavePilot/Exports");
-            fs::create_dir_all(&dir)?;
-            let mut src = fs::File::open(path)?;
-            let (stem, ext) = name.rsplit_once('.').ok_or_else(invalid)?;
-            for index in 0..10000 {
-                let dest = dir.join(if index == 0 {
-                    name.clone()
-                } else {
-                    format!("{stem} ({index}).{ext}")
-                });
-                let mut out = match fs::File::create_new(&dest) {
-                    Ok(f) => f,
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                    Err(e) => return Err(e),
-                };
-                let copied = io::copy(&mut src, &mut out).and_then(|len| {
-                    if len == size {
-                        out.sync_all()
-                    } else {
-                        Err(invalid())
-                    }
-                });
-                drop(out);
-                if let Err(e) = copied {
-                    let _ = fs::remove_file(dest);
-                    return Err(e);
-                }
-                #[cfg(desktop)]
-                let _ = app.opener().reveal_item_in_dir(&dest);
-                return Ok(dest.display().to_string());
-            }
-            Err(io::Error::new(io::ErrorKind::AlreadyExists, "同名文件过多"))
-        }
+        let (_, dirs) = crate::recordings::folders(&app, "Recordings").map_err(io::Error::other)?;
+        let dest = crate::export_paths::save(&path, size, &name, &dirs)?;
+        #[cfg(desktop)]
+        let _ = app.opener().reveal_item_in_dir(&dest);
+        Ok(crate::recordings::display_path(&dest))
     })
     .await
     .map_err(|e| e.to_string())?

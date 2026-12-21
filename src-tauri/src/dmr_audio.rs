@@ -614,6 +614,87 @@ mod tests {
         assert_eq!((p["lon"].as_f64(), p["lat"].as_f64()), (Some(-112.5), Some(0.0)));
     }
     #[test]
+    fn simultaneous_receivers_are_addressed_by_peer_not_colour() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (master, mut source) = super::super::tests::setup("DMR");
+        let port = master.local_addr().unwrap().port();
+        let receiver = move |suffix: &str, cc: u8| {
+            let (_, mut c) = super::super::tests::setup("DMR");
+            c.essid = suffix.into();
+            c.cc = cc;
+            c.port = port;
+            std::thread::spawn(move || {
+                let stop = AtomicBool::new(false);
+                let mic = Mutex::new(Input::default());
+                let mut received = 0;
+                let mut audible = false;
+                run_audio(&c, "test-key", &stop, Some(&mic), |event, v| {
+                    if event == "pcm" {
+                        let block = v["samples"].as_array().unwrap();
+                        received += block.len();
+                        audible |= block.iter().any(|v| v.as_i64().unwrap() != 0);
+                    }
+                    if event == "end" {
+                        stop.store(true, Ordering::Release);
+                    }
+                })
+                .unwrap();
+                assert_eq!(received, 4800);
+                assert!(audible);
+            })
+        };
+        let a = receiver("01", 1);
+        let b = receiver("02", 5);
+        let mut peers = std::collections::HashMap::new();
+        let mut online = std::collections::HashMap::new();
+        let mut buf = [0u8; 512];
+        while online.len() < 2 {
+            let (n, addr) = master.recv_from(&mut buf).unwrap();
+            let peer = u32::from_be_bytes(buf[4..8].try_into().unwrap());
+            assert!(matches!(peer, 123456701 | 123456702));
+            let ack = [&b"RPTACK"[..], &buf[4..8]].concat();
+            match &buf[..4] {
+                b"RPTL" => {
+                    assert_eq!(n, 8);
+                    peers.insert(addr, peer);
+                    master.send_to(b"RPTACKabcd", addr).unwrap();
+                }
+                b"RPTK" => {
+                    assert_eq!(n, 40);
+                    assert_eq!(peers[&addr], peer);
+                    master.send_to(&ack, addr).unwrap();
+                }
+                b"RPTC" => {
+                    assert_eq!(n, 302);
+                    assert_eq!(peers[&addr], peer);
+                    assert_eq!(&buf[36..38], if peer == 123456701 { b"01" } else { b"05" });
+                    master.send_to(&ack, addr).unwrap();
+                    online.insert(peer, addr);
+                }
+                _ => panic!("unexpected login packet"),
+            }
+        }
+        source.cc = 3;
+        source.dmr_id = "4613253".into();
+        let mut stream = Stream::new(&source, 2, false);
+        let send = |packet: Vec<u8>| {
+            for addr in online.values() {
+                master.send_to(&packet, addr).unwrap();
+            }
+        };
+        send(stream.boundary(false));
+        for n in 0..10 {
+            let samples: Vec<i16> = (0..480)
+                .map(|i| (((n * 480 + i) as f32 * 0.345575).sin() * 8000.) as i16)
+                .collect();
+            send(stream.speech(&samples).unwrap());
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        send(stream.boundary(true));
+        a.join().unwrap();
+        b.join().unwrap();
+    }
+    #[test]
     fn voice_loopback() {
         let (server, c) = super::super::tests::setup("DMR");
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();

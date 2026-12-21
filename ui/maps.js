@@ -43,6 +43,7 @@ function initMapOptions(){
   $('mapProvider').onchange=e=>{
     if(mapMode!=='both'||!['amap','tianditu'].includes(e.target.value)||e.target.value===activeMap)return;
     resetMap();
+    clearPastLookups();
     activeMap=e.target.value;satelliteOn=false;legacyJs=false;
     paintMapOptions();
     if(mapOwnPosition&&state.gpsMode==='system'){clearAddress();mapOwnPosition.region='行政区信息待解析';}

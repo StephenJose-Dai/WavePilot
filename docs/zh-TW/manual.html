@@ -90,7 +90,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 <p class="lead">純血鴻蒙手機和平板共用一個 ARM64 原生 HAP。舊版鴻蒙相容 APK 僅適用於支援 Android 應用程式的系統。</p>
 <p><a href="index.html?device=HarmonyNext#downloads">鴻蒙 NEXT · 手機 / 平板通用 · HAP</a></p>
 <div class="callout">如果下載頁提供官方安裝連結，點開後依系統提示安裝。如果只有 Unsigned HAP，請聯絡維護者登記裝置，由維護者簽署並透過 USB 安裝。直接開啟未簽署的檔案無法安裝。調試資格到期後可能需要重新簽署。</div>
-<p>鴻蒙版依建置設定啟用高德、天地圖與衛星影像。未設定金鑰時顯示簡潔定位圖。可透過系統檔案選擇器匯出通聯表格、系統日誌及已結束的分段錄音。首次啟動請允許定位和麥克風，只有發射時才採音。</p>
+<p>鴻蒙版依建置設定啟用高德、天地圖與衛星影像。未設定金鑰時顯示簡潔定位圖。通聯表格、系統日誌及已結束的分段錄音可匯出至應用程式目錄的 Exports 資料夾。首次啟動請允許定位和麥克風，只有發射時才採音。</p>
 </article>
 <article id="android">
 <h2>安裝 Android 手機和平板版</h2>
@@ -104,6 +104,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="connect">
 <h2>連線第一個節點</h2>
+<h3>多部裝置同時收聽同一話組</h3><p>同一個 DMR ID 同時登入 BrandMeister 時，每部裝置須使用不同的 ESSID。新安裝的 Windows 預設為 02，Android 手機為 01。升級保留原值。若兩端相同，先中斷其中一端的連線，在「帳戶與身分」選用建議值或未使用的尾碼，核對該熱點的密碼並儲存。變更 Color Code 不會改變登入身分。請分別為兩個熱點訂閱同一 TG。</p><p>在「裝置狀態」核對熱點 ID 與 TG。有人發言時仍未收到語音訊框，請檢查該熱點的訂閱與網路。已解碼卻無聲時，檢查 SWRX、音量及「音訊與裝置」的喇叭。</p>
 <p class="lead">下面以 DMR 為例。使用自己的合法呼號、數字 ID 和已獲准訪問的節點。</p>
 <h3>1　選擇協議和伺服器</h3>
 <p>開啟「伺服器列表」並選擇 DMR。無需先同步就能搜尋內建節點，例如 <code>BM_4602_China</code>。聯網後可點選「同步當前協議」獲取最新目錄。重新整理失敗會保留原有節點。IAX 需按運營方提供的地址和埠手動新增。切換節點前請斷開當前連線。</p>
@@ -126,7 +127,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="log">
 <h2>實時欄位與通聯記錄</h2>
-<p>在「通聯記錄」或「系統日誌」選擇 CSV、XLS 或 XLSX，再點選匯出。系統日誌也支援 TXT。通聯表包含已儲存的會話與每段發言，日誌表包含四類日誌。匯出檔案未加密，請妥善保管。</p><p>桌面版儲存至系統下載目錄下的 WavePilot/Exports，同名檔案會自動編號。Android 和鴻蒙請在系統視窗選擇資料夾並確認儲存。iPhone 和 iPad 請在「檔案」的本機應用程式目錄中開啟 WavePilot/Exports。取消或失敗時不會提示已儲存。</p>
+<p>在「通聯記錄」或「系統日誌」選擇 CSV、XLS 或 XLSX，再點選匯出。系統日誌也支援 TXT。通聯表包含已儲存的會話與每段發言，日誌表包含四類日誌。匯出檔案未加密，請妥善保管。</p><p>Windows 和 Linux 預設在安裝目錄建立 <code>Exports</code>，例如 <code>D:\WavePilot\Exports\</code>。若無寫入權限則改用應用程式資料目錄。macOS、iOS 和鴻蒙使用應用程式目錄內的 <code>Exports</code>。Android 使用已授權錄音資料夾下的 <code>Exports</code>。同名檔案自動編號，匯出完成後會顯示實際路徑。</p>
 
 <p>開啟詳情，拖曳右側捲軸或用翻頁按鈕查看發言。「最早」和「最新」可跳至兩端。點選一列展開座標、裝置及錄音路徑。</p>
 <h3>查詢錄音</h3><p>在「音訊與裝置」可查看實際完整路徑，按「恢復預設目錄」可依目前安裝位置重新設定。</p><p>在「音訊與裝置」開啟自動錄音，選擇 TX 本機發射、RX 對方接收或兩者。每次發言產生單獨的 8 kHz 單聲道檔案，可選 WAV PCM 16 位元（預設）、FLAC 無損壓縮、AIFF PCM 16 位元或 WAV G.711 μ-law。檔名包含日期時間、目標 ID、方向、呼號、臺站 ID、序號和會話編號字尾。呼號尚未解析時以 ID 區分。可在通聯詳情及 CSV 中檢視路徑。</p>
@@ -142,6 +143,7 @@ shasum -a 256 WavePilot-macOS-*.dmg</code></pre>
 </article>
 <article id="location">
 <h2>定位、地圖與隱私</h2>
+<p>未收到上報位置時，地圖會依登記地址的國家或地區、州省與地名比對。支援拼音、當地文字及別名。登記地標記只代表地名參考點，收到座標後改用上報位置。無法區分同名地點時保留原文。</p>
 <p>Android 和鴻蒙 NEXT 手機、平板使用行動數據時，請開啟系統定位，並允許頻航使用精確位置。首次定位可能需要一點時間，請在開闊處保持程式在前景。「位置與地圖」會先顯示經緯度，查到地址後再補上行政區。當時間和精度相近時，頻航優先採用北斗參與定位的結果。「衛星星座」列出系統回報的參與星座，實際選星由系統和晶片決定。</p>
 <p>在「電臺控制檯」或「位置與地圖」檢視通聯位置。兩頁共用檢視，拖動或縮放後切換頁面仍保留當前範圍。選擇「顯示全部」恢復自動取景，選擇「地圖定位到本機」只看自己。</p>
 <p>地圖會標示目前發言人。其他電臺在各自最後一次發言結束後保留 5 分鐘。本機定位不隨發言結束而消失。Windows IP 僅代表區域估算。已授權但座標過期時會繼續等候新位置。</p>
@@ -305,5 +307,10 @@ python3 tests/harmony.py</code></pre>
 <div class="pager"><a class="link" id="prev" hidden></a><a class="link" id="next" hidden></a></div>
 </div>
 </main>
-<footer><div class="wrap"><span>頻航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下載中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反饋問題 ↗</a></div></footer>
+<footer><div class="wrap"><span>頻航 WavePilot · 戴戴的 Linux</span><a href="index.html#downloads">下載中心</a><a href="https://github.com/StephenJose-Dai/WavePilot/issues">反饋問題 ↗</a></div>
+<p class="site-visits" hidden>
+  <span id="busuanzi_container_site_pv">本站總訪問量<strong><span id="busuanzi_value_site_pv"></span>次</strong>，</span>
+  <span id="busuanzi_container_site_uv">您是第<strong><span id="busuanzi_value_site_uv"></span>位</strong>訪問本站的 HAM</span>
+</p></footer>
+<script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
 </body></html>

@@ -250,6 +250,7 @@ async function authorizeMicrophone(){
       else{
         try{
           const devices=await bounded(navigator.mediaDevices.enumerateDevices(),2000);
+          syncOutputs(devices);
           speakerFound=devices.some(d=>d.kind==='audiooutput');
           setPermissionRow('speaker',speakerFound?'可用':'应用已允许 · 系统管理');
         }catch{speakerFound=false;}
@@ -272,7 +273,7 @@ function treeOperation(cmd,path){
   return bounded(new Promise((resolve,reject)=>{
     treeTasks.set(id,r=>r.ok?resolve(r.value):reject(Error(r.value)));
     WaveFolders.postMessage(JSON.stringify({id,cmd,path}));
-  }),cmd==='choose'?300000:cmd==='save'?120000:15000).finally(()=>treeTasks.delete(id));
+  }),cmd==='choose'?300000:(cmd==='save'||cmd==='report')?120000:15000).finally(()=>treeTasks.delete(id));
 }
 async function pickRecordingTree(){
   if(treePicking||track||$('allowGps').disabled)return toast('当前操作完成后可更换目录','warn');
