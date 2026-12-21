@@ -341,7 +341,7 @@
             <div class="identity-source-head"><b id="radioIdTitle">RadioID.net</b><span class="source-pill" id="radioIdSourceState">主要登记来源</span></div>
             <div class="identity-facts">
               <div><small id="identityNameLabel">登记姓名</small><b id="identityNameDisplay">等待同步</b></div>
-              <div><small id="identityQthLabel">登记 QTH</small><b id="identityQthDisplay">等待同步</b></div>
+              <div><small id="identityQthLabel">登记 QTH</small><b id="identityQthDisplay">等待同步</b><small id="originalIdentityQth" hidden></small></div>
               <div><small id="identityUpdatedLabel">最后核对</small><b id="identityUpdatedDisplay">—</b></div>
             </div>
             <details class="radio-guide"><summary>如何获取 RadioID API Token？ · 图文教程</summary>
@@ -412,7 +412,7 @@
         <div class="section-title"><div><span class="eyebrow">STATION PROFILE</span><h3>登记 QTH 与本机设备资料</h3></div><span class="subtle-tag" id="stationProfileStatus">等待自动识别</span></div>
         <p class="profile-privacy-note">登记呼号、DMR ID、姓名及登记 QTH 来自 RadioID.net；BrandMeister 仅补充网络账户和热点配置。本机实时 GPS QTH 单独显示，不覆盖登记 QTH。设备型号、系统、CPU 架构、RAM 与存储由本机原生接口读取。</p>
         <input id="profileLat" type="hidden" value=""><input id="profileLon" type="hidden" value="">
-        <div class="settings-grid three-col"><label class="field"><span>登记位置 QTH（RadioID 官方登记）</span><input id="profileLocation" placeholder="由 RadioID.net 登记资料自动填充" readonly></label><label class="field"><span>设备描述（自动）</span><input id="profileDescription" value="WavePilot" readonly></label><label class="field"><span>设备 URL</span><input id="profileUrl" value="https://www.qrz.com"></label><label class="field"><span>软件 ID</span><input id="softwareId" value="20261213" readonly></label><label class="field"><span>Package ID</span><input id="packageId" value="MMDVM_WavePilot" readonly></label><label class="field"><span>DMR+ Options</span><input id="dmrOptions" placeholder="Options=TS1=91;TS2=3100;"></label></div>
+        <div class="settings-grid three-col"><label class="field"><span>登记位置 QTH（现行地名）</span><input id="profileLocation" placeholder="由 RadioID.net 登记资料自动填充" readonly></label><label class="field"><span>设备描述（自动）</span><input id="profileDescription" value="WavePilot" readonly></label><label class="field"><span>设备 URL</span><input id="profileUrl" value="https://www.qrz.com"></label><label class="field"><span>软件 ID</span><input id="softwareId" value="20261213" readonly></label><label class="field"><span>Package ID</span><input id="packageId" value="MMDVM_WavePilot" readonly></label><label class="field"><span>DMR+ Options</span><input id="dmrOptions" placeholder="Options=TS1=91;TS2=3100;"></label></div>
         <div class="profile-device-grid" aria-label="自动识别的设备资料">
           <div><span>设备型号</span><b id="profileDeviceModel">正在识别…</b></div>
           <div><span>操作系统 / 版本</span><b id="profileDeviceOs">正在识别…</b></div>
@@ -544,6 +544,7 @@
             <div><span>最后更新</span><b id="locationUpdated">—</b></div>
             <div><span>状态</span><b id="locationLiveState">尚未启动</b></div>
           </div>
+          <div class="location-actions"><button type="button" class="secondary-button" id="updateGeoData">更新离线地名库</button><span id="geoDataStatus" role="status"></span></div>
           <div class="location-actions"><button class="secondary-button" id="allowApproximate" hidden>本次允许大致位置，继续搜索卫星</button><button class="primary-button" id="openOwnMap" disabled>地图定位到本机</button></div>
         </div>
       </div>
@@ -761,8 +762,11 @@
 <script src="localities.js"></script>
 <script src="place-names.js"></script>
 <script src="world-places.js"></script>
+<script src="geo-version.js"></script>
 <script src="places.js"></script>
 <script src="tracks.js"></script>
+<script src="geography.js"></script>
+<script src="geo-data.js"></script>
 <script src="dmr.js"></script>
 <script src="reception.js"></script>
 <script src="lifecycle.js"></script>

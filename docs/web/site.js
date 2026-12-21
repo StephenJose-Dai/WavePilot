@@ -34,17 +34,20 @@ if(locale){
  });
 }
 
-// Both values are site-wide. Keep the footer clean if the service is blocked
-// or returns a partial response, regardless of the order the scripts finish.
+// One Busuanzi script and one site-wide page view per load. The HAM
+// ordinal counts visits including repeat loads, so it uses the same PV.
 const siteVisits=document.querySelector('.site-visits');
 if(siteVisits){
- const counts=['pv','uv'].map(key=>document.getElementById('busuanzi_value_site_'+key));
- const changes=new MutationObserver(revealVisits);
+ const pv=siteVisits.querySelector('#busuanzi_value_site_pv');
+ const ordinal=siteVisits.querySelector('[data-visit-number]');
  function revealVisits(){
-   if(!counts.every(node=>node&&/^\d+$/.test(node.textContent.trim())))return;
+   const count=pv.textContent.trim();
+   if(!/^\d+$/.test(count))return;
+   ordinal.textContent=count;
    siteVisits.hidden=false;
    changes.disconnect();
  }
- changes.observe(siteVisits,{subtree:true,childList:true,characterData:true});
+ const changes=new MutationObserver(revealVisits);
+ changes.observe(pv,{subtree:true,childList:true,characterData:true});
  revealVisits();
 }

@@ -115,31 +115,34 @@ def book(b):
 
 def counters(b):
     url='https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js'
-    for folder,words in [('',('本站总访问量655351次','您是第9981位访问本站的 HAM')),
-                         ('zh-TW',('本站總訪問量655351次','您是第9981位訪問本站的 HAM')),
-                         ('en',('Total site visits 655351','You’re HAM visitor #9981'))]:
+    for folder,words in [('',('本站总访问量655351次','您是第655351位访问本站的 HAM')),
+                         ('zh-TW',('本站總訪問量655351次','您是第655351位訪問本站的 HAM')),
+                         ('en',('Total site visits 655351','You’re HAM visitor #655351'))]:
         for page in ['index.html','manual.html']:
             p=launch(b,320)
             calls=[]
             def stat(route):
                 calls.append(route.request.url)
-                route.fulfill(content_type='application/javascript',body="""
-                    document.getElementById('busuanzi_value_site_pv').innerHTML='655351';
-                    window.completeVisit=()=>document.getElementById('busuanzi_value_site_uv').innerHTML='9981';
+                route.fulfill(content_type='application/javascript',body=f"""
+                    window.completeVisit=()=>document.getElementById('busuanzi_value_site_pv').textContent='{655350+len(calls)}';
                 """)
             p.route(url,stat)
             p.goto((ROOT/'docs'/folder/page).as_uri())
             badge=p.locator('footer .site-visits')
-            assert badge.is_hidden() and calls==[url]
-            p.evaluate('completeVisit()')
-            badge.wait_for(state='visible')
-            assert all(word in badge.inner_text() for word in words),badge.inner_text()
+            for step in range(3):
+                if step:
+                    p.reload()
+                assert badge.is_hidden() and calls==[url]*(step+1)
+                assert not p.locator('#busuanzi_value_site_uv').count()
+                p.evaluate('completeVisit()')
+                badge.wait_for(state='visible')
+                assert all(word.replace('655351',str(655351+step)) in badge.inner_text() for word in words),badge.inner_text()
             assert badge.locator('strong').count()==2 and badge.evaluate("""el=>
                 [...el.querySelectorAll('strong,strong span')].every(n=>
                  getComputedStyle(n).color==='rgb(0, 0, 0)'&&+getComputedStyle(n).fontWeight>=700)""")
             assert fit(p)
             p.close()
-    ok(True,'download and manual · localized PV/UV, delayed response, bold black counts, mobile width')
+    ok(True,'download and manual · localized PV and HAM visit ordinal, two reloads, delayed response, bold black counts, mobile width')
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)

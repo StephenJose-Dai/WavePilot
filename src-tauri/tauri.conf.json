@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src wpmap: http://wpmap.localhost https://wpmap.localhost; img-src 'self' data: blob: https://t0.tianditu.gov.cn https://t1.tianditu.gov.cn https://t2.tianditu.gov.cn https://t3.tianditu.gov.cn https://t4.tianditu.gov.cn https://t5.tianditu.gov.cn https://t6.tianditu.gov.cn https://t7.tianditu.gov.cn; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https://ipwho.is https://api.open-meteo.com; font-src 'self' data:; worker-src 'self' blob:;"
+      "csp": "default-src 'self'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src wpmap: http://wpmap.localhost https://wpmap.localhost; img-src 'self' data: blob: https://t0.tianditu.gov.cn https://t1.tianditu.gov.cn https://t2.tianditu.gov.cn https://t3.tianditu.gov.cn https://t4.tianditu.gov.cn https://t5.tianditu.gov.cn https://t6.tianditu.gov.cn https://t7.tianditu.gov.cn; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost https://ipwho.is https://api.open-meteo.com https://stephenjose-dai.github.io/WavePilot/geo-data/; font-src 'self' data:; worker-src 'self' blob:;"
     }
   },
   "bundle": {

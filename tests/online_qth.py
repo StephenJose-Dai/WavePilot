@@ -84,7 +84,8 @@ def provider_and_report(b):
       window.WAVEPILOT_MAP_CONFIG={amapServiceKey:'must-not-use',tdtServiceKey:'mock-service'};
       const base=window.__TAURI__.core.invoke;
       window.calls=[];
-      window.__TAURI__.core.invoke=(cmd,args)=>cmd.endsWith('_registered')?
+      window.__TAURI__.core.invoke=(cmd,args)=>cmd==='tdt_region'&&args.lon===121.57?
+        Promise.resolve(['上海市','浦东新区']):cmd.endsWith('_registered')?
         new Promise(resolve=>calls.push({cmd,args,resolve})):base(cmd,args);
       beginRxTalkspurt({sourceId:501,streamId:'tdt',registeredQth:'Chengdu Xindu · Sichuan · China'});
       updateParticipantMetadata({sourceId:501,streamId:'tdt',liveQth:'上海市浦东新区'});
@@ -94,10 +95,10 @@ def provider_and_report(b):
         calls[0].args.address.includes('新都区')&&calls[1].args.address.includes('浦东新区')"""),
         'only the selected provider receives normalized addresses')
     p.evaluate("()=>{calls[1].resolve([121.57,31.22]);calls[0].resolve([104.16,30.83])}")
-    wait_ui(p,"mapRemotePosition?.source==='上报地址'&&mapRemotePosition.lon===121.57")
+    wait_ui(p,"mapRemotePosition?.source==='上报地址'&&mapRemotePosition.lon===121.57&&mapRemotePosition.verifiedRegion")
     check(p.evaluate("""()=>{
       updateParticipantMetadata({sourceId:501,registeredQth:'Beijing · China'});
-      return mapRemotePosition.region==='上海市浦东新区'&&calls.length===2;
+      return mapRemotePosition.region==='上海市 · 浦东新区'&&activeQsoSegment.reportedQth==='上海市浦东新区'&&calls.length===2;
     }"""),'reported address outranks registration, even if the latter changes')
     p.evaluate("""()=>{
       beginRxTalkspurt({sourceId:502,streamId:'dup',registeredQth:'上海市浦东新区'});

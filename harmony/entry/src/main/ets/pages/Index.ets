@@ -199,6 +199,10 @@ struct Index {
         if (!/^https?:\/\/[a-zA-Z0-9.[\]:_-]+\//.test(a.query)) throw Error('无效目录地址');
         url = a.query;
         break;
+      case 'gazetteer':
+        if (!/^(manifest|base|[0-9]{1,3})\.json$/.test(a.query)) throw Error('地名文件名无效');
+        url = 'https://stephenjose-dai.github.io/WavePilot/geo-data/' + a.query;
+        break;
       case 'weather': url = 'https://api.open-meteo.com/v1/forecast?'; break;
       case 'amap_static': url = 'https://restapi.amap.com/v3/staticmap?'; raster = true; break;
       case 'amap_registered': url = 'https://restapi.amap.com/v3/geocode/geo?'; break;
@@ -230,6 +234,16 @@ struct Index {
       });
       if (a.service === 'bm' && response.responseCode === 404) return JSON.stringify('null');
       if (response.responseCode !== 200) throw Error('查询失败 · HTTP ' + response.responseCode);
+      if (a.service === 'gazetteer' && a.query !== 'manifest.json') {
+        const content = new util.TextEncoder().encodeInto(response.result as string);
+        if (content.byteLength !== a.size) throw Error('地名数据不完整');
+        const digest = cryptoFramework.createMd('SHA256');
+        await digest.update({ data: content });
+        const hash = (await digest.digest()).data;
+        let sha = '';
+        for (let i = 0; i < hash.length; ++i) sha += hash[i].toString(16).padStart(2, '0');
+        if (sha !== a.key) throw Error('地名数据校验失败');
+      }
       if (raster) {
         const bytes = new Uint8Array(response.result as ArrayBuffer);
         return JSON.stringify(await new util.Base64Helper().encodeToString(bytes));

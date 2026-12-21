@@ -288,8 +288,8 @@ def station_reports(b):
           send('rx',{sourceId:804,callsign:'D',streamId:'d',registeredQth:'Other place',
                    liveQth:'福建省 · 厦门市 · 湖里区'});
         }""")
-        wait_ui(p,"mapRemotePosition?.source==='上报地址'")
-        check(p.evaluate("""mapRemotePosition.region==='福建省 · 厦门市 · 湖里区'&&
+        wait_ui(p,"mapRemotePosition?.source==='上报地址'&&mapRemotePosition.verifiedRegion")
+        check(p.evaluate("""mapRemotePosition.region==='福建省 · 厦门市 · 思明区'&&activeQsoSegment.reportedQth==='福建省 · 厦门市 · 湖里区'&&
           !$('remoteAddressDisplay').textContent.includes('Other place')"""),'reported address without GPS takes priority')
         p.evaluate("""()=>{
           send('rx',{sourceId:805,callsign:'E',streamId:'e',destinationId:91,gatewayId:7});
@@ -300,8 +300,8 @@ def station_reports(b):
         p.evaluate("""()=>{
           send('end',{sourceId:805,streamId:'e',lat:0,lon:-115,liveQth:'Reported area'});
         }""")
-        check(p.evaluate("""mapRemotePosition.lat===0&&mapRemotePosition.lon===-115&&mapRemotePosition.region==='Reported area'&&
-          qsoSegments[0].liveQth==='Reported area'"""),'position fields accepted on voice and end, zero latitude is valid')
+        check(p.evaluate("""mapRemotePosition.lat===0&&mapRemotePosition.lon===-115&&qsoSegments[0].reportedQth==='Reported area'&&
+          mapRemotePosition.region===qsoSegments[0].liveQth"""),'position fields accepted on voice and end, zero latitude is valid')
         p.evaluate("""()=>{
           $('mapProvider').value='amap';$('mapProvider').dispatchEvent(new Event('change'));
           window.pending=[];

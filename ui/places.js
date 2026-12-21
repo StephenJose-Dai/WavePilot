@@ -1,8 +1,9 @@
 'use strict';
 // All indexes here are independent of a station's identity. The caller keeps
 // the original QTH for display and uses the result only to position the pin.
-const stationPlaces=(()=>{
-  const provinces={
+function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPinyin,placeVariants,
+    countryAliases,countryNames,localityCells,localityBlocks,names}){
+  const builtInProvinces={
     Anhui:'安徽省',Beijing:'北京市',Chongqing:'重庆市',Fujian:'福建省',Gansu:'甘肃省',
     Guangdong:'广东省',Guangxi:'广西壮族自治区',Guizhou:'贵州省',Hainan:'海南省',Hebei:'河北省',
     Heilongjiang:'黑龙江省',Henan:'河南省',Hubei:'湖北省',Hunan:'湖南省','Inner Mongolia':'内蒙古自治区',
@@ -10,13 +11,14 @@ const stationPlaces=(()=>{
     Qinghai:'青海省',Shaanxi:'陕西省',Shandong:'山东省',Shanghai:'上海市',Shanxi:'山西省',
     Sichuan:'四川省',Tianjin:'天津市',Tibet:'西藏自治区',Xinjiang:'新疆维吾尔自治区',Yunnan:'云南省',Zhejiang:'浙江省'
   };
+  const provinces={...builtInProvinces,...names.provinces};
   const compact=s=>s.replace(/臺/g,'台').normalize('NFKD').toLowerCase()
     .replace(/[一-鿿]/g,c=>placeVariants[c]||c).replace(/[\u0300-\u036f\s'’.,()·_-]/g,'');
   const norm=s=>compact(s.replace(/(?:维吾尔|維吾爾|壮族|壯族|回族)?自治[区區]/g,'').replace(/\b(?:municipality|prefecture|province|city|district|county|new area|qu|shi|sheng)\b/gi,'')
     .replace(/(区|區|县|縣|市|省)(?=[一-鿿]|$|[\s,])/g,''));
   const english=s=>compact(s.replace(/\b(?:municipality|city|district|county|province)\b/gi,''));
   const provinceKeys=new Map([['neimenggu','Inner Mongolia'],['xizang','Tibet']]);
-  for(const [name,cn] of Object.entries(provinces)){
+  for(const [name,cn] of [...Object.entries(builtInProvinces),...Object.entries(names.provinces)]){
     for(const key of [name,cn,cn.replace(/(?:维吾尔|壮族|回族)?自治区$|[市省]$/,'')])provinceKeys.set(compact(key),name);
   }
   const cities=new Map(),exact=new Map(),districts=new Map(),countyNames=new Map(),grid=new Map();
@@ -30,10 +32,12 @@ const stationPlaces=(()=>{
   }
   const cell=(x,y)=>x+180+(y+90)*360;
   const districtPairs=[];
-  for(const [i,row] of adminAreas.entries()){
+  for(const [i,original] of adminAreas.entries()){
+    const replacement=names.provinces[provinceKeys.get(compact(original[0]))];
+    const row=replacement?[replacement,...original.slice(1)]:original;
     const [,city,county,enCity,enCounty,x,y]=row;
     // Preserve suffixes first. Some names are identical after stripping 市/区/县.
-    for(const key of [row[0]+city+county,city+county,county+city])add(exact,compact(key),row);
+    for(const key of [original[0]+city+county,row[0]+city+county,city+county,county+city])add(exact,compact(key),row);
     for(const key of [enCity+' '+enCounty,enCounty+' '+enCity])add(exact,english(key),row);
     add(grid,cell(Math.floor(x),Math.floor(y)),row);
     const cityKeys=new Set([norm(city),norm(enCity),norm(enCity.replace(/ Shi$/i,''))]);
@@ -57,9 +61,9 @@ const stationPlaces=(()=>{
     for(const name of names)if(!countries.has(compact(name)))countries.set(compact(name),code);
   }
   const regionNames=typeof Intl.DisplayNames==='function'?new Intl.DisplayNames(['zh-Hans'],{type:'region'}):null;
-  const regionName=code=>regionNames?.of(code)||countryNames[code]?.[1]||code;
+  const regionName=code=>names.countries[code]||regionNames?.of(code)||countryNames[code]?.[1]||code;
   for(const [code,[iso,name]] of Object.entries(countryNames)){
-    for(const s of [code,iso,name,regionName(code)])countries.set(compact(s),code);
+    for(const s of [code,iso,name,regionNames?.of(code)||name,regionName(code)])countries.set(compact(s),code);
   }
   const cells=new Map();
   function rows(key){
@@ -246,7 +250,9 @@ const stationPlaces=(()=>{
     return best<30000?label+'附近':'距'+label+'约'+Math.round(best/1000)+'公里';
   }
   return {query,nearby};
-})();
-const registeredQuery=stationPlaces.query;
+}
+let stationPlaces=buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPinyin,
+  placeVariants,countryAliases,countryNames,localityCells,localityBlocks,names:bundledGeo.names});
+const registeredQuery=qth=>stationPlaces.query(qth);
 const nearbyAdmin=p=>stationPlaces.nearby(p,true);
-const nearbyPlace=stationPlaces.nearby;
+const nearbyPlace=p=>stationPlaces.nearby(p);

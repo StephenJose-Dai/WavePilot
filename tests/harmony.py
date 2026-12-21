@@ -68,6 +68,8 @@ def run(browser,width,height,deny=False):
             value=JSON.stringify({
               manifest:window.offerHap?{displayVersion:version,repository:'StephenJose-Dai/WavePilot',
                 artifacts:{[file]:{size:100,sha256:'1'.repeat(64)}}}:null,
+              gazetteer:{format:1,revision:'202001010000',files:{
+                'base.json':{bytes:10,sha256:'a'.repeat(64)},'0.json':{bytes:20,sha256:'b'.repeat(64)}}},
               weather:{current:{temperature_2m:19.6,weather_code:0}},
               amap_registered:{status:'1',geocodes:[{level:'市',location:'118,25'}]},
               tdt_registered:{location:{lon:118,lat:25}},
@@ -103,6 +105,8 @@ def run(browser,width,height,deny=False):
             assert page.evaluate("saveReport('WavePilot-system-logs.txt',new TextEncoder().encode('test'))")
             assert page.evaluate("saved.includes('WavePilot-system-logs.txt')")
             assert page.evaluate("(async()=>{const w=await fetchWeatherSnapshot({lat:24,lon:118},'local');return w.temp===20})()")
+            page.evaluate("geoData.run(true)")
+            assert page.evaluate("services.includes('gazetteer')&&geoData.revision===bundledGeo.revision")
             if page.evaluate("!$('gridView').hidden"):
                 page.evaluate("navigate('location')")
                 if page.evaluate("mapMode==='both'&&satelliteMode==='both'"):

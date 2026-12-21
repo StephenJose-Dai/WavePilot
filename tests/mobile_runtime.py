@@ -186,7 +186,18 @@ def radio(browser):
     p.evaluate("$('tgidInput').value='46001';$('connectButton').click()")
     wait_ui(p,"connecting&&ops.some(o=>o[0]==='start_link')")
     check(p.evaluate("serviceOps.includes('start')&&!capture"),"foreground reception starts without capturing microphone")
-    p.evaluate("handleLink({event:'online',token:linkToken,data:{dmrAudio:true}});$('pttButton').click()")
+    p.evaluate("""()=>{
+      const data={attempt:1,total:4,family:'IPv6',endpoint:'[::1]:62031',elapsedMs:2010};
+      handleLink({event:'rptl_repeat',token:linkToken,data});
+      handleLink({event:'retry',token:linkToken,data:{...data,reason:'DMR RPTL · IPv6 · 未收到节点回包',attempt:2,
+        endpoint:'127.0.0.1:62031',family:'IPv4'}});
+      handleLink({event:'retry',token:'other',data:{reason:'stale'}});
+    }""")
+    check(p.evaluate("""connecting&&!connected&&!capture&&$('radioContext').textContent.includes('2/4')&&
+        logs.server[0].message.includes('IPv4 · UDP 127.0.0.1:62031')&&logs.server[1].message.includes('原端口')&&
+        !logs.server.some(e=>e.message.includes('stale'))"""),'retry reports previous and next endpoint without false online')
+    p.evaluate("handleLink({event:'online',token:linkToken,data:{dmrAudio:true,endpoint:'127.0.0.1:62031',family:'IPv4',elapsedMs:6500}});$('pttButton').click()")
+    check(p.evaluate("logs.server.some(e=>e.message.includes('127.0.0.1:62031 · 握手 6500 ms'))"),'successful endpoint and handshake elapsed time in server log')
     wait_ui(p,"ops.filter(([n,a])=>n==='dmr_pcm'&&a.pcm.length===480).length>=3")
     check(p.evaluate("""chosen==='android:7'&&capture.nativeLive&&capture.frames.length<=5&&
       ops.find(o=>o[0]==='start_link')[1].config.cc===5"""),'CC5, delayed IPC and automatic capture')

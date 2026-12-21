@@ -45,13 +45,14 @@ function initMapOptions(){
     resetMap();
     clearPastLookups();
     activeMap=e.target.value;satelliteOn=false;legacyJs=false;
+    geography.refresh();
     paintMapOptions();
     if(mapOwnPosition&&state.gpsMode==='system'){clearAddress();mapOwnPosition.region='行政区信息待解析';}
     if(mapRemotePosition&&!recentStations.get(displayedStation)?.area)mapRemotePosition=null;
     for(const rec of recentStations.values()){
       if(rec.area)refreshStationArea(rec);
       else {
-        rec.point=null;rec.lookup='';rec.placeRequest?.finish(null);
+        rec.point=null;rec.lookup='';rec.reportRegion='';rec.placeRequest?.finish(null);
         rec.person.registeredRegion=registrationAreas.read(knownPlace(rec.person))?.region||'';
         if(displayedStation===rec.person.key)remoteLabel=registrationLabel(rec);
       }
@@ -213,7 +214,9 @@ async function tdtResolve(){
   try{parts=await placeLookup('tdt_region',{key:tdtServiceKey(),lon:p.lon,lat:p.lat});}catch{}
   if(!isTdt()||gen!==tileGeneration||tdtPlace!==area||!mapOwnPosition||addressId(mapOwnPosition)!==area||state.gpsMode!=='system')return;
   addressAnchor.refresh=false;
-  const region=tdtArea=partsRegion(parts)||(usableAddress(mapOwnPosition.region)?mapOwnPosition.region:'已定位 · 天地图未返回行政区');
+  const verified=partsRegion(parts);
+  if(verified)geography.remember(mapOwnPosition,verified);
+  const region=tdtArea=verified||(usableAddress(mapOwnPosition.region)?mapOwnPosition.region:'已定位 · 天地图未返回行政区');
   if(!usableAddress(region))scheduleAddressRetry(area);
   if(mapOwnPosition.region!==region){mapOwnPosition.region=region;renderLocationStatus();refreshWeatherSummary();}
 }

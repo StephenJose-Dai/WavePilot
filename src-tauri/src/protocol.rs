@@ -308,46 +308,90 @@ fn dmr_rejection(c: &Config, stage: usize) -> String {
     format!("DMR {peer} · {detail}")
 }
 
-// UDP connect only selects a peer. RPTK and RPTC acknowledgements have the
-// same payload, so a retry must use a new socket, challenge and proof.
+// Sort order already reflects the user's preferred IP family. Alternate
+// distinct addresses so a silent family cannot consume the entire budget.
+fn dmr_candidates(
+    addresses: Vec<std::net::SocketAddr>,
+) -> std::collections::VecDeque<std::net::SocketAddr> {
+    let v6_first = addresses.first().is_some_and(|addr| addr.is_ipv6());
+    let mut seen = std::collections::HashSet::new();
+    let (first, other): (Vec<_>, Vec<_>) = addresses
+        .into_iter()
+        .filter(|addr| seen.insert(*addr))
+        .partition(|addr| addr.is_ipv6() == v6_first);
+    let mut queue = std::collections::VecDeque::new();
+    for i in 0..first.len().max(other.len()) {
+        if let Some(addr) = first.get(i) {
+            queue.push_back(*addr);
+        }
+        if let Some(addr) = other.get(i) {
+            queue.push_back(*addr);
+        }
+    }
+    queue
+}
+
+// RPTL alone can be repeated before a challenge arrives. RPTK and RPTC
+// acknowledgements are indistinguishable, so after a challenge every retry
+// starts a fresh handshake on a different local port.
 fn dmr_connect(
     c: &Config,
     hello: &[u8],
     password: &str,
     cancel: &AtomicBool,
-    mut addresses: Vec<std::net::SocketAddr>,
+    addresses: Vec<std::net::SocketAddr>,
     wait: Duration,
     emit: &mut impl FnMut(&str, Value),
 ) -> Result<UdpSocket, String> {
-    addresses.dedup();
-    if addresses.is_empty() {
+    let mut queue = dmr_candidates(addresses);
+    if queue.is_empty() {
         return Err("服务器地址不可达".into());
     }
-    if let Some(index) = addresses
-        .iter()
-        .position(|a| a.is_ipv6() != addresses[0].is_ipv6())
-    {
-        addresses.swap(1, index);
-    }
+    let limit = if queue.len() == 1 { 3 } else { 4 };
     let mut retired = Vec::new();
     let started = Instant::now();
+    let budget = Duration::from_secs(24);
     let mut last = String::new();
     let mut buf = [0; 1024];
-    for attempt in 0..3 {
+    let mut route_failures = 0;
+    let mut route_loss;
+    let mut retried_confirmed = false;
+    for attempt in 1..=limit {
         if cancel.load(Ordering::Acquire) {
             return Err("连接已取消".into());
         }
-        if started.elapsed() >= Duration::from_secs(24) {
+        if started.elapsed() >= budget {
             break;
         }
-        let address = addresses[attempt % addresses.len()];
+        let address = queue.pop_front().unwrap();
         let family = if address.is_ipv6() { "IPv6" } else { "IPv4" };
-        if attempt > 0 {
+        if attempt > 1 {
             emit(
                 "retry",
-                json!({"reason":last,"attempt":attempt+1,"family":family}),
+                json!({"reason":last,"attempt":attempt,"total":limit,
+                "family":family,"endpoint":address.to_string()}),
             );
+            // If every candidate just had a route error, allow the OS to
+            // finish a handover. Never delay the first alternate route.
+            if route_failures > queue.len() {
+                for _ in 0..(attempt * 3) {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err("连接已取消".into());
+                    }
+                    if started.elapsed() >= budget {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            if cancel.load(Ordering::Acquire) {
+                return Err("连接已取消".into());
+            }
+            if started.elapsed() >= budget {
+                break;
+            }
         }
+        route_loss = false;
         let socket = UdpSocket::bind(if address.is_ipv6() {
             "[::]:0"
         } else {
@@ -355,13 +399,27 @@ fn dmr_connect(
         })
         .and_then(|s| {
             s.connect(address)?;
-            s.set_read_timeout(Some(Duration::from_millis(150)))?;
+            s.set_read_timeout(Some(Duration::from_millis(100)))?;
             Ok(s)
         });
         let s = match socket {
             Ok(s) => s,
             Err(e) => {
-                last = format!("DMR {family} 地址不可达 · {e}");
+                last = format!("DMR {family} · UDP {address} 地址不可达 · {e}");
+                if route_changed(&e) {
+                    route_failures += 1;
+                } else {
+                    route_failures = 0;
+                }
+                // Do not waste the last attempts on an unsupported family.
+                if queue.is_empty()
+                    || !matches!(
+                        e.kind(),
+                        ErrorKind::Unsupported | ErrorKind::AddrNotAvailable
+                    )
+                {
+                    queue.push_back(address);
+                }
                 continue;
             }
         };
@@ -369,27 +427,57 @@ fn dmr_connect(
         let mut frame = hello.to_vec();
         let mut sent = Instant::now();
         let mut pending = true;
+        let mut repeats = 0;
+        let mut ignored = 0u32;
+        let mut wrong_peer = 0u32;
         loop {
             if cancel.load(Ordering::Acquire) {
                 return Err("连接已取消".into());
             }
             let step = ["RPTL", "RPTK", "RPTC"][stage];
-            if started.elapsed() >= Duration::from_secs(24) || sent.elapsed() >= wait {
-                last = format!("DMR {step} 登录超时 · {family} · 服务器未确认");
+            let elapsed = sent.elapsed();
+            let window = if stage == 0 { wait + wait / 2 } else { wait };
+            if started.elapsed() >= budget || elapsed >= window {
+                let detail = if wrong_peer > 0 {
+                    format!("收到 {wrong_peer} 个身份不符的应答，请核对 DMR ID 和 ESSID")
+                } else if ignored > 0 {
+                    format!("收到 {ignored} 个非预期数据包，请核对节点协议和端口")
+                } else if stage == 0 {
+                    format!("已发 {} 次登记，未收到节点回包，尚未进入鉴权", 1 + repeats)
+                } else {
+                    "前一步已确认，本步未收到回包".to_string()
+                };
+                last = format!(
+                    "DMR {step} 登录超时 · {family} · UDP {address} · 等待 {} ms · {detail}",
+                    elapsed.as_millis()
+                );
                 break;
             }
-            if pending {
-                if let Err(e) = send(&s, &frame) {
-                    last = format!("DMR {step} · {family} · {e}");
+            let repeat = stage == 0 && !pending && repeats == 0 && elapsed >= wait / 2;
+            if pending || repeat {
+                if let Err(e) = s.send(&frame) {
+                    last = format!("DMR {step} · {family} · UDP {address} · 发送控制帧失败：{e}");
+                    route_loss = route_changed(&e);
                     break;
                 }
-                pending = false;
-                sent = Instant::now();
+                if repeat {
+                    repeats += 1;
+                    emit(
+                        "rptl_repeat",
+                        json!({"family":family,"endpoint":address.to_string(),
+                        "attempt":attempt,"total":limit,"elapsedMs":elapsed.as_millis() as u64}),
+                    );
+                } else {
+                    pending = false;
+                    sent = Instant::now();
+                }
             }
-            let n = match receive(&s, &mut buf) {
+            let n = match read_datagram(&s, &mut buf) {
+                Ok(0) => continue,
                 Ok(n) => n,
                 Err(e) => {
-                    last = format!("DMR {step} · {family} · {e}");
+                    last = format!("DMR {step} · {family} · UDP {address} · 接收失败：{e}");
+                    route_loss = route_changed(&e);
                     break;
                 }
             };
@@ -398,6 +486,7 @@ fn dmr_connect(
                 return Err(dmr_rejection(c, stage));
             }
             if n < 10 || !(b.starts_with(b"RPTACK") || b.starts_with(b"MSTACK")) {
+                ignored = ignored.saturating_add(1);
                 continue;
             }
             match stage {
@@ -410,13 +499,31 @@ fn dmr_connect(
                             .finalize(),
                     );
                 }
-                _ if b[6..10] != c.peer() => continue,
+                _ if b[6..10] != c.peer() => {
+                    wrong_peer = wrong_peer.saturating_add(1);
+                    continue;
+                }
                 1 => frame = c.profile().to_vec(),
                 _ => return Ok(s),
             }
             stage += 1;
+            ignored = 0;
+            wrong_peer = 0;
             pending = true;
             sent = Instant::now();
+        }
+        // If registration worked, give the confirmed endpoint one fresh
+        // handshake before switching to a potentially unreachable address.
+        if stage > 0 && !retried_confirmed && !route_loss {
+            retried_confirmed = true;
+            queue.push_front(address);
+        } else {
+            queue.push_back(address);
+        }
+        if route_loss {
+            route_failures += 1;
+        } else {
+            route_failures = 0;
         }
         retired.push(s);
     }
@@ -590,6 +697,7 @@ pub fn run_audio(
         .map_err(|e| format!("域名解析失败：{e}"))?
         .collect::<Vec<_>>();
     addresses.sort_by_key(|a| a.is_ipv6() != c.ipv6);
+    let login_started = Instant::now();
     let (s, p) = if c.mode == "DMR" {
         let p = Packets::new(c)?;
         let s = dmr_connect(
@@ -656,7 +764,15 @@ pub fn run_audio(
             }
         }};
     }
-    emit("online", json!({"dmrAudio":live}));
+    let mut status = json!({"dmrAudio": live});
+    if c.mode == "DMR" {
+        if let Ok(addr) = s.peer_addr() {
+            status["endpoint"] = json!(addr.to_string());
+            status["family"] = json!(if addr.is_ipv6() { "IPv6" } else { "IPv4" });
+            status["elapsedMs"] = json!(login_started.elapsed().as_millis() as u64);
+        }
+    }
+    emit("online", status);
     let mut buf = [0; 2048];
     let mut last = Instant::now();
     let mut route_loss = None::<Instant>;
@@ -888,8 +1004,225 @@ mod tests {
         assert!(c.validate().is_err());
     }
     #[test]
+    fn dmr_alternate_unique_endpoints_in_preference_order() {
+        use std::net::SocketAddr;
+        let a: SocketAddr = "[::1]:30001".parse().unwrap();
+        let b: SocketAddr = "[::1]:30002".parse().unwrap();
+        let c: SocketAddr = "127.0.0.1:30003".parse().unwrap();
+        let d: SocketAddr = "127.0.0.1:30004".parse().unwrap();
+        assert_eq!(dmr_candidates(vec![a, b, a, c, d, c]), [a, c, b, d]);
+        assert_eq!(dmr_candidates(vec![c, d, d, a, b, a]), [c, a, d, b]);
+    }
+
+    #[test]
+    fn dmr_delayed_registration_and_duplicate_challenge() {
+        let (s, c) = setup("DMR");
+        let good = s.local_addr().unwrap();
+        let peer = c.peer();
+        let master = std::thread::spawn(move || {
+            let mut b = [0; 512];
+            let (n, addr) = s.recv_from(&mut b).unwrap();
+            assert_eq!(n, 8);
+            // Reply after the old timeout, then simulate a second delayed
+            // copy. Neither a duplicate challenge nor unrelated traffic
+            // should move the state machine to the configuration stage.
+            std::thread::sleep(Duration::from_millis(770));
+            assert_eq!(s.recv_from(&mut b).unwrap(), (8, addr));
+            s.send_to(b"RPTACKtest", addr).unwrap();
+            assert_eq!(s.recv_from(&mut b).unwrap(), (40, addr));
+            s.send_to(b"RPTACKtest", addr).unwrap();
+            s.send_to(b"DMRDignored", addr).unwrap();
+            let ack = [&b"RPTACK"[..], &peer].concat();
+            s.send_to(&ack, addr).unwrap();
+            assert_eq!(s.recv_from(&mut b).unwrap(), (302, addr));
+            s.send_to(&ack, addr).unwrap();
+        });
+        let result = dmr_connect(
+            &c,
+            &Packets::new(&c).unwrap().hello,
+            "test-key",
+            &AtomicBool::new(false),
+            vec![good],
+            Duration::from_millis(700),
+            &mut |name, _| assert_eq!(name, "rptl_repeat"),
+        );
+        master.join().unwrap();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn dmr_no_reply_distinct_from_wrong_protocol() {
+        for noise in [false, true] {
+            let (s, c) = setup("DMR");
+            let addr = s.local_addr().unwrap();
+            let master = std::thread::spawn(move || {
+                let mut b = [0; 512];
+                let mut peers = std::collections::HashSet::new();
+                for _ in 0..3 {
+                    let (n, peer) = s.recv_from(&mut b).unwrap();
+                    assert_eq!(n, 8);
+                    assert!(peers.insert(peer));
+                    if noise {
+                        s.send_to(b"unrelated", peer).unwrap();
+                    }
+                    assert_eq!(s.recv_from(&mut b).unwrap(), (8, peer));
+                }
+            });
+            let mut events = Vec::new();
+            let err = dmr_connect(
+                &c,
+                &Packets::new(&c).unwrap().hello,
+                "test-secret",
+                &AtomicBool::new(false),
+                vec![addr],
+                Duration::from_millis(220),
+                &mut |name, value| {
+                    assert_eq!(value["endpoint"], addr.to_string());
+                    assert_eq!(value["total"], 3);
+                    assert!(!value.to_string().contains("test-secret"));
+                    events.push(name.to_owned());
+                },
+            )
+            .unwrap_err();
+            master.join().unwrap();
+            assert!(err.contains("RPTL") && err.contains("IPv4") && err.contains("已停止重试"));
+            assert!(err.contains(if noise {
+                "非预期数据包"
+            } else {
+                "未收到节点回包"
+            }));
+            assert!(!err.contains("test-secret"));
+            assert_eq!(
+                events,
+                [
+                    "rptl_repeat",
+                    "retry",
+                    "rptl_repeat",
+                    "retry",
+                    "rptl_repeat"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn dmr_immediate_cancel_never_resends() {
+        let (s, c) = setup("DMR");
+        let addr = s.local_addr().unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let master = std::thread::spawn(move || {
+            let mut buf = [0; 512];
+            assert_eq!(s.recv(&mut buf).unwrap(), 8);
+            flag.store(true, Ordering::Release);
+            s.set_read_timeout(Some(Duration::from_millis(480)))
+                .unwrap();
+            assert_eq!(read_datagram(&s, &mut buf).unwrap(), 0);
+        });
+        let err = dmr_connect(
+            &c,
+            &Packets::new(&c).unwrap().hello,
+            "test",
+            &stop,
+            vec![addr],
+            Duration::from_millis(500),
+            &mut |_, _| panic!(),
+        )
+        .unwrap_err();
+        master.join().unwrap();
+        assert!(err.contains("取消"));
+    }
+
+    #[test]
+    fn dmr_silent_preferred_family_uses_other_udp_family() {
+        for prefer_v6 in [true, false] {
+            let (v4, c) = setup("DMR");
+            // Some CI kernels disable IPv6 even on loopback.
+            let Ok(v6) = UdpSocket::bind("[::1]:0") else {
+                eprintln!("IPv6 loopback unavailable");
+                return;
+            };
+            v6.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (silent, master) = if prefer_v6 { (v6, v4) } else { (v4, v6) };
+            let first = silent.local_addr().unwrap();
+            let good = master.local_addr().unwrap();
+            let peer = c.peer();
+            let worker = std::thread::spawn(move || {
+                let mut b = [0; 512];
+                let (n, addr) = master.recv_from(&mut b).unwrap();
+                assert_eq!(&b[..n], [&b"RPTL"[..], &peer].concat());
+                master.send_to(b"RPTACK1234", addr).unwrap();
+                assert_eq!(master.recv_from(&mut b).unwrap(), (40, addr));
+                let ack = [&b"RPTACK"[..], &peer].concat();
+                master.send_to(&ack, addr).unwrap();
+                assert_eq!(master.recv_from(&mut b).unwrap(), (302, addr));
+                master.send_to(&ack, addr).unwrap();
+            });
+            let mut switches = 0;
+            let result = dmr_connect(
+                &c,
+                &Packets::new(&c).unwrap().hello,
+                "test-key",
+                &AtomicBool::new(false),
+                vec![first, first, good],
+                Duration::from_millis(350),
+                &mut |event, data| {
+                    if event == "retry" {
+                        switches += 1;
+                        assert_eq!(data["endpoint"], good.to_string());
+                        assert_eq!(data["family"], if prefer_v6 { "IPv4" } else { "IPv6" });
+                        assert_eq!(data["total"], 4);
+                        assert!(data["reason"].as_str().unwrap().contains(&first.to_string()));
+                    }
+                },
+            ).unwrap();
+            worker.join().unwrap();
+            assert_eq!(switches, 1);
+            assert_eq!(result.peer_addr().unwrap(), good);
+        }
+    }
+
+    #[test]
+    fn dmr_first_login_loss_keeps_local_port() {
+        // This endpoint can only answer the second registration from the
+        // same UDP address, e.g. if the first response never reached us.
+        let (s, c) = setup("DMR");
+        let good = s.local_addr().unwrap();
+        let peer = c.peer();
+        let master = std::thread::spawn(move || {
+            let mut b = [0; 512];
+            let (n, addr) = s.recv_from(&mut b).unwrap();
+            assert_eq!(&b[..n], [&b"RPTL"[..], &peer].concat());
+            let (n, again) = s.recv_from(&mut b).unwrap();
+            assert_eq!(
+                again, addr,
+                "switched source ports after one lost registration"
+            );
+            assert_eq!(&b[..n], [&b"RPTL"[..], &peer].concat());
+            s.send_to(b"RPTACKabcd", addr).unwrap();
+            assert_eq!(s.recv_from(&mut b).unwrap(), (40, addr));
+            let ack = [&b"RPTACK"[..], &peer].concat();
+            s.send_to(&ack, addr).unwrap();
+            assert_eq!(s.recv_from(&mut b).unwrap(), (302, addr));
+            s.send_to(&ack, addr).unwrap();
+        });
+        let mut events = Vec::new();
+        let result = dmr_connect(
+            &c,
+            &Packets::new(&c).unwrap().hello,
+            "test-key",
+            &AtomicBool::new(false),
+            vec![good],
+            Duration::from_millis(390),
+            &mut |name, _| events.push(name.to_owned()),
+        );
+        master.join().unwrap();
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(events, ["rptl_repeat"]);
+    }
+    #[test]
     fn dmr_lost_ack_or_silent_address_restarts_handshake() {
-        for lost in 0..4 {
+        for lost in 1..4 {
             let (s, c) = setup("DMR");
             let (silent, _) = setup("DMR");
             let good = s.local_addr().unwrap();
@@ -907,9 +1240,6 @@ mod tests {
                     assert_eq!(&b[..n], [&b"RPTL"[..], &peer].concat());
                     assert_ne!(old, Some(addr));
                     old = Some(addr);
-                    if round == 0 && lost == 0 {
-                        continue;
-                    }
                     let salt = [round as u8; 4];
                     s.send_to(&[&b"RPTACK"[..], &salt].concat(), addr).unwrap();
                     assert_eq!(s.recv_from(&mut b).unwrap(), (40, addr));
@@ -933,7 +1263,11 @@ mod tests {
                 &AtomicBool::new(false),
                 vec![first, good],
                 Duration::from_millis(280),
-                &mut |_, _| count += 1,
+                &mut |event, _| {
+                    if event == "retry" {
+                        count += 1;
+                    }
+                },
             )
             .unwrap();
             assert_eq!(count, 1);
@@ -952,11 +1286,18 @@ mod tests {
             &cancel,
             vec![server.local_addr().unwrap(), other.local_addr().unwrap()],
             Duration::from_millis(100),
-            &mut |_, _| cancel.store(true, Ordering::Release),
+            &mut |event, _| {
+                if event == "retry" {
+                    cancel.store(true, Ordering::Release);
+                }
+            },
         );
         assert!(result.unwrap_err().contains("取消"));
         other.set_nonblocking(true).unwrap();
-        assert_eq!(other.recv_from(&mut [0; 512]).unwrap_err().kind(), ErrorKind::WouldBlock);
+        assert_eq!(
+            other.recv_from(&mut [0; 512]).unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
     }
 
     #[test]

@@ -277,11 +277,11 @@ def map_and_ip(b):
       WavePilotRadioEvents.onRxStart({srcId:'12345',callsign:'TEST',lat:25.18,lon:118.19,liveQth:'Example',registeredQth:'Other City'});
     }""")
     wait_ui(p,"document.querySelector('#locationMapSlot .station-map-marker')")
-    check(p.evaluate("$('remoteAddressDisplay').textContent==='Example' && mapRemotePosition.region==='Example'"),'GPS overrides registered address')
+    check(p.evaluate("$('remoteAddressDisplay').textContent===mapRemotePosition.region && mapRemotePosition.region===nearbyPlace(mapRemotePosition) && activeQsoSegment.reportedQth==='Example' && mapRemotePosition.lat===25.18 && mapRemotePosition.lon===118.19"),'GPS overrides registered address')
     check(p.evaluate("""()=>{
       const m=$('stationMap');
       return document.querySelectorAll('#stationMap').length===1&&document.querySelectorAll('.station-map-marker').length===2&&
-        $('stationMapLink').style.display!=='none'&&$('mapRemoteRegion').textContent==='Example'&&
+        $('stationMapLink').style.display!=='none'&&$('mapRemoteRegion').textContent===mapRemotePosition.region&&
         !$('stationDistance').textContent.includes('等待')&&Array.from($('stationMapMarkers').children).every(el=>el.offsetTop>0&&el.offsetTop<m.clientHeight&&el.offsetLeft>0&&el.offsetLeft<m.clientWidth);
     }"""),'two live positions, link and distance in location map')
     p.evaluate("""()=>{window.prevZoom=stationMapState.zoom;$('stationMapZoomIn').click();navigate('radio')}""")

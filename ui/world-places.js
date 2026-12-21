@@ -2,16 +2,36 @@
 // Load only the country group needed by this QTH. Do not load arbitrary paths.
 const worldPlaces=(()=>{
   const loaded=new Map(),loading=new Map();
+  let index=gazetteerBlocks,reader=null;
+  function use(groups,read){
+    for(const pending of loading.values())pending.finish(null);
+    loaded.clear();index=groups;reader=read;
+  }
   function install(id,block){
+    if(reader)return;
     loaded.set(id,block);
     if(loaded.size>3)loaded.delete(loaded.keys().next().value);
     loading.get(id)?.finish(block);
   }
   function load(code){
-    const id=gazetteerBlocks[code];
+    const id=index[code];
     if(!Number.isInteger(id))return null;
     if(loaded.has(id))return loaded.get(id);
     if(loading.has(id))return loading.get(id).promise;
+    if(reader){
+      const source=reader;
+      const promise=source(id).catch(()=>null).then(block=>{
+        if(reader!==source)return null;
+        loading.delete(id);
+        if(block){
+          loaded.set(id,block);
+          if(loaded.size>3)loaded.delete(loaded.keys().next().value);
+        }
+        return block;
+      });
+      loading.set(id,{promise,finish:()=>loading.delete(id)});
+      return promise;
+    }
     const tag=document.createElement('script');
     let done;
     const promise=new Promise(resolve=>{done=resolve;});
@@ -65,5 +85,5 @@ const worldPlaces=(()=>{
     if(matches.length>1)return {ambiguous:true};
     return {offline:matches[0]};
   }
-  return {install,search,close};
+  return {install,search,close,use};
 })();
