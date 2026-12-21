@@ -110,7 +110,12 @@ pub async fn tdt_region(key: String, lon: f64, lat: f64) -> Result<Vec<String>, 
     )
     .await?;
     let c = &data["result"]["addressComponent"];
-    let parts: Vec<_> = ["province", "city", "county", "district"]
+    let country = if c["nation"].as_str().is_some_and(|s| !s.trim().is_empty()) {
+        "nation"
+    } else {
+        "country"
+    };
+    let parts: Vec<_> = [country, "province", "city", "county", "district"]
         .iter()
         .filter_map(|&k| c[k].as_str())
         .filter(|v| !v.is_empty())

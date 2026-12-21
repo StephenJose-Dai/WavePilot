@@ -232,11 +232,16 @@ def station_reports(b):
           send('position',{sourceId:801,streamId:'a',lat:0,lon:0,liveQth:'对方 DMR 定位'});
           send('position',{sourceId:801,streamId:'a',lat:120,lon:115});
         }""")
+        check(p.evaluate("dir.length===1&&dir[0].a.address.includes('北京')"),'known city still requests online geocoding')
+        p.evaluate('dir.shift().done(null)')
+        wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
         check(p.evaluate("""mapRemotePosition?.source==='登记地估算'&&
           $('mapRemoteRegion').textContent.includes('Beijing · Beijing · China')&&
-          $('remoteGpsDisplay').textContent==='未收到实时位置'&&!pending.length"""),
+          $('remoteGpsDisplay').textContent==='未收到实时位置'&&pending.length===1&&
+          pending[0].a.lon===amapPosition(mapRemotePosition)[0]"""),
           'no valid report preserves complete registered address')
         p.evaluate("""()=>{
+          window.oldDirectoryArea=pending.shift();
           send('position',{sourceId:801,streamId:'a',lat:31.25,lon:121.5,liveQth:'对方 DMR 定位'});
           send('position',{sourceId:801,streamId:'a',lat:31.25,lon:121.5});
           updateParticipantMetadata({sourceId:801,registeredQth:'Changed directory entry'});
@@ -249,7 +254,7 @@ def station_reports(b):
           send('end',{sourceId:801,streamId:'a'});
           send('rx',{sourceId:802,callsign:'B',streamId:'b',registeredQth:'测试街 · Macao · China'});
           send('gps',{sourceId:802,streamId:'b',position:{coords:{latitude:-22.5,longitude:112.5}}});
-          dir[0].done([111,35]);pending[0].done(['上海市','上海市','浦东新区']);pending[1].done([]);
+          oldDirectoryArea.done(['过期的登记地']);dir[0].done([111,35]);pending[0].done(['上海市','上海市','浦东新区']);pending[1].done([]);
         }""")
         wait_ui(p,"recentStations.get('801').point.region==='上海市 · 浦东新区'")
         check(p.evaluate("""dir[0].a.address.includes('澳门')&&mapRemotePosition.stationKey==='802'&&

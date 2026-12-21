@@ -428,20 +428,44 @@ function handleLink({token,event,data={}}){
   }
   if(event==='end'){enqueueRx('end');endRxTalkspurt(data);paintDmr();}
 }
-const callerCache=new Map();
-async function resolveCaller(id,token){
-  const key=String(id);
-  if(!/^\d{6,8}$/.test(key)||!nativeApp)return;
-  if(!callerCache.has(key)){
-    if(callerCache.size>=250)callerCache.delete(callerCache.keys().next().value);
-    callerCache.set(key,invoke('lookup_radioid_user',{query:key,useSaved:false}).catch(()=>null));
+// Cache a RadioID answer for a short time, never for the lifetime of the app.
+// Include relay lookups so aliases and source IDs share the same refresh policy.
+const callerCache=new Map(),directoryLifetime=5*60*1000;
+function directoryEntry(key,force=false){
+  const old=callerCache.get(key);
+  if(old&&(old.pending||(!force&&Date.now()<old.until)))return old;
+  if(callerCache.size>=250&&!old)callerCache.delete(callerCache.keys().next().value);
+  const entry={pending:true,until:Infinity};
+  callerCache.set(key,entry);
+  entry.promise=bounded(invoke('lookup_radioid_user',{query:key,useSaved:false}),12000)
+    .catch(()=>null).then(user=>{
+      if(key!==String(user?.dmrId)&&key!==String(user?.callsign||'').toUpperCase())user=null;
+      entry.pending=false;entry.failed=!user;
+      entry.until=Date.now()+(user?directoryLifetime:60000);
+      return user;
+    });
+  return entry;
+}
+async function resolveCaller(id,token,force=false){
+  const key=String(id),rec=recentStations.get(key);
+  if(!/^\d{6,8}$/.test(key)||!nativeApp||!rec||!navigator.onLine)return;
+  const before=knownPlace(rec.person);
+  const entry=directoryEntry(key,force);
+  rec.checkDirectoryAt=Infinity;
+  const station=await entry.promise;
+  if(!connected||token!==linkToken||recentStations.get(key)!==rec||callerCache.get(key)!==entry)return;
+  rec.checkDirectoryAt=entry.until;
+  if(!station||String(station.dmrId)!==key||(!force&&rec.lastDirectory===entry))return;
+  if(seenDmr.has(key))seenDmr.get(key).callsign=station.callsign;
+  // A newer address delivered by the stream while lookup was pending wins.
+  let qth=knownPlace({registeredQth:station.qth});
+  if(before!==knownPlace(rec.person))qth='';
+  else if(qth)rec.directoryQth=qth;
+  else if(station.qth===''&&before&&before===rec.directoryQth){
+    qth='未收录';rec.directoryQth='';
   }
-  const station=await callerCache.get(key);
-  if(!station){callerCache.delete(key);return;}
-  if(token===linkToken&&String(station.dmrId)===key){
-    if(seenDmr.has(key))seenDmr.get(key).callsign=station.callsign;
-    updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:station.qth});
-  }
+  rec.lastDirectory=entry;
+  updateParticipantMetadata({sourceId:key,callsign:station.callsign,displayName:station.name||'',registeredQth:qth});
 }
 async function disconnectLink(reason='已断开连接',log=true,keepBackground=false){
   if(!keepBackground&&shell.os==='android')void radioBackground('stop');
@@ -556,7 +580,6 @@ async function refreshSavedIdentity(){
 
 // A gateway ID can be the receiving hotspot. Preserve the actual source, any
 // declared upstream identity, and the on-air alias as distinct pieces of evidence.
-const routeLookups=new Map();
 function routeText(seg){
   return [seg?.origin&&'上游台 · '+seg.origin,seg?.alias&&'空中别名 · '+seg.alias,
     seg?.gateway&&'网关 · '+seg.gateway].filter(Boolean).join(' / ');
@@ -573,12 +596,8 @@ function routeDetails(seg,m){
     seg[field]=value;
     if(!nativeApp||!query)return;
     const key=query.toUpperCase();
-    if(!routeLookups.has(key)){
-      if(routeLookups.size>=120)routeLookups.delete(routeLookups.keys().next().value);
-      routeLookups.set(key,invoke('lookup_radioid_user',{query:key,useSaved:false}).catch(()=>null));
-    }
-    routeLookups.get(key).then(user=>{
-      if(!user){routeLookups.delete(key);return;}
+    directoryEntry(key).promise.then(user=>{
+      if(!user)return;
       if(seg[field]!==value||!qsoSegments.includes(seg))return;
       const call=clean(user.callsign).toUpperCase();
       if(key!==call&&key!==String(user.dmrId))return;

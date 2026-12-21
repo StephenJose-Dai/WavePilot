@@ -73,6 +73,7 @@ fn setting(key: &str) -> bool {
             | "wp-access-completed"
             | "wp-mic-consent"
             | "wp-device-consent"
+            | "wp-registration-areas-v1"
     ) || key.starts_with("wp-dir-v1:")
 }
 

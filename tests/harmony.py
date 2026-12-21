@@ -71,8 +71,8 @@ def run(browser,width,height,deny=False):
               weather:{current:{temperature_2m:19.6,weather_code:0}},
               amap_registered:{status:'1',geocodes:[{level:'市',location:'118,25'}]},
               tdt_registered:{location:{lon:118,lat:25}},
-              amap_region:{status:'1',regeocode:{addressComponent:{province:'测试省'}}},
-              tdt_region:{result:{addressComponent:{province:'测试省'}}}
+              amap_region:{status:'1',regeocode:{addressComponent:{country:'A',province:'测试省',city:'新城市',district:'新区'}}},
+              tdt_region:{result:{addressComponent:{nation:'A',province:'测试省',city:'新城市',county:'新区'}}}
             }[args.service]||{});
             if(args.service==='amap_static'||args.service.startsWith('tdt_tile_'))
               value='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
@@ -119,7 +119,7 @@ def run(browser,width,height,deny=False):
                       for(const [tag,key] of [['amap',cfg.amapServiceKey||cfg.amapKey],['tdt',cfg.tdtServiceKey||cfg.tdtKey]]){
                         const pt=await invoke(tag+'_registered',{address:'测试',key});
                         const region=await invoke(tag+'_region',{lat:25,lon:118,key});
-                        if(pt[0]!==118||pt[1]!==25||region[0]!=='测试省')return false;
+                        if(pt[0]!==118||pt[1]!==25||region.join('/')!=='A/测试省/新城市/新区')return false;
                       }
                       return true;
                     }""")

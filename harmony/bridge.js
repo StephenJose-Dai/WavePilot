@@ -207,7 +207,8 @@
       return xy(...point.location.split(','));
     }
     const parts=(tdt?data.result:data.regeocode)?.addressComponent;
-    return ['province','city','county','district'].map(k=>parts?.[k]).filter(v=>typeof v==='string'&&v);
+    const country=typeof parts?.nation==='string'&&parts.nation.trim()?'nation':'country';
+    return [country,'province','city','county','district'].map(k=>parts?.[k]).filter(v=>typeof v==='string'&&v);
   }
   async function backup({source,custom}){
     const catalog=window.wpBackupSources,asset='vocoder_plugin.ohos.arm64';

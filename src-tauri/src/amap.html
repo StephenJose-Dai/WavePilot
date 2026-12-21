@@ -75,7 +75,7 @@ function lookupPoint(point){
         return;
       }
       const a=result?.regeocode?.addressComponent;
-      const parts=[a?.province,a?.city,a?.district].map(v=>Array.isArray(v)?v.join(''):v);
+      const parts=[a?.country,a?.province,a?.city,a?.district].map(v=>Array.isArray(v)?v.join(''):v);
       if(status==='complete'&&parts.some(v=>typeof v==='string'&&v.trim())){
         send('region',{...target,parts});
         return;

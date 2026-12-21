@@ -185,3 +185,14 @@ fn node_credentials_survive_restart_without_crossing_scopes() {
     f.open().set_secret(&a, None).unwrap();
     assert!(f.open().secret(&a).unwrap().is_none());
 }
+
+#[test]
+fn registered_area_overlay_survives_reopening_the_vault() {
+    let f = Fixture::new();
+    let key = "wp-registration-areas-v1";
+    let value = r#"[["amap:old area","new area",[111,22]]]"#;
+    f.open().set(key, Some(value)).unwrap();
+    assert_eq!(f.open().settings().unwrap()[key], value);
+    f.open().set(key, None).unwrap();
+    assert!(!f.open().settings().unwrap().contains_key(key));
+}

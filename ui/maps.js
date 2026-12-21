@@ -50,7 +50,11 @@ function initMapOptions(){
     if(mapRemotePosition&&!recentStations.get(displayedStation)?.area)mapRemotePosition=null;
     for(const rec of recentStations.values()){
       if(rec.area)refreshStationArea(rec);
-      else {rec.point=null;rec.placeRequest?.finish(null);}
+      else {
+        rec.point=null;rec.lookup='';rec.placeRequest?.finish(null);
+        rec.person.registeredRegion=registrationAreas.read(knownPlace(rec.person))?.region||'';
+        if(displayedStation===rec.person.key)remoteLabel=registrationLabel(rec);
+      }
       if(!rec.point)showRegistered(rec.person);
     }
     fitStationMap();renderLocationStatus();refreshWeatherSummary();
@@ -198,7 +202,7 @@ async function tdtResolve(){
   const p=mapOwnPosition;
   if(!p||state.gpsMode!=='system')return;
   const area=addressId(p);
-  if(usableAddress(p.region))return;
+  if(usableAddress(p.region)&&!addressAnchor.refresh)return;
   if(tdtPlace===area){
     if(tdtArea&&p.region!==tdtArea){p.region=tdtArea;renderLocationStatus();}
     return;
@@ -208,7 +212,8 @@ async function tdtResolve(){
   let parts;
   try{parts=await placeLookup('tdt_region',{key:tdtServiceKey(),lon:p.lon,lat:p.lat});}catch{}
   if(!isTdt()||gen!==tileGeneration||tdtPlace!==area||!mapOwnPosition||addressId(mapOwnPosition)!==area||state.gpsMode!=='system')return;
-  const region=tdtArea=composeAdminRegion(parts)||'已定位 · 天地图未返回行政区';
+  addressAnchor.refresh=false;
+  const region=tdtArea=partsRegion(parts)||(usableAddress(mapOwnPosition.region)?mapOwnPosition.region:'已定位 · 天地图未返回行政区');
   if(!usableAddress(region))scheduleAddressRetry(area);
   if(mapOwnPosition.region!==region){mapOwnPosition.region=region;renderLocationStatus();refreshWeatherSummary();}
 }

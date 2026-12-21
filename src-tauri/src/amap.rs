@@ -60,7 +60,7 @@ pub async fn amap_region(key: String, lon: f64, lat: f64) -> Result<Vec<String>,
         return Err(reason(&body));
     }
     let a = &body["regeocode"]["addressComponent"];
-    let parts: Vec<String> = ["province", "city", "district"]
+    let parts: Vec<String> = ["country", "province", "city", "district"]
         .iter()
         .filter_map(|k| a[*k].as_str())
         .filter(|v| !v.is_empty())

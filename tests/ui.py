@@ -509,7 +509,8 @@ def amap_credentials(b):
                   'JS-only AMap handles independent simultaneous remote lookups')
             p.evaluate("beginRxTalkspurt({sourceId:12,callsign:'CX',registeredQth:'测试路 · Fujian · China'})")
             wait_ui(p,"mapRemotePosition?.xy?.[0]===117.5")
-            check(p.evaluate("mapRemotePosition.region==='登记地 · 测试路 · Fujian · China'&&!ops.some(([n])=>n==='amap_registered')"),
+            wait_ui(p,"mapRemotePosition?.region==='登记地 · 测试省 · 乙市'")
+            check(p.evaluate("mapRemotePosition.qth==='测试路 · Fujian · China'&&!ops.some(([n])=>n==='amap_registered'||n==='amap_region')"),
                   'JS-only forward geocoding retains the full registry entry')
             p.click('#mapSatellite')
             wait_ui(p,"amapComplete&&!satelliteOn")
