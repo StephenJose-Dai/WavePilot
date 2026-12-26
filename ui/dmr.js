@@ -263,6 +263,7 @@ function endCapture(){
   const c=capture;capture=null;txMeter=0;wakeWave();
   if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
   if(!c)return;
+  if(c.chain?.changer)rememberVoice();
   if(c.rf&&c.closed){paintDmr();return;}
   if(c.modem)invoke('modem_interrupt').catch(()=>{});
   else if(c.rf)invoke('rig_action',{op:'interrupt'}).catch(()=>{});
@@ -519,14 +520,43 @@ setInterval(()=>{
 
 // Voice effect for this computer's microphone.
 function currentEffect(){
-  return voiceDsp.effect($('voiceEffect').value,Number($('voicePitch').value),Number($('voiceTone').value));
+  return voiceDsp.effect($('voiceEffect').value,readTweaks());
+}
+// Every voice keeps its own adjustments, made by ear on the operator's own voice.
+const voiceTweaks={pitch:['voicePitch',' 半音'],tone:['voiceTone','%'],melody:['voiceMelody','%'],bright:['voiceBright',' dB'],body:['voiceBody',' dB'],air:['voiceAir','%']};
+const readTweaks=()=>Object.fromEntries(Object.entries(voiceTweaks).map(([k,[id]])=>[k,Number($(id).value)||0]));
+function showTweaks(){
+  const saved=state.voiceTweaks?.[$('voiceEffect').value]||{};
+  for(const [k,[id]] of Object.entries(voiceTweaks))$(id).value=Number(saved[k])||0;
+}
+function keepTweaks(){
+  const name=$('voiceEffect').value,now=readTweaks(),all={...state.voiceTweaks};
+  if(Object.values(now).some(Boolean))all[name]=now;else delete all[name];
+  state.voiceTweaks=all;
+}
+// Up to now there were two values for whatever voice was chosen.
+function restoreVoice(){
+  if(state.voicePitch||state.voiceTone){
+    state.voiceTweaks={...state.voiceTweaks,[state.voiceEffect]:{pitch:Number(state.voicePitch)||0,tone:Number(state.voiceTone)||0}};
+    state.voicePitch=state.voiceTone=0;
+  }
+  showTweaks();paintVoice();
 }
 let preview=null,previewSample=null;
+// The usual pitch of the operator, so that the next transmission is right at once.
+function rememberVoice(){
+  const usual=Math.round(voiceDsp.usual*10)/10;
+  const colour=voiceDsp.tone,far=colour&&(!state.voiceColour||colour.some((v,i)=>Math.abs(v-state.voiceColour[i])>.3));
+  if(Math.abs(usual-state.voiceUsual)>1||far){state.voiceUsual=usual;if(colour)state.voiceColour=colour;persist();}
+  // Machine voices learn no colour. Keep what is known for the next one.
+  if(!colour&&state.voiceColour)voiceDsp.forget(state.voiceUsual,state.voiceColour);
+}
 function paintVoice(){
   const name=$('voiceEffect').value;
   $('voiceCustom').hidden=name==='off';
-  $('voicePitchValue').textContent=(+$('voicePitch').value>0?'+':'')+$('voicePitch').value+' 半音';
-  $('voiceToneValue').textContent=(+$('voiceTone').value>0?'+':'')+$('voiceTone').value+'%';
+  for(const [id,unit] of Object.values(voiceTweaks))$(id+'Value').textContent=(+$(id).value>0?'+':'')+$(id).value+unit;
+  for(const row of $all('[data-voice-fine]'))row.hidden=!voiceDsp.presets[name]?.colour;
+  $('voiceHint').textContent=previewSample?'松开滑块自动重放':'先录 4 秒，再拖动滑块边听边调';
   $('voiceConsole').hidden=name==='off';$('voiceConsoleText').textContent=voiceDsp.presets[name]?.label||'自定义';
   $('voiceTest').textContent=preview?.recording?'正在录音，请讲话…':preview?'■ 停止':'● 录 4 秒试听';
   $('voiceReplay').disabled=!previewSample||!!preview;
@@ -546,8 +576,20 @@ async function replayPreview(p=preview={}){
   p.context??=new (window.AudioContext||window.webkitAudioContext)();
   await p.context.resume();
   if(p!==preview)return;
-  const chain=new voiceDsp.Chain(currentEffect()),gain=Number($('micGain').value)/50,out=[];
-  for(let i=0;i<previewSample.length;i+=480)out.push(...chain.process(previewSample.slice(i,i+480),gain));
+  const gain=Number($('micGain').value)/50,fx=currentEffect();let out;
+  // The first pass learns the usual pitch from the whole recording. It starts
+  // afresh, so that another person can try as well.
+  voiceDsp.forget();
+  for(let pass=fx?0:1;pass<2;pass++){
+    const chain=new voiceDsp.Chain(fx);out=[];
+    for(let i=0;i<previewSample.length;i+=480)out.push(...chain.process(previewSample.slice(i,i+480),gain));
+  }
+  if(fx)rememberVoice();else voiceDsp.forget(state.voiceUsual,state.voiceColour);
+  if($('voiceCodec').checked){
+    out=await bounded(invoke('codec_preview',{pcm:out}),15000);
+    if(p!==preview)return;
+    if(!Array.isArray(out)||!out.length)throw Error('声码器没有返回声音');
+  }
   const buffer=p.context.createBuffer(1,out.length,8000),src=p.context.createBufferSource();
   buffer.getChannelData(0).set(out.map(v=>v/32768));
   src.buffer=buffer;src.connect(p.context.destination);
@@ -593,12 +635,19 @@ async function recordPreview(){
     stopPreview();toast('无法试听 · '+errorText(e),'error');
   }
 }
-for(const id of ['voiceEffect','voicePitch','voiceTone'])$(id).addEventListener('input',()=>{
-  // Fine adjustments belong to the voice they were made for.
-  if(id==='voiceEffect')$('voicePitch').value=$('voiceTone').value=0;
-  if(capture?.chain)capture.chain=new voiceDsp.Chain(currentEffect());
-  persist();paintVoice();
-});
+const replayAgain=()=>{
+  if(!previewSample||capture||transmitting||preview?.recording||$('voiceEffect').value==='off')return;
+  stopPreview();
+  replayPreview().catch(e=>{stopPreview();toast('无法试听 · '+errorText(e),'error');});
+};
+const applyVoice=()=>{if(capture?.chain)capture.chain=new voiceDsp.Chain(currentEffect());persist();paintVoice();};
+$('voiceEffect').addEventListener('input',()=>{showTweaks();applyVoice();});
+for(const [id] of Object.values(voiceTweaks)){
+  $(id).addEventListener('input',applyVoice);
+  $(id).addEventListener('change',replayAgain); // once the slider is let go
+}
+$('voiceReset').onclick=()=>{for(const [id] of Object.values(voiceTweaks))$(id).value=0;applyVoice();replayAgain();};
+$('voiceCodec').onchange=()=>{persist();replayAgain();};
 $('voiceTest').onclick=recordPreview;
 $('voiceReplay').onclick=()=>replayPreview().catch(e=>{stopPreview();toast('无法试听 · '+errorText(e),'error');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview();});

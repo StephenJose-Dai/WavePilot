@@ -1446,6 +1446,7 @@ html,body{touch-action:pan-x pan-y}
 .tx-position-state{color:var(--mint)}
 .tx-position-state[data-blocked="true"]{color:var(--orange)}
 .alias-settings{display:grid;gap:8px;margin-top:14px;max-width:520px}
+.voice-codec{max-width:520px;margin-top:6px}
 .alias-preview{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);overflow-wrap:anywhere}
 .alias-preview b{color:var(--mint);font-weight:600}
 .alias-settings .field[hidden],.proxy-card [hidden]{display:none}

@@ -247,6 +247,12 @@ pub async fn has_secret(config: Config) -> Result<bool, String> {
     .map_err(|_| "读取凭据失败".to_owned())?
 }
 #[tauri::command]
+pub async fn codec_preview(pcm: Vec<i16>) -> Result<Vec<i16>, String> {
+    tauri::async_runtime::spawn_blocking(move || protocol::dmr_audio::heard(&pcm))
+        .await
+        .map_err(|_| "声码器处理异常".to_owned())?
+}
+#[tauri::command]
 pub async fn codec_check() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(protocol::dmr_audio::selftest)
         .await

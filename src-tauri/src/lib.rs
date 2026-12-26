@@ -583,7 +583,7 @@ pub fn run() {
             callbook::callbook_status, callbook::callbook_update, callbook::callbook_cancel, callbook::callbook_lookup,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
-            plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret
+            plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::codec_preview,link::start_link, link::stop_link, link::store_secret
         ])
         .run(tauri::generate_context!()).expect("启动失败");
 }

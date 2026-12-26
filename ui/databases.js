@@ -202,7 +202,9 @@ const databases=(()=>{
     window.addEventListener('online',()=>setTimeout(tick,3000));
     paint();void refresh();
   }
-  return {init,paint,refresh,tick,lookup,updateAll,updateBook,updateHosts,get status(){return status;}};
+  // A new network route deserves a new attempt.
+  const retry=()=>{for(const name of Object.keys(retryAt))delete retryAt[name];};
+  return {init,paint,retry,refresh,tick,lookup,updateAll,updateBook,updateHosts,get status(){return status;}};
 })();
 
 // Show the local record at once, then let RadioID confirm it for DMR stations.

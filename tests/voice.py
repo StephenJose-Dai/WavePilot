@@ -5,7 +5,7 @@ from ui import client, check, issues, sync_playwright, wait_ui
 MIC="""()=>{
   window.sent=[];window.opened=0;
   const base=window.__TAURI__.core.invoke;
-  window.__TAURI__.core.invoke=async(name,a={})=>{if(name==='dmr_pcm'){if(a.pcm.length)sent.push(a.pcm);return null;}return base(name,a);};
+  window.__TAURI__.core.invoke=async(name,a={})=>{if(name==='codec_preview'){(window.heard??=[]).push(a.pcm.length);return a.pcm;}if(name==='dmr_pcm'){if(a.pcm.length)sent.push(a.pcm);return null;}return base(name,a);};
   navigator.mediaDevices.getUserMedia=async()=>{
     opened++;
     // A 120 Hz voice-like tone.
@@ -29,7 +29,7 @@ def voice(b,shots):
     p.evaluate("toggleDmr()")
     wait_ui(p,'sent.length>14')
     f=p.evaluate("pitchOf(sent.slice(6,14).flat())")
-    check(182<f<212 and p.evaluate("sent.every(x=>x.length===480&&x.every(Number.isInteger))"),'transmitted voice is raised · %d Hz'%f)
+    check(186<f<214 and p.evaluate("sent.every(x=>x.length===480&&x.every(Number.isInteger))"),'transmitted voice is raised · %d Hz'%f)
     p.evaluate("()=>{$('voiceEffect').value='off';$('voiceEffect').dispatchEvent(new Event('input'));sent.length=0}")
     wait_ui(p,'sent.length>14')
     f=p.evaluate("pitchOf(sent.slice(6,14).flat())")
@@ -46,10 +46,24 @@ def voice(b,shots):
     p.evaluate("toggleDmr()");wait_ui(p,'!preview&&!!capture')
     check(p.evaluate('opened')==opened+1,'transmitting ends the preview, replay needs no new recording')
     p.evaluate("()=>{stopTransmit();endCapture()}")
+    check(p.evaluate("heard.length>=2&&heard[0]>=32000&&heard[0]%480===0&&state.voiceUsual>60&&state.voiceUsual<73"),'preview goes through the DMR codec, usual pitch is kept')
+    n=p.evaluate('heard.length');p.locator('#voiceCodec').evaluate('e=>e.click()');wait_ui(p,'!!preview');p.wait_for_timeout(600)
+    check(p.evaluate("!!preview&&!state.voiceCodec&&heard.length===%d"%n),'compression can be switched off')
+    p.click('#voiceTest');wait_ui(p,'!preview');p.locator('#voiceCodec').evaluate('e=>e.click()');wait_ui(p,'!!preview');p.evaluate('stopPreview()')
     names=p.evaluate("[...$('voiceEffect').options].map(o=>o.value).filter(v=>!['off','custom'].includes(v))")
     check(len(names)==25 and p.evaluate("n=>n.every(v=>voiceDsp.presets[v]&&[...$('voiceEffect').options].find(o=>o.value===v).text===voiceDsp.presets[v].label)&&Object.keys(voiceDsp.presets).length===26",names),'14 female, 9 male voices and 2 effects match the menu')
     p.select_option('#voiceEffect','custom');p.fill('#voicePitch','-5');p.fill('#voiceTone','-12')
-    check(p.evaluate("$('voiceCustom').offsetHeight>0&&state.voicePitch===-5&&$('voicePitchValue').textContent==='-5 半音'&&$('voiceToneValue').textContent==='-12%'"),'custom pitch and tone')
+    check(p.evaluate("$('voiceCustom').offsetHeight>0&&state.voiceTweaks.custom.pitch===-5&&$('voicePitchValue').textContent==='-5 半音'&&$('voiceToneValue').textContent==='-12%'&&$('voiceAir').offsetHeight===0"),'custom pitch and tone')
+    p.select_option('#voiceEffect','yujie');n=p.evaluate('heard.length')
+    check(p.evaluate("$('voicePitch').value==='0'&&$('voiceAir').offsetHeight>0"),'a voice starts from its own values')
+    p.evaluate("()=>{const e=$('voiceBright');e.value=5;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))}")
+    wait_ui(p,'!!preview');check(p.evaluate("state.voiceTweaks.yujie.bright===5"),'letting go of a slider plays the recording again')
+    p.evaluate("stopPreview()");p.select_option('#voiceEffect','custom');check(p.evaluate("$('voicePitch').value==='-5'"),'each voice keeps its adjustments')
+    p.select_option('#voiceEffect','yujie');check(p.evaluate("$('voiceBright').value==='5'"),'and gets them back')
+    p.evaluate("()=>{state.voicePitch=3;state.voiceTone=-4;state.voiceEffect='queen';$('voiceEffect').value='queen';restoreVoice()}")
+    check(p.evaluate("state.voiceTweaks.queen.pitch===3&&state.voiceTweaks.queen.tone===-4&&!state.voicePitch&&state.voiceTweaks.yujie.bright===5"),'older settings are carried over')
+    p.click('#voiceReset');wait_ui(p,'!!preview');p.evaluate('stopPreview()');check(p.evaluate("!state.voiceTweaks.queen"),'defaults can be restored')
+    p.select_option('#voiceEffect','yujie')
     if shots:p.locator('#voiceCard').screenshot(path=shots+'/voice.png')
     p.set_viewport_size({'width':360,'height':780})
     check(p.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),'fits a phone')

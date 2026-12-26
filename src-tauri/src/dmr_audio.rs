@@ -135,6 +135,19 @@ fn decode(v: &mut Vocoder, air: &[u8]) -> Option<Vec<i16>> {
             .to_vec(),
     )
 }
+/// What the other side hears: speech through the air format and back.
+pub fn heard(pcm: &[i16]) -> Result<Vec<i16>, String> {
+    if pcm.len() > 80_000 {
+        return Err("试听录音过长".into());
+    }
+    let (mut tx, mut rx) = (codec(), codec());
+    let mut out = Vec::with_capacity(pcm.len());
+    for frame in pcm.chunks_exact(160) {
+        let air = encode(&mut tx, frame)?;
+        out.extend(decode(&mut rx, &air).ok_or("语音解码失败")?);
+    }
+    Ok(out)
+}
 pub fn selftest() -> bool {
     let mut v = codec();
     let Ok(b) = encode(&mut v, &[0; 160]) else {
@@ -986,6 +999,14 @@ mod tests {
             }
             assert!(fixes >= 1 && names == 1, "burst {lost}: {fixes} fixes, {names} names");
         }
+    }
+    #[test]
+    fn preview_sounds_like_the_air_format() {
+        let pcm: Vec<i16> = (0..4850).map(|i| (6000. * (i as f32 * 0.1).sin()) as i16).collect();
+        let out = heard(&pcm).unwrap();
+        assert_eq!(out.len(), 4800);
+        assert!(out[1600..].iter().any(|v| v.abs() > 1000) && out != pcm[..4800]);
+        assert!(heard(&vec![0; 80_001]).is_err() && heard(&[]).unwrap().is_empty());
     }
     #[test]
     fn alias_blocks_are_ordered_and_isolated_by_stream() {

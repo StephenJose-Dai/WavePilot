@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
-const dsp=vm.runInNewContext(readFileSync(new URL('../ui/voice.js',import.meta.url),'utf8')+';voiceDsp');
+const read=name=>readFileSync(new URL('../ui/'+name,import.meta.url),'utf8');
+const dsp=vm.runInNewContext(read('voice-table.js')+read('voice.js')+';voiceDsp',{atob});
 const rms=x=>Math.sqrt(x.reduce((a,v)=>a+v*v,0)/x.length);
 const tone=(f,rate,n=rate)=>Float32Array.from({length:n},(_,i)=>.5*Math.sin(2*Math.PI*f*i/rate));
 // A vowel: pulses through two resonances.
@@ -57,22 +58,81 @@ test('loud speech is turned down without bending the wave',()=>{
 });
 test('voice effects move pitch as named and keep the level usable',()=>{
   const near=(a,b,t=.06)=>assert.ok(Math.abs(a/b-1)<t,a+' '+b);
-  const go=(name,f0,semi=0)=>{dsp.forget();return pitch(run(dsp.effect(name,semi),vowel(f0)));};
+  const go=(name,f0,semi=0)=>{dsp.forget();return pitch(run(dsp.effect(name,{pitch:semi}),vowel(f0)));};
   near(pitch(run(null,vowel(120))),120);
   // The same voice from a man, a woman and a child.
   for(const from of [105,130,215,280])for(const [name,p] of Object.entries(dsp.presets)){
-    if(!p||p.rough||p.shake)continue;
+    if(!p||p.rough||p.shake||p.sway)continue;
     near(go(name,from),p.f0,.08);
   }
-  near(go('yujie',120,3),196*2**(3/12));
+  near(go('yujie',120,3),200*2**(3/12));
   near(go('custom',120,5),160);
   // The melody of speech is kept, a robot has none.
-  dsp.forget();const chain=new dsp.Chain(dsp.effect('robot'));for(const f of [110,150])near(pitch([...Array(20)].flatMap((_,i)=>chain.process(vowel(f,9600).slice(i*480,i*480+480)))),115);
+  dsp.forget();const chain=new dsp.Chain(dsp.effect('robot'));for(const f of [110,150])near(pitch([...Array(20)].flatMap((_,i)=>chain.process(vowel(f,9600).slice(i*480,i*480+480)))),105);
+  // Real recordings begin with room noise, a click or a breath. A wrong first
+  // impression once made every voice come out at 70 Hz.
+  let seed=7;const noise=a=>{seed=seed*48271%2147483647;return a*(seed/1073741823.5-1);};
+  for(const start of [i=>noise(.01),i=>.05*Math.sin(2*Math.PI*380*i/8000)+noise(.004),i=>.02*Math.sin(2*Math.PI*150*i/8000)])
+    for(const [name,want] of [['yujie',200],['loli',300],['uncle',94]]){
+      dsp.forget();
+      const speech=vowel(115,24000),x=Float32Array.from({length:30000},(_,i)=>i<6000?start(i):speech[i-6000]+start(i));
+      near(pitch(run(dsp.effect(name),x)),want,.12);
+    }
+  // Creak at the end of a phrase does not drop out of the voice.
+  dsp.forget();run(dsp.effect('yujie'),vowel(120,16000));
+  assert.ok(pitch(run(dsp.effect('yujie'),vowel(78,4800)))>115);
+  // Women's voices are clearly apart from men's and from each other.
+  assert.ok(['girl','yujie','shaofu','yuma','queen','youngyu','siren','greentea','madam','dama','granny','loli'].every(n=>dsp.presets[n].f0>=170&&dsp.presets[n].tract>=1.08&&dsp.presets[n].sex>0));
+  assert.ok(['teen','youth','uncle','younguncle','emperor','noble','puppy','grandpa'].every(n=>dsp.presets[n].f0<=155&&dsp.presets[n].tract<1.05&&dsp.presets[n].sex===-1));
+  // The resonances move as well: the same vowel has its first two peaks higher
+  // for a woman and lower for a man, whoever speaks.
+  // One endless vowel has no colour of its own for the model, so without it.
+  const plain=vm.runInNewContext(read('voice.js')+';voiceDsp');
+  const runWith=(d,fx,x)=>{const c=new d.Chain(fx),o=[];for(let i=0;i+480<=x.length;i+=480)o.push(...c.process(x.slice(i,i+480)));return o.map(v=>v/32768);};
+  const centre=x=>{let a=0,b=0;for(let f=300;f<=2500;f+=50)for(let k=0;k<20;k++){let c=0,d=0;for(let i=0;i<240;i++){const v=x[6000+k*200+i]*(.5-.5*Math.cos(2*Math.PI*i/240));c+=v*Math.cos(2*Math.PI*f*i/8000);d+=v*Math.sin(2*Math.PI*f*i/8000);}a+=f*(c*c+d*d);b+=c*c+d*d;}return a/b;};
+  for(const f0 of [115,210]){
+    const at=name=>{plain.forget();return centre(runWith(plain,plain.effect(name),vowel(f0)));};
+    assert.ok(at('girl')>at('youth')*1.08,'resonance '+at('girl')+' '+at('youth'));
+  }
+  // Every voice of the menu has its own colour.
+  const named=Object.entries(dsp.presets).filter(([,p])=>p&&p.colour);
+  assert.equal(named.length,23);for(const [name,p] of named)assert.equal(p.colour,name);
+  // Grown women: the first resonance rises by a sixth, not by half as for a child.
+  for(const name of ['yujie','shaofu','yuma'])assert.ok(dsp.presets[name].tract<=1.14);
+  // A loud start after a quiet room must not burst out: the limiter would then
+  // turn down what follows. It once reached fifty times the normal level.
+  for(const [name,p] of Object.entries(dsp.presets)){
+    if(!p)continue;
+    dsp.forget();const talk=vowel(120,16000),x=Float32Array.from({length:22000},(_,i)=>i<6000?noise(.002):talk[i-6000]);
+    const c=new dsp.Changer(dsp.effect(name));let top=0,steady=0;for(let i=0;i+480<=x.length;i+=480)for(const v of c.process(x.slice(i,i+480))){if(i<12000)top=Math.max(top,Math.abs(v));else steady=Math.max(steady,Math.abs(v));}
+    assert.ok(top<(p.colour==null?8:3.5)*steady,name+' '+top+' '+steady);
+  }
+  // Steady room noise stays quiet and never turns into a note.
+  for(const name of ['yujie','uncle','robot']){
+    dsp.forget();const hiss=Float32Array.from({length:16000},()=>noise(.02)),y=run(dsp.effect(name),hiss).slice(8000);
+    assert.ok(rms(y)<rms(hiss)*1.05,name);
+    let best=0;for(let k=25;k<110;k++){let c=0,a=0,b=0;for(let i=0;i<4000;i++){c+=y[i]*y[i+k];a+=y[i]**2;b+=y[i+k]**2;}best=Math.max(best,c/Math.sqrt(a*b));}
+    assert.ok(best<.35,name+' '+best);
+  }
+  // The usual pitch can be handed to the next start.
+  dsp.forget(8000/210);near(8000/dsp.usual,210,.03);dsp.forget();run(dsp.effect('yujie'),vowel(120,24000));{const kept=dsp.tone;assert.equal(kept.length,32);dsp.forget(66,kept);assert.deepEqual(Array.from(dsp.tone),Array.from(kept));dsp.forget(66,['x']);assert.equal(dsp.tone,null);}
+  dsp.forget(NaN);assert.ok(dsp.usual>40&&dsp.usual<70);
   assert.equal(dsp.known('female'),'girl');assert.equal(dsp.known('deep'),'uncle');assert.equal(dsp.known('x'),'off');
   assert.equal(dsp.effect('off'),null);assert.equal(dsp.effect('unknown'),null);
   for(const name of Object.keys(dsp.presets)){
     const loud=rms(run(dsp.effect(name),vowel(130)).slice(2000))/rms(run(null,vowel(130)).slice(2000));
     assert.ok(loud>.6&&loud<1.5,name+' '+loud);
     assert.ok(rms(run(dsp.effect(name),new Float32Array(4800)))<1e-4,'silence stays silent');
+  }
+});
+
+test('adjustments made by ear reach the voice',()=>{
+  const base=dsp.effect('yujie'),fx=dsp.effect('yujie',{melody:50,bright:4,body:-3,air:200});
+  assert.equal(fx.melody,base.melody*1.5);assert.equal(fx.edge,(base.edge||0)+4);assert.equal(fx.body,(base.body||0)-3);assert.equal(fx.breath,1);
+  assert.deepEqual(dsp.effect('yujie',{pitch:0,air:0}),base);
+  for(const name of Object.keys(dsp.presets))for(const end of [-1,1]){
+    dsp.forget();
+    const out=run(dsp.effect(name,{pitch:12*end,tone:end<0?-30:40,melody:end<0?-60:100,bright:12*end,body:12*end,air:end<0?-60:100}),vowel(120));
+    assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<=1),name+end);
   }
 });

@@ -95,6 +95,10 @@ fn dispatch(v: &Value, base: &Path) -> Result<Value, String> {
     if cmd == "codec_check" {
         return Ok(json!(protocol::dmr_audio::selftest()));
     }
+    if cmd == "codec_preview" {
+        let pcm: Vec<i16> = serde_json::from_value(a["pcm"].clone()).map_err(|_| "录音参数无效")?;
+        return protocol::dmr_audio::heard(&pcm).map(|v| json!(v));
+    }
     if matches!(cmd, "check_storage" | "record_pcm") {
         return recording::run(cmd, a, base);
     }

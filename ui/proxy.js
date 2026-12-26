@@ -5,11 +5,11 @@ const updateProxy=(()=>{
   const hints={direct:'不使用任何代理，包括系统里设置的代理。',system:'使用系统设置或环境变量中的代理。手机上通常等同于直连。',
     http:'大多数代理软件都提供 HTTP 端口。',https:'与代理服务器之间也使用 TLS 加密，本机代理软件一般不用此项。',
     socks5:'域名由代理服务器解析。',socks4a:'域名由代理服务器解析，不支持密码。',socks4:'域名在本机解析，不支持密码。'};
-  const scope='用于更新呼号库、服务器目录、声码器与插件备份、离线地名库和软件版本。通联、地图和资料查询不经过代理。';
+  const scope='改好后立即生效，下一次更新就会使用，无需保存或重启。用于更新呼号库、服务器目录、声码器与插件备份、离线地名库和软件版本。通联、地图和资料查询不经过代理。';
   const available=()=>nativeApp&&shell.os!=='harmony';
   const custom=mode=>!['direct','system'].includes(mode);
   const mode=()=>labels[state.proxyMode]?state.proxyMode:'direct';
-  let testing=0;
+  let testing=0,typing;
   const result=(text,failed=false)=>{$('proxyResult').textContent=text;$('proxyResult').dataset.error=String(failed);};
   function paint(){
     const chosen=$('proxyMode').value,own=custom(chosen);
@@ -36,7 +36,7 @@ const updateProxy=(()=>{
     testing++;$('proxyTest').disabled=false;
     const next={mode:$('proxyMode').value,host:$('proxyHost').value.trim(),port:Number($('proxyPort').value),user:$('proxyUser').value.trim()};
     if(custom(next.mode)&&(!next.host||!Number.isInteger(next.port)||next.port<1||next.port>65535)){
-      paint();result('填写地址和端口后生效，目前仍为'+labels[mode()]);return false;
+      paint();result('填写地址和端口后立即生效，目前仍为'+labels[mode()]);return false;
     }
     if(!custom(next.mode))Object.assign(next,{host:'',port:0,user:''});
     try{
@@ -48,7 +48,7 @@ const updateProxy=(()=>{
     }catch(e){paint();result(errorText(e),true);return false;}
     state.proxyMode=next.mode;
     if(custom(next.mode))Object.assign(state,{proxyHost:next.host,proxyPort:String(next.port),proxyUser:next.user});
-    persist();paint();result('已生效');
+    persist();paint();databases.retry();result('已立即生效，无需保存或重启');
     return true;
   }
   async function test(){
@@ -68,7 +68,9 @@ const updateProxy=(()=>{
     $('proxyMode').value=mode();$('proxyHost').value=state.proxyHost||'';$('proxyPort').value=state.proxyPort||'';$('proxyUser').value=state.proxyUser||'';
     // Sent before any update can start.
     invoke('update_proxy',{route:route()}).catch(e=>addSystem('更新代理设置无效 · '+errorText(e),'WARN'));
-    for(const id of ['proxyMode','proxyHost','proxyPort','proxyUser','proxyPassword'])$(id).onchange=()=>void apply();
+    for(const id of ['proxyMode','proxyHost','proxyPort','proxyUser','proxyPassword'])$(id).onchange=()=>{clearTimeout(typing);void apply();};
+    // Also without leaving the field.
+    for(const id of ['proxyHost','proxyPort','proxyUser'])$(id).oninput=()=>{clearTimeout(typing);result('正在输入…');typing=setTimeout(()=>void apply(),900);};
     $('proxyTest').onclick=()=>void test();
     for(const b of $all('[data-proxy-open]'))b.onclick=()=>{navigate('servers');$('proxyCard').scrollIntoView({block:'center'});};
     paint();
