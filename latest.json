@@ -1,223 +1,223 @@
 {
   "schema": 1,
   "repository": "StephenJose-Dai/WavePilot",
-  "displayVersion": "26.12.26.1037",
-  "version": "26.1226.1037",
-  "pub_date": "2026-12-26T03:02:48Z",
-  "notes": "WavePilot 26.12.26.1037",
+  "displayVersion": "26.12.26.1328",
+  "version": "26.1226.1328",
+  "pub_date": "2026-12-26T05:52:06Z",
+  "notes": "新增更新代理、空中别名格式、23 种男女变声音色和呼号库多来源，呼号库更新可查看进度和速度。修复接入设备一直显示「正在查询」、呼号库更新长时间无响应的问题。更新改为默认直连，需要系统代理请在「服务器列表 → 更新代理」中选择。",
   "platforms": {
     "windows-i686": {
-      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-Windows-x86-26.12.26.1037.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0NnNWlmSTlLbVBkTDhtcGdYOWRzWk8rM001Mnc5eUExdmJNdGdJb3JuSGtucW5NRzVuYVZVRlZLb3Z0Yk0zQkN6V255cXRhZStQY0hUWFQ3RDZmTWdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY4CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MteDg2LTI2LjEyLjI2LjEwMzcuZXhlCXZlcnNpb246MjYuMTIyNi4xMDM3CmVtUlh6VmR2YnY2aDM4OGIwcGtPcXE0Y0NseGF1eHMvQ2hmR0Q0YlkvUGFoKzhnb1NvbXNwMnlNOEdKUVdHTFNjTHYwaHkwNVhWZ2VnTVA1VUlmdUR3PT0K"
+      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-Windows-x86-26.12.26.1328.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0t0Y0VxaWZEWlhtUENFWDg3eVl1Zk85b091VEVVR0pEdGplOUVvY2VkU2hlQm9pcXh0TmM0ZVcwOGVxbjcxVlI0WjVReS9la2ZhdGJxclVPMWJmL0FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI2CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MteDg2LTI2LjEyLjI2LjEzMjguZXhlCXZlcnNpb246MjYuMTIyNi4xMzI4CkE0VjYwSzBsdjM2K1pnT24wRXhmdVNMQ0dURVNnaGtqSmQxakJJcGVtbjNJcS9vRTBlUUlnQVIrNXpzd09jZFNJQlJ3SzFvTnZZV2xnRGxVeWVTekJnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-Windows-x64-26.12.26.1037.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0dIMHNxenU3cVkvK1VQcFpWWmhIU2dGZlgxeU0vK1FhWkpnWjZ2bHhqMnhwLzM4TFlNOFlNLzh4a2ZESmozWHZGeXphdzNJMDBnbDJqdG05d3B5WndZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY5CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MteDY0LTI2LjEyLjI2LjEwMzcuZXhlCXZlcnNpb246MjYuMTIyNi4xMDM3CmdWS1BJSjRrOFZsdlVNekUzNzRudGxGRmJnTTRSclFqN1JtZDhmdEJ1ajhDL1hwUjNNQXBWaWtMYkM1L3Q0TktKeU5lUmVMU2ZTdEhOMW9BZTFxWEJBPT0K"
+      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-Windows-x64-26.12.26.1328.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR09JUE5CWWZXaVNMTkZFeXg0dWl6NkQvelJFejcvSncrVzJPN1NrYnlOb2NKVGJmaUpRM3krMmJJcmVkSUNMTUlMZGtQQjRGSGxQdmJoQWpLMkNvcXdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI2CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MteDY0LTI2LjEyLjI2LjEzMjguZXhlCXZlcnNpb246MjYuMTIyNi4xMzI4CmVqZDNFUko4M2g1TEJMckxZRWc1Rlp3ci9sQTArVTU4cHJmYkN3V1phVm44eXBxZkc4M2FBRndHL0FwS3NWZVN4VXd6d00xeGN4cThmMXQ4YUxGRUFnPT0K"
     },
     "windows-aarch64": {
-      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-Windows-arm64-26.12.26.1037.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0xWQ0xaTWZ2SDVQdzlvSjRTajhaY09Lb1BnVVNVNnBpQjJsNGRkTTlONEQvWUozVXFqdkZkNDhGSm5SZ0M0TDJVQ1dXQjZITXhLcTZzbWZUbVpFVkFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY5CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MtYXJtNjQtMjYuMTIuMjYuMTAzNy5leGUJdmVyc2lvbjoyNi4xMjI2LjEwMzcKZ0ExWTVwdmlwNG9DQW92QzFtMXVKdU8ydkhRbmZKUHBmK3ZJWUhKQ2xmRWZCdmVzVkkwSkk3U1ZrY3UxNnpiWW9SRGNES0VtYVcwYS9ReFRxQ0FkRFE9PQo="
+      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-Windows-arm64-26.12.26.1328.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR1Bpd1hDM25xd2M4UXlMWE9VcUNDY0hnUWUzcHNXOEtIMHN6L2xaWU9zaGltM2ZyZDZwL0lMVnFwazFMYW1kY05LNnUycFI1Z1QvU0x4aWl4R1g3d0FJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI2CWZpbGU6V2F2ZVBpbG90LVdpbmRvd3MtYXJtNjQtMjYuMTIuMjYuMTMyOC5leGUJdmVyc2lvbjoyNi4xMjI2LjEzMjgKeWgzaDlVLzJYcCsvU1RBa25ibk5mVi91U1N4ajVEVG56ajJtWUpRRTlQMHJadzFtZWwrNUtMS20yYk5hY1JONFZNMC9iU1hGR3QxSmJxYWpneGRjQlE9PQo="
     },
     "darwin-x86_64": {
-      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-macOS-universal-26.12.26.1037.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0NyanNXU2pTU1M5dW92K0ovR0F3SWJobkRoRFJUdXpiZ2FpcGpmYUg1U2tJb1FpU2wzSHlBYnVQQ3BRNXpyZlJ4anBHYnBxU3psTjZac3FCRTIyRmdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY5CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMDM3LmFwcC50YXIuZ3oJdmVyc2lvbjoyNi4xMjI2LjEwMzcKRUVLRjUwSDlOdnJIajZiZFRpcHNUQWVVV2dubmJHcHhsb3JzTHQ3Z3FoV2U0dmRwQ3JtWFVFOWpvcjlEaUhLdUYyQWI4blBDWHRiQ0F5aFZYQ3BFRFE9PQo="
+      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-macOS-universal-26.12.26.1328.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0NDMDQzUEhlQnZ1MktNZGxHbWN1Ykt3S0pCNDhYSDFMYVFiL3BxQWNSdk5aU1gyMXZVeDBQSmRFejVZcjJnUm5KRXhLTW1oSFhSd0JJQ1FqSC9PbXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI2CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMzI4LmFwcC50YXIuZ3oJdmVyc2lvbjoyNi4xMjI2LjEzMjgKMzUrNDVNVC80R0RpS0VKT29EWUMwU3g1UjRjbkR2WDZFRWJOUElrN01yZnRZZXJjWklHNVlicmRIaEpiaXZrRGdISUVndmhDUFhHa2JKODdCNFh2RFE9PQo="
     },
     "darwin-aarch64": {
-      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-macOS-universal-26.12.26.1037.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0NyanNXU2pTU1M5dW92K0ovR0F3SWJobkRoRFJUdXpiZ2FpcGpmYUg1U2tJb1FpU2wzSHlBYnVQQ3BRNXpyZlJ4anBHYnBxU3psTjZac3FCRTIyRmdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY5CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMDM3LmFwcC50YXIuZ3oJdmVyc2lvbjoyNi4xMjI2LjEwMzcKRUVLRjUwSDlOdnJIajZiZFRpcHNUQWVVV2dubmJHcHhsb3JzTHQ3Z3FoV2U0dmRwQ3JtWFVFOWpvcjlEaUhLdUYyQWI4blBDWHRiQ0F5aFZYQ3BFRFE9PQo="
+      "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-macOS-universal-26.12.26.1328.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0NDMDQzUEhlQnZ1MktNZGxHbWN1Ykt3S0pCNDhYSDFMYVFiL3BxQWNSdk5aU1gyMXZVeDBQSmRFejVZcjJnUm5KRXhLTW1oSFhSd0JJQ1FqSC9PbXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI2CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMzI4LmFwcC50YXIuZ3oJdmVyc2lvbjoyNi4xMjI2LjEzMjgKMzUrNDVNVC80R0RpS0VKT29EWUMwU3g1UjRjbkR2WDZFRWJOUElrN01yZnRZZXJjWklHNVlicmRIaEpiaXZrRGdISUVndmhDUFhHa2JKODdCNFh2RFE9PQo="
     }
   },
   "downloads": {
-    "windows-i686": "WavePilot-Windows-x86-26.12.26.1037.exe",
-    "windows-x86_64": "WavePilot-Windows-x64-26.12.26.1037.exe",
-    "windows-aarch64": "WavePilot-Windows-arm64-26.12.26.1037.exe",
-    "darwin-x86_64": "WavePilot-macOS-universal-26.12.26.1037.dmg",
-    "darwin-aarch64": "WavePilot-macOS-universal-26.12.26.1037.dmg",
-    "android-armeabi-v7a": "WavePilot-Android-armeabi-v7a-26.12.26.1037.apk",
-    "android-arm64-v8a": "WavePilot-Android-arm64-v8a-26.12.26.1037.apk",
-    "android-x86": "WavePilot-Android-x86-26.12.26.1037.apk",
-    "android-x86_64": "WavePilot-Android-x86_64-26.12.26.1037.apk",
-    "android-universal": "WavePilot-Android-universal-26.12.26.1037.apk",
-    "androidpad-armeabi-v7a": "WavePilot-AndroidPad-armeabi-v7a-26.12.26.1037.apk",
-    "androidpad-arm64-v8a": "WavePilot-AndroidPad-arm64-v8a-26.12.26.1037.apk",
-    "androidpad-x86": "WavePilot-AndroidPad-x86-26.12.26.1037.apk",
-    "androidpad-x86_64": "WavePilot-AndroidPad-x86_64-26.12.26.1037.apk",
-    "androidpad-universal": "WavePilot-AndroidPad-universal-26.12.26.1037.apk",
-    "harmony-phone": "WavePilot-HarmonyOS-APKCompat-Phone-26.12.26.1037.apk",
-    "harmony-pad": "WavePilot-HarmonyOS-APKCompat-Pad-26.12.26.1037.apk",
-    "ipad-arm64": "WavePilot-iPad-arm64-Unsigned-26.12.26.1037.ipa",
-    "iphone-arm64": "WavePilot-iPhone-arm64-Unsigned-26.12.26.1037.ipa",
-    "portable-x86": "WavePilot-Windows-Portable-x86-26.12.26.1037.zip",
-    "portable-x64": "WavePilot-Windows-Portable-x64-26.12.26.1037.zip",
-    "portable-arm64": "WavePilot-Windows-Portable-arm64-26.12.26.1037.zip",
-    "linux-x86-deb": "WavePilot-Linux-x86-26.12.26.1037.deb",
-    "linux-x86-rpm": "WavePilot-Linux-x86-26.12.26.1037.rpm",
-    "linux-x86-appimage": "WavePilot-Linux-x86-26.12.26.1037.AppImage",
-    "linux-x64-deb": "WavePilot-Linux-x64-26.12.26.1037.deb",
-    "linux-x64-rpm": "WavePilot-Linux-x64-26.12.26.1037.rpm",
-    "linux-x64-appimage": "WavePilot-Linux-x64-26.12.26.1037.AppImage",
-    "linux-x64-uab": "WavePilot-Linux-x64-26.12.26.1037.uab",
-    "linux-armv7-deb": "WavePilot-Linux-armv7-26.12.26.1037.deb",
-    "linux-armv7-rpm": "WavePilot-Linux-armv7-26.12.26.1037.rpm",
-    "linux-armv7-appimage": "WavePilot-Linux-armv7-26.12.26.1037.AppImage",
-    "linux-arm64-deb": "WavePilot-Linux-arm64-26.12.26.1037.deb",
-    "linux-arm64-rpm": "WavePilot-Linux-arm64-26.12.26.1037.rpm",
-    "linux-arm64-appimage": "WavePilot-Linux-arm64-26.12.26.1037.AppImage",
-    "linux-arm64-uab": "WavePilot-Linux-arm64-26.12.26.1037.uab"
+    "windows-i686": "WavePilot-Windows-x86-26.12.26.1328.exe",
+    "windows-x86_64": "WavePilot-Windows-x64-26.12.26.1328.exe",
+    "windows-aarch64": "WavePilot-Windows-arm64-26.12.26.1328.exe",
+    "darwin-x86_64": "WavePilot-macOS-universal-26.12.26.1328.dmg",
+    "darwin-aarch64": "WavePilot-macOS-universal-26.12.26.1328.dmg",
+    "android-armeabi-v7a": "WavePilot-Android-armeabi-v7a-26.12.26.1328.apk",
+    "android-arm64-v8a": "WavePilot-Android-arm64-v8a-26.12.26.1328.apk",
+    "android-x86": "WavePilot-Android-x86-26.12.26.1328.apk",
+    "android-x86_64": "WavePilot-Android-x86_64-26.12.26.1328.apk",
+    "android-universal": "WavePilot-Android-universal-26.12.26.1328.apk",
+    "androidpad-armeabi-v7a": "WavePilot-AndroidPad-armeabi-v7a-26.12.26.1328.apk",
+    "androidpad-arm64-v8a": "WavePilot-AndroidPad-arm64-v8a-26.12.26.1328.apk",
+    "androidpad-x86": "WavePilot-AndroidPad-x86-26.12.26.1328.apk",
+    "androidpad-x86_64": "WavePilot-AndroidPad-x86_64-26.12.26.1328.apk",
+    "androidpad-universal": "WavePilot-AndroidPad-universal-26.12.26.1328.apk",
+    "harmony-phone": "WavePilot-HarmonyOS-APKCompat-Phone-26.12.26.1328.apk",
+    "harmony-pad": "WavePilot-HarmonyOS-APKCompat-Pad-26.12.26.1328.apk",
+    "ipad-arm64": "WavePilot-iPad-arm64-Unsigned-26.12.26.1328.ipa",
+    "iphone-arm64": "WavePilot-iPhone-arm64-Unsigned-26.12.26.1328.ipa",
+    "portable-x86": "WavePilot-Windows-Portable-x86-26.12.26.1328.zip",
+    "portable-x64": "WavePilot-Windows-Portable-x64-26.12.26.1328.zip",
+    "portable-arm64": "WavePilot-Windows-Portable-arm64-26.12.26.1328.zip",
+    "linux-x86-deb": "WavePilot-Linux-x86-26.12.26.1328.deb",
+    "linux-x86-rpm": "WavePilot-Linux-x86-26.12.26.1328.rpm",
+    "linux-x86-appimage": "WavePilot-Linux-x86-26.12.26.1328.AppImage",
+    "linux-x64-deb": "WavePilot-Linux-x64-26.12.26.1328.deb",
+    "linux-x64-rpm": "WavePilot-Linux-x64-26.12.26.1328.rpm",
+    "linux-x64-appimage": "WavePilot-Linux-x64-26.12.26.1328.AppImage",
+    "linux-x64-uab": "WavePilot-Linux-x64-26.12.26.1328.uab",
+    "linux-armv7-deb": "WavePilot-Linux-armv7-26.12.26.1328.deb",
+    "linux-armv7-rpm": "WavePilot-Linux-armv7-26.12.26.1328.rpm",
+    "linux-armv7-appimage": "WavePilot-Linux-armv7-26.12.26.1328.AppImage",
+    "linux-arm64-deb": "WavePilot-Linux-arm64-26.12.26.1328.deb",
+    "linux-arm64-rpm": "WavePilot-Linux-arm64-26.12.26.1328.rpm",
+    "linux-arm64-appimage": "WavePilot-Linux-arm64-26.12.26.1328.AppImage",
+    "linux-arm64-uab": "WavePilot-Linux-arm64-26.12.26.1328.uab"
   },
   "appleSigning": "unsigned",
   "macInstaller": {
-    "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1037/WavePilot-macOS-universal-26.12.26.1037.dmg",
-    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR0dpeU1URTVzQ3ZUSVQwdEI4NEVXcXFMVk5ZeTBnQVdqRTI1ckp2RTROZ0MvZ3JiazgrazgrUkZDTXRpUXNLK0FIdDZtVDVlWnl4TDI3YUptc09jVGdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjU0MTY5CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMDM3LmRtZwl2ZXJzaW9uOjI2LjEyMjYuMTAzNwpyVEdvME41bGtGSWVLVUsyR2lXMENBYWJ0czhxQTFRNjRneWYvMWtOUWxRNklmRmxCZ1ZRckt1SUpzUXFrMVRSb0UzVG0xRDVFczBsS3ZrbTZWWGNCQT09Cg=="
+    "url": "https://github.com/StephenJose-Dai/WavePilot/releases/download/v26.12.26.1328/WavePilot-macOS-universal-26.12.26.1328.dmg",
+    "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUnFzZEdVODNLR1Bsd2FtOU5UWVBYOEFNUDZHTUNIV0dEOC8wOXFIQkVLdFpGb0VZQTNrbUpXL0xaWFZaaERpSGdsdk9yUHJoWU9vM1lsWjRDVjdYUkluK2VQa1ZhZ3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0MzI3CWZpbGU6V2F2ZVBpbG90LW1hY09TLXVuaXZlcnNhbC0yNi4xMi4yNi4xMzI4LmRtZwl2ZXJzaW9uOjI2LjEyMjYuMTMyOApxY0kySlZuUzBtcERjUng5NUU2RitDQ1JwajBuRGhBZytFR3dBaHhLQ2sySW9UMGQ1R3U1YW1WQmY1djNpb0tyWm5tdkJzZ2c4dm1uRnZmL0EvNXREZz09Cg=="
   },
   "artifacts": {
-    "WavePilot-Android-arm64-v8a-26.12.26.1037.apk": {
-      "size": 38812387,
-      "sha256": "c25785de2f6e351edf3d20f24038094f4c0d86c806147164f8dc5643eacb59cd"
+    "WavePilot-Android-arm64-v8a-26.12.26.1328.apk": {
+      "size": 39131875,
+      "sha256": "6f06ed89b4f0ef55fc18667538bfc7b117ad550dc11cb71206f7a6e4930f41d2"
     },
-    "WavePilot-Android-armeabi-v7a-26.12.26.1037.apk": {
-      "size": 31922917,
-      "sha256": "22a2567a530ebd484ebea23274f87d3f16150824abb427517d59db9fec321a17"
+    "WavePilot-Android-armeabi-v7a-26.12.26.1328.apk": {
+      "size": 32152293,
+      "sha256": "2d912fec89d04df349c2af4799f117099a00725f2eeb2d0defaed0ae13079959"
     },
-    "WavePilot-Android-universal-26.12.26.1037.apk": {
-      "size": 140487625,
-      "sha256": "bb9940899b9b1213157c74c4b20f25b6c24eb143b4c727babec57d8917e87829"
+    "WavePilot-Android-universal-26.12.26.1328.apk": {
+      "size": 141626313,
+      "sha256": "3b10bc7c6c59b8f482a9d85887a191782feffe590a418d8736da7ed699bcdb49"
     },
-    "WavePilot-Android-x86-26.12.26.1037.apk": {
-      "size": 37612253,
-      "sha256": "ca73f0a4d445ea7df510fa004df00c1c64faa39837417b451edddc74b00b36c4"
+    "WavePilot-Android-x86-26.12.26.1328.apk": {
+      "size": 37927645,
+      "sha256": "e6082313d8cdf92b5140bb9f36e82b529b5be8f5eb7882782899fc4a6068cb36"
     },
-    "WavePilot-Android-x86_64-26.12.26.1037.apk": {
-      "size": 38345440,
-      "sha256": "4d7a812a255cd315c158f4c50c3520f3564075118c5d285fd9cd973990101857"
+    "WavePilot-Android-x86_64-26.12.26.1328.apk": {
+      "size": 38619872,
+      "sha256": "e2c576b43be60d649c74415c8f13e86b8fa49b22bcec1c7694ffe58a759a1f97"
     },
-    "WavePilot-AndroidPad-arm64-v8a-26.12.26.1037.apk": {
-      "size": 38812387,
-      "sha256": "07cfee0ed904f4293abd8f949930076ea18cc32bf26432542d7264d37062592d"
+    "WavePilot-AndroidPad-arm64-v8a-26.12.26.1328.apk": {
+      "size": 39131875,
+      "sha256": "a1d22abc8cb160a2dd1453c7a09fbdcb68424709bd22127570413686fb17a647"
     },
-    "WavePilot-AndroidPad-armeabi-v7a-26.12.26.1037.apk": {
-      "size": 31922917,
-      "sha256": "5ca21ad80ce53e189f7b6fde44a13e101ac4bb46023d9ede1bd5444c7787cc05"
+    "WavePilot-AndroidPad-armeabi-v7a-26.12.26.1328.apk": {
+      "size": 32152293,
+      "sha256": "ee95d2239dea1c2bbf5abe6b75fb4e3f91464763c28aa72280cb949290479b64"
     },
-    "WavePilot-AndroidPad-universal-26.12.26.1037.apk": {
-      "size": 140487625,
-      "sha256": "d2c07cd22bc4eda3a1c2f9c676d5fa9b564daa8917c4148d8e0d33c1b2832a84"
+    "WavePilot-AndroidPad-universal-26.12.26.1328.apk": {
+      "size": 141626313,
+      "sha256": "b7293d3969d0b70ec9ac595bcbc0392abf27b5013fc6d09d2c62e49551ba19d9"
     },
-    "WavePilot-AndroidPad-x86-26.12.26.1037.apk": {
-      "size": 37616349,
-      "sha256": "ad5f66d270a2d94d8368da2617ab94d1c2b0079a2052d61b2510699461464b7e"
+    "WavePilot-AndroidPad-x86-26.12.26.1328.apk": {
+      "size": 37927645,
+      "sha256": "1b41056357fcd39163f8caafde4c776c6666166222438372df8d69cb40518fc8"
     },
-    "WavePilot-AndroidPad-x86_64-26.12.26.1037.apk": {
-      "size": 38345440,
-      "sha256": "3990d1fb24c6358fbf63ba35726dc4756568e8e4486cdb731603858577a409ea"
+    "WavePilot-AndroidPad-x86_64-26.12.26.1328.apk": {
+      "size": 38619872,
+      "sha256": "4d363ee5a42e3ba18ffeecc2b63e2541d7cea2e9962155b676a978cb12621421"
     },
-    "WavePilot-HarmonyOS-APKCompat-Pad-26.12.26.1037.apk": {
-      "size": 140487625,
-      "sha256": "d2c07cd22bc4eda3a1c2f9c676d5fa9b564daa8917c4148d8e0d33c1b2832a84"
+    "WavePilot-HarmonyOS-APKCompat-Pad-26.12.26.1328.apk": {
+      "size": 141626313,
+      "sha256": "b7293d3969d0b70ec9ac595bcbc0392abf27b5013fc6d09d2c62e49551ba19d9"
     },
-    "WavePilot-HarmonyOS-APKCompat-Phone-26.12.26.1037.apk": {
-      "size": 140487625,
-      "sha256": "bb9940899b9b1213157c74c4b20f25b6c24eb143b4c727babec57d8917e87829"
+    "WavePilot-HarmonyOS-APKCompat-Phone-26.12.26.1328.apk": {
+      "size": 141626313,
+      "sha256": "3b10bc7c6c59b8f482a9d85887a191782feffe590a418d8736da7ed699bcdb49"
     },
-    "WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-26.12.26.1037.hap": {
-      "size": 28406643,
-      "sha256": "721c458d547a10b6ac5a330c71eb7831bd74caabca4b1f80677c86aa33f01495"
+    "WavePilot-HarmonyOS-NEXT-Phone-Pad-arm64-Unsigned-26.12.26.1328.hap": {
+      "size": 28450257,
+      "sha256": "d8c332595719c3006b62708a4baeb16105f57b18884df071741c7343615dcaf7"
     },
-    "WavePilot-Linux-arm64-26.12.26.1037.AppImage": {
-      "size": 20482568,
-      "sha256": "8e09357baca374053958becb49c6190a71e8acfb644dc41a14ff187cf3be61e1"
+    "WavePilot-Linux-arm64-26.12.26.1328.AppImage": {
+      "size": 20552200,
+      "sha256": "947eecb5df36a58f4a9223d70070280b8c107f6e0ae553b36c293f9ffdd820c4"
     },
-    "WavePilot-Linux-arm64-26.12.26.1037.deb": {
-      "size": 17525128,
-      "sha256": "98b75f3ca062a4dc815d6df99666f8cfb8c17ca8042c47bbf67cef4c5a7eacd9"
+    "WavePilot-Linux-arm64-26.12.26.1328.deb": {
+      "size": 17529792,
+      "sha256": "ffaf73f3385ee389cf1190b6b8b3dcdb926d11541e6b7f916d5a0212677e75dc"
     },
-    "WavePilot-Linux-arm64-26.12.26.1037.rpm": {
-      "size": 17533945,
-      "sha256": "8d325effc257599f4d4bf105a1bc081054b5e9a527e2d32ab818567ca16f1ca6"
+    "WavePilot-Linux-arm64-26.12.26.1328.rpm": {
+      "size": 17541173,
+      "sha256": "6f01493156e64faf3db6bfb451469c06e40ab50733dfda8370faa1ca683aca48"
     },
-    "WavePilot-Linux-arm64-26.12.26.1037.uab": {
-      "size": 170071984,
-      "sha256": "3f4235d42afc968ecda641436a95687afba4980f83f1bd21364e11c1f16cc072"
+    "WavePilot-Linux-arm64-26.12.26.1328.uab": {
+      "size": 170182576,
+      "sha256": "ca993bf1c78e0a5aa5ac5d72afa19d6403ec4450dc371fa58f412d65ed9c82ac"
     },
-    "WavePilot-Linux-armv7-26.12.26.1037.AppImage": {
-      "size": 19279236,
-      "sha256": "de9b6c1b6caaa73a64610f319b32639f9b74e3cb17f9ae97a4e18476ae69d4c0"
+    "WavePilot-Linux-armv7-26.12.26.1328.AppImage": {
+      "size": 19352964,
+      "sha256": "8090dbe1d968e7504e20dbfc2ee92160698549f903b679a198152374b44b5328"
     },
-    "WavePilot-Linux-armv7-26.12.26.1037.deb": {
-      "size": 16665208,
-      "sha256": "22e0d1934433e55819db66d7656cffe8ff64c19e64b8e8a54ed13dc85af1926c"
+    "WavePilot-Linux-armv7-26.12.26.1328.deb": {
+      "size": 16661768,
+      "sha256": "6a58b01ae6e699c16a622f57046e31623b3ef45d5ade7f0c0a830c1ca3126182"
     },
-    "WavePilot-Linux-armv7-26.12.26.1037.rpm": {
-      "size": 16673057,
-      "sha256": "563abd1fdd75f2659396efde68dffdd8f8377af0a9a93a968e960cc32c0f8429"
+    "WavePilot-Linux-armv7-26.12.26.1328.rpm": {
+      "size": 16452541,
+      "sha256": "ef9ba5b70d243ea05d60ee13aa9141c0f4bbeec9834dbca37e07cd2788cad90f"
     },
-    "WavePilot-Linux-x64-26.12.26.1037.AppImage": {
-      "size": 20486648,
-      "sha256": "24badc94c5ee3495b627fbf3e92468fba34c2b7de129b46d6cbbee0d02525906"
+    "WavePilot-Linux-x64-26.12.26.1328.AppImage": {
+      "size": 20556280,
+      "sha256": "505d4c8a8ec70bf7b0f1b7ae7a10a31368e1ccb2283b62e6b3a80e2a7f5dbd92"
     },
-    "WavePilot-Linux-x64-26.12.26.1037.deb": {
-      "size": 17612308,
-      "sha256": "93067f9c66d7f3abf2b0ecdeae957398881c7f2e0f186f5bc5ea1ef1301d6180"
+    "WavePilot-Linux-x64-26.12.26.1328.deb": {
+      "size": 17608412,
+      "sha256": "7a60252038f473ade010263ba5f2eae4d20ab01f104566419c38a314b76636e0"
     },
-    "WavePilot-Linux-x64-26.12.26.1037.rpm": {
-      "size": 17621525,
-      "sha256": "331fbfca987a8e5058d2367efae039bd2a11b87c23483a861dfc937ad7d64c12"
+    "WavePilot-Linux-x64-26.12.26.1328.rpm": {
+      "size": 17618889,
+      "sha256": "b017a22c393f7ed1fad285c69ab5b51ee82f81a22f15d27ee960a251188e73dc"
     },
-    "WavePilot-Linux-x64-26.12.26.1037.uab": {
-      "size": 189094432,
-      "sha256": "766ca293251b883261277b67df365f2b681aca7c708194f61a8c3ebff616f8f0"
+    "WavePilot-Linux-x64-26.12.26.1328.uab": {
+      "size": 189221408,
+      "sha256": "03013092ff9a3d915e33af9657cb7d74f8bb1eeb0bdb673b762424df3291b361"
     },
-    "WavePilot-Linux-x86-26.12.26.1037.AppImage": {
-      "size": 20979064,
-      "sha256": "5b1a73c823b93f4b064e456f3c8581282dd0c707481addf0308fbea6c588d8fb"
+    "WavePilot-Linux-x86-26.12.26.1328.AppImage": {
+      "size": 21065080,
+      "sha256": "c14dcbd120000c8d7ff53b08b67ce91e224df96d4b9ea2d6535beacfc7987217"
     },
-    "WavePilot-Linux-x86-26.12.26.1037.deb": {
-      "size": 18196148,
-      "sha256": "2b2d29282d17d5a3a35940870edc4b3c4dffb601acd678705872624661979188"
+    "WavePilot-Linux-x86-26.12.26.1328.deb": {
+      "size": 18263564,
+      "sha256": "7b513cfbf5875dac383bebc9e43cf85f18f6c0bef544fbc480417bb4c502cf8c"
     },
-    "WavePilot-Linux-x86-26.12.26.1037.rpm": {
-      "size": 18208041,
-      "sha256": "6ff6b46b757c23ba14885e9238ab333b2e602227a501216d2fc07b6507829ad1"
+    "WavePilot-Linux-x86-26.12.26.1328.rpm": {
+      "size": 18274913,
+      "sha256": "bb31f0e866cc7ea5c0954e185023907566e5e16d27f56bee438d19e6a29d8d52"
     },
-    "WavePilot-Windows-Portable-arm64-26.12.26.1037.zip": {
-      "size": 19921223,
-      "sha256": "c070e6998a725439817a0c438b952ba3ae3195041c343449ff0ee8b5d7c85371"
+    "WavePilot-Windows-Portable-arm64-26.12.26.1328.zip": {
+      "size": 20028473,
+      "sha256": "22d573cccbf7040cc6faa58d9f0e429aa0ead14c9f3a6a4aaf329ffa0a5ba9eb"
     },
-    "WavePilot-Windows-Portable-x64-26.12.26.1037.zip": {
-      "size": 20266065,
-      "sha256": "5156e4d51d55ab84bd1b3a6d9f9d281390271b75c48ff29a761041f7e8cc4fea"
+    "WavePilot-Windows-Portable-x64-26.12.26.1328.zip": {
+      "size": 20370681,
+      "sha256": "a289a49a76ec3cca22275adcdecd97a1f917532664e25b2f7fb39eafa5ca5801"
     },
-    "WavePilot-Windows-Portable-x86-26.12.26.1037.zip": {
-      "size": 18824183,
-      "sha256": "0c29f7a329fb4a2ef8975968ac1b895bae956745324082ddb0952989399114cd"
+    "WavePilot-Windows-Portable-x86-26.12.26.1328.zip": {
+      "size": 18932947,
+      "sha256": "de2c95a64cf65b282cac4a81186188243730a46e3015f552a047a87f4178caa7"
     },
-    "WavePilot-Windows-arm64-26.12.26.1037.exe": {
-      "size": 17087882,
-      "sha256": "c8ee4f7ca7231713e8a8179100c55be44d9475791b1f3ba22bff3a33aecd2500"
+    "WavePilot-Windows-arm64-26.12.26.1328.exe": {
+      "size": 17176109,
+      "sha256": "7d263987301d15581ddc3b5170b4e12578ad64c03b3ebfb268f3a84ffd44a5c9"
     },
-    "WavePilot-Windows-x64-26.12.26.1037.exe": {
-      "size": 17710664,
-      "sha256": "8633cfd76abc268998f3a6bdbc0e0ed42aeb5afa3b91cc957a3af75100f5024e"
+    "WavePilot-Windows-x64-26.12.26.1328.exe": {
+      "size": 17800311,
+      "sha256": "b82c82d7d99ade1fb9ad389ee96ed56c7598f8bef8513abca9e398a491304e2a"
     },
-    "WavePilot-Windows-x86-26.12.26.1037.exe": {
-      "size": 16926982,
-      "sha256": "203fc9bd6f6a0efc6a42e53b8f6beecf278947147ab7027a23d9b41b2d499559"
+    "WavePilot-Windows-x86-26.12.26.1328.exe": {
+      "size": 17017174,
+      "sha256": "96de2a2e7503222bc2a6fded56d2eaae924f19d395800f67cee15bb41e25e1e6"
     },
-    "WavePilot-iPad-arm64-Unsigned-26.12.26.1037.ipa": {
-      "size": 17805491,
-      "sha256": "d6ab34d4ef6e8c1e2e51fcbc6708af320cecbd4859c67da9db9281c1c105194d"
+    "WavePilot-iPad-arm64-Unsigned-26.12.26.1328.ipa": {
+      "size": 17889142,
+      "sha256": "a7c8ec8f6684f68afa0d08b9bf5471e6b1203c9178bfa42d9bedb7c3f353fc42"
     },
-    "WavePilot-iPhone-arm64-Unsigned-26.12.26.1037.ipa": {
-      "size": 17805484,
-      "sha256": "a2be1bc8ecd61f5d9a6260808533aa53ae97e61725e95f49fa5add3c37dd10bc"
+    "WavePilot-iPhone-arm64-Unsigned-26.12.26.1328.ipa": {
+      "size": 17889157,
+      "sha256": "afb8de7c0580af33203b98f8394a8568a7264660ea9a886e9da9681854af2d82"
     },
-    "WavePilot-macOS-universal-26.12.26.1037.app.tar.gz": {
-      "size": 38917849,
-      "sha256": "4fc24c4fc0c44b2b1c8ff8f969226f8383ffa76072ad92e180eacb7a95e78d70"
+    "WavePilot-macOS-universal-26.12.26.1328.app.tar.gz": {
+      "size": 39151153,
+      "sha256": "c01fb9c177321acb683abb285d7205ba78915f9c121dcd8bdedbd5d5314e554a"
     },
-    "WavePilot-macOS-universal-26.12.26.1037.dmg": {
-      "size": 40558472,
-      "sha256": "eb0438367097536e8a921826bcc2a528717d7a1466f739f2bb225710ab8a2299"
+    "WavePilot-macOS-universal-26.12.26.1328.dmg": {
+      "size": 40782147,
+      "sha256": "1d911c39fa148b9b57a849895447cdf0ddd9889b7744ea93ad7ffe89638685d3"
     }
   }
 }
