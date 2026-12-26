@@ -66,6 +66,7 @@ mod modem;
 mod rig;
 mod bm;
 mod plugins;
+mod proxy;
 mod storage;
 use serde::Serialize;
 use std::{collections::BTreeMap, net::ToSocketAddrs, time::Duration};
@@ -108,7 +109,7 @@ async fn sync_hosts(mode: String, custom_url: Option<String>) -> Result<Catalog,
     let url=reqwest::Url::parse(&format!("{}/{}",source.trim_end_matches('/'),file)).map_err(|e|e.to_string())?;
     if !matches!(url.scheme(),"http"|"https") || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some() {return Err("目录地址必须为 HTTP 或 HTTPS，且不能包含账号密码".into());}
     let request=async {
-        let client=reqwest::Client::builder().timeout(Duration::from_secs(20)).build().map_err(|e|e.to_string())?;
+        let client=proxy::client().await?.timeout(Duration::from_secs(20)).build().map_err(|e|e.to_string())?;
         let mut response=client.get(url.clone()).send().await.map_err(|e|e.to_string())?.error_for_status().map_err(|e|e.to_string())?;
         let mut data=Vec::new();
         while let Some(chunk)=response.chunk().await.map_err(|e|e.to_string())? { if data.len()+chunk.len()>8*1024*1024 {return Err("目录超过大小限制".into());} data.extend_from_slice(&chunk); }
@@ -578,7 +579,8 @@ pub fn run() {
             modem::modem_ports, modem::modem_start, modem::modem_stop, modem::modem_update, modem::modem_interrupt,
             rig::rig_devices, rig::rig_start, rig::rig_stop, rig::rig_update, rig::rig_action,
             bm::bm_access, bm::bm_device,
-            callbook::callbook_status, callbook::callbook_update, callbook::callbook_lookup,
+            proxy::update_proxy, proxy::update_proxy_test, proxy::update_places,
+            callbook::callbook_status, callbook::callbook_update, callbook::callbook_cancel, callbook::callbook_lookup,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret

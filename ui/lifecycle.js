@@ -560,10 +560,11 @@ function init(){
   window.addEventListener('focus',()=>{if(launchAttempted&&!quitting&&navigator.onLine)refreshPublicIp();});
   $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
   window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
-  initWave();initStationMap();databases.init();rig.init();modem.init();
+  updateProxy.init();initWave();initStationMap();databases.init();rig.init();modem.init();
   $('shareCoarseToggle').onchange=()=>{persist();paintTxPosition();};
   $('accessToggle').onchange=persist;
-  $('aliasToggle').onchange=$('aliasText').onchange=()=>{
+  $('aliasNote').oninput=$('aliasText').oninput=paintAlias;
+  $('aliasToggle').onchange=$('aliasText').onchange=$('aliasStyle').onchange=$('aliasNote').onchange=()=>{
     persist();paintAlias();
     if(connected&&$('modeSelect').value==='DMR')toast('空中别名将在重新连接后生效');
   };

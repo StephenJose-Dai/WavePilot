@@ -181,32 +181,54 @@ impl Core {
     }
 }
 
-/// Sound cards run at 44.1 or 48 kHz. Averaging also removes what 8 kHz cannot carry.
-pub struct Down { rate: u32, phase: u32, sum: f32, count: u32 }
+/// Sound cards run at 44.1 or 48 kHz. The filter removes what 8 kHz cannot carry.
+/// Low-pass weights around a point `offset` samples after the middle tap.
+fn kernel(half: usize, cut: f32, offset: f32) -> Vec<f32> {
+    use std::f32::consts::PI;
+    let k: Vec<f32> = (0..2 * half).map(|i| {
+        let x = i as f32 - half as f32 + 1. - offset;
+        if x.abs() >= half as f32 { return 0.; }
+        let sinc = if x.abs() < 1e-6 { cut } else { (PI * cut * x).sin() / (PI * x) };
+        sinc * (0.5 + 0.5 * (PI * x / half as f32).cos())
+    }).collect();
+    let sum: f32 = k.iter().sum();
+    k.into_iter().map(|v| v / sum).collect()
+}
+pub struct Down { rate: u32, phase: u32, kernels: Vec<Vec<f32>>, seen: VecDeque<f32> }
 impl Down {
-    pub fn new(rate: u32) -> Self { Self { rate, phase: 0, sum: 0., count: 0 } }
+    pub fn new(rate: u32) -> Self {
+        let half = (12 * rate.max(8000)).div_ceil(8000) as usize;
+        let cut = (7300. / rate as f32).min(1.);
+        Self { rate, phase: 0, kernels: (0..=32).map(|p| kernel(half, cut, p as f32 / 32.)).collect(), seen: vec![0.; 2 * half].into() }
+    }
     pub fn push(&mut self, sample: f32) -> Option<i16> {
-        self.sum += sample;
-        self.count += 1;
+        self.seen.pop_front();
+        self.seen.push_back(sample);
         self.phase += 8000;
         if self.phase < self.rate { return None; }
         self.phase -= self.rate;
-        let v = self.sum / self.count as f32;
-        (self.sum, self.count) = (0., 0);
+        // The output falls between two inputs, `phase` after the wanted instant.
+        let late = self.phase as f32 / 8000.;
+        let k = &self.kernels[((1. - late.min(1.)) * 32.).round() as usize];
+        let v: f32 = self.seen.iter().zip(k).map(|(a, b)| a * b).sum();
         Some((v * 32767.).clamp(-32768., 32767.) as i16)
     }
 }
-pub struct Up { rate: u32, phase: u32, from: f32, to: f32 }
+pub struct Up { rate: u32, phase: u32, kernels: Vec<Vec<f32>>, seen: VecDeque<f32> }
 impl Up {
-    pub fn new(rate: u32) -> Self { Self { rate, phase: 0, from: 0., to: 0. } }
+    pub fn new(rate: u32) -> Self {
+        Self { rate, phase: 0, kernels: (0..=64).map(|p| kernel(8, 0.94, p as f32 / 64.)).collect(), seen: vec![0.; 16].into() }
+    }
     pub fn pull(&mut self, mut next: impl FnMut() -> Option<i16>) -> f32 {
         self.phase += 8000;
         while self.phase >= self.rate {
             self.phase -= self.rate;
-            self.from = self.to;
-            self.to = next().unwrap_or(0) as f32 / 32768.;
+            self.seen.pop_front();
+            self.seen.push_back(next().unwrap_or(0) as f32 / 32768.);
         }
-        self.from + (self.to - self.from) * self.phase as f32 / self.rate as f32
+        let at = self.phase as f32 / self.rate as f32 * 64.;
+        let (p, f) = (at as usize, at.fract());
+        self.seen.iter().zip(self.kernels[p].iter().zip(&self.kernels[p + 1])).map(|(x, (a, b))| x * (a + (b - a) * f)).sum()
     }
 }
 
@@ -820,6 +842,27 @@ mod tests {
         b.play();
         b.core.network(&[1000; FRAME], &b.p, b.now);
         assert!(b.core.ptt(), "next call works again");
+    }
+    #[test]
+    fn resampling_adds_no_false_tones() {
+        let level = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+        let tone = |f: f32, rate: u32| (0..rate).map(move |i| (i as f32 * f * std::f32::consts::TAU / rate as f32).sin() * 0.5);
+        for rate in [44100, 48000] {
+            for (f, low, high) in [(1000., 0.34, 0.36), (3000., 0.33, 0.36), (4700., 0., 0.004), (6500., 0., 0.004)] {
+                let mut d = Down::new(rate);
+                let out: Vec<f32> = tone(f, rate).filter_map(|v| d.push(v)).map(|v| v as f32 / 32768.).collect();
+                assert!((low..high).contains(&level(&out[100..])), "{rate} {f} {}", level(&out[100..]));
+            }
+            // What remains after removing the wanted tone is the metallic image.
+            let mut source = tone(2500., 8000).map(|v| (v * 32767.) as i16);
+            let mut u = Up::new(rate);
+            let out: Vec<f32> = (0..rate).map(|_| u.pull(|| source.next())).skip(1000).take(rate as usize / 2).collect();
+            let part = |f: f32| {
+                let (s, c) = out.iter().enumerate().fold((0., 0.), |(s, c), (i, v)| { let a = i as f64 * f as f64 * std::f64::consts::TAU / rate as f64; (s + *v as f64 * a.sin(), c + *v as f64 * a.cos()) });
+                (s * s + c * c).sqrt() * 2. / out.len() as f64
+            };
+            assert!(part(2500.) > 0.47 && part(5500.) < 0.01, "{} {}", part(2500.), part(5500.));
+        }
     }
     #[test]
     fn resampling_keeps_rate_and_level() {

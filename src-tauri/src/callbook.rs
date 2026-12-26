@@ -1,5 +1,5 @@
 //! Offline callsign books. Each user downloads the public RadioID export
-//! straight from the publisher. Nothing is mirrored or redistributed.
+//! or a public mirror of it straight from its publisher. Nothing is redistributed.
 //! DMR and P25 share one ID space, NXDN has its own. Protocols that carry the
 //! callsign on air (YSF, FCS, M17, D-STAR) look up the name by callsign.
 use super::RadioIdentity;
@@ -9,8 +9,8 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const MAGIC: &str = "#wavepilot-callbook-1";
@@ -282,55 +282,180 @@ fn install(dir: &Path, kind: Kind, raw: &str, mut info: Info, custom: bool) -> R
     Ok(info)
 }
 
-fn source_urls(kind: Kind, custom: Option<&str>) -> Result<Vec<String>, String> {
-    let Some(base) = custom.map(str::trim).filter(|v| !v.is_empty()) else {
-        return Ok(OFFICIAL.iter().map(|base| format!("{base}{}", kind.remote())).collect());
-    };
+/// A place to download from. `names_only` lists carry no town.
+#[derive(Clone, Debug, PartialEq)]
+struct Source { name: &'static str, url: String, names_only: bool }
+
+fn builtin(name: &str, kind: Kind) -> Vec<Source> {
+    let make = |name, base: &str| Source { name, url: format!("{base}{}", kind.remote()), names_only: false };
+    match name {
+        "radioid" => OFFICIAL.iter().map(|base| make("RadioID.net", base)).collect(),
+        "cdn" => vec![
+            make("jsDelivr 镜像", "https://cdn.jsdelivr.net/gh/DMR-Database/dmr-database-appdata@main/"),
+            make("jsDelivr 镜像 2", "https://fastly.jsdelivr.net/gh/DMR-Database/dmr-database-appdata@main/"),
+        ],
+        "github" => vec![make("GitHub 镜像", "https://raw.githubusercontent.com/DMR-Database/dmr-database-appdata/main/")],
+        "pistar" => vec![Source { name: "Pi-Star", names_only: true, url: match kind {
+            Kind::Dmr => "http://www.pistar.uk/downloads/DMRIds.dat",
+            Kind::Nxdn => "http://www.pistar.uk/downloads/NXDN.csv",
+        }.into() }],
+        _ => vec![],
+    }
+}
+fn sources(kind: Kind, choice: &str, custom: Option<&str>) -> Result<Vec<Source>, String> {
+    if choice == "auto" {
+        return Ok(["radioid", "cdn", "github", "pistar"].iter().flat_map(|name| builtin(name, kind)).collect());
+    }
+    if choice != "custom" {
+        let list = builtin(choice, kind);
+        return if list.is_empty() { Err("未知呼号库来源".into()) } else { Ok(list) };
+    }
+    let base = custom.map(str::trim).filter(|v| !v.is_empty()).ok_or("请填写自定义呼号库地址")?;
     let url = reqwest::Url::parse(&format!("{}/{}", base.trim_end_matches('/'), kind.remote()))
         .map_err(|_| "呼号库地址无效")?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none()
         || !url.username().is_empty() || url.password().is_some() {
         return Err("呼号库地址必须为 HTTP 或 HTTPS，且不能包含账号密码".into());
     }
-    Ok(vec![url.to_string()])
+    Ok(vec![Source { name: "自定义来源", url: url.to_string(), names_only: false }])
 }
+
+#[derive(Default, Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Changes { added: usize, changed: usize, removed: usize }
+/// Both texts are sorted by ID.
+fn compare(old: &str, new: &str) -> Changes {
+    let id = |row: &str| row.split('\t').next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+    let (mut a, mut b) = (old.lines().peekable(), new.lines().peekable());
+    let mut out = Changes::default();
+    loop {
+        match (a.peek(), b.peek()) {
+            (None, None) => return out,
+            (Some(_), None) => { out.removed += 1; a.next(); }
+            (None, Some(_)) => { out.added += 1; b.next(); }
+            (Some(x), Some(y)) => match id(x).cmp(&id(y)) {
+                std::cmp::Ordering::Less => { out.removed += 1; a.next(); }
+                std::cmp::Ordering::Greater => { out.added += 1; b.next(); }
+                std::cmp::Ordering::Equal => { out.changed += (x != y) as usize; a.next(); b.next(); }
+            },
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Outcome {
+    #[serde(flatten)]
+    info: Info,
+    #[serde(flatten)]
+    changes: Changes,
+    unchanged: bool,
+    source_name: &'static str,
+}
+type Report<'a> = &'a (dyn Fn(serde_json::Value) + Send + Sync);
+static CANCEL: AtomicBool = AtomicBool::new(false);
+const CANCELLED: &str = "已取消";
 
 enum Reply {
     Unchanged,
     Body { text: String, etag: String, modified: String },
 }
-async fn fetch(url: &str, old: &Info) -> Result<Reply, String> {
+/// Average over the last seconds, steady enough to read.
+struct Speed(std::collections::VecDeque<(Instant, usize)>);
+impl Speed {
+    fn at(&mut self, now: Instant, bytes: usize) -> f64 {
+        self.0.push_back((now, bytes));
+        while self.0.len() > 2 && now - self.0[0].0 > Duration::from_secs(5) { self.0.pop_front(); }
+        let (t, n) = self.0[0];
+        let s = (now - t).as_secs_f64();
+        if s < 0.2 { 0. } else { (bytes - n) as f64 / s }
+    }
+}
+/// A source is given up when it would take minutes and another one is left.
+fn too_slow(elapsed: Duration, speed: f64, done: usize, total: usize) -> bool {
+    let left = if total > done { (total - done) as f64 } else { 4e6 };
+    elapsed > Duration::from_secs(15) && left / speed.max(1.) > 150.
+}
+async fn fetch(source: &Source, old: &Info, token: Option<&str>, last: bool, report: Report<'_>) -> Result<Reply, String> {
     use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, USER_AGENT};
-    let client = reqwest::Client::builder()
+    let url = source.url.as_str();
+    let client = crate::proxy::client().await?
         .https_only(url.starts_with("https://"))
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(900))
         .build().map_err(|e| e.to_string())?;
     let mut request = client.get(url).header(USER_AGENT, "WavePilot/26.12 (contact: https://daishenghui.club)");
+    if let Some(token) = token.filter(|_| OFFICIAL.iter().any(|base| url.starts_with(base))) {
+        request = request.header("X-API-Token", token.trim());
+    }
     // Ask for the file again only if the publisher has changed it.
     if old.count > 0 && old.source == url {
         if !old.etag.is_empty() { request = request.header(IF_NONE_MATCH, &old.etag); }
         if !old.modified.is_empty() { request = request.header(IF_MODIFIED_SINCE, &old.modified); }
     }
-    let mut response = request.send().await.map_err(|e| e.to_string())?;
+    let send = request.send();
+    tokio::pin!(send);
+    let begin = Instant::now();
+    let mut response = loop {
+        match tokio::time::timeout(Duration::from_millis(250), &mut send).await {
+            Ok(r) => break r.map_err(|e| if e.is_timeout() || e.is_connect() { "无法连接".to_owned() } else { e.to_string() })?,
+            Err(_) if CANCEL.load(Ordering::Acquire) => return Err(CANCELLED.into()),
+            Err(_) if begin.elapsed() > Duration::from_secs(25) => return Err("服务器没有响应".into()),
+            Err(_) => {}
+        }
+    };
     if response.status() == reqwest::StatusCode::NOT_MODIFIED { return Ok(Reply::Unchanged); }
     if !response.status().is_success() { return Err(format!("HTTP {}", response.status())); }
     let header = |name| response.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
     let (etag, modified) = (header(ETAG), header(LAST_MODIFIED));
-    let mut data = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-        if data.len() + chunk.len() > MAX_BYTES { return Err("文件超过大小限制".into()); }
-        data.extend_from_slice(&chunk);
+    let total = response.content_length().unwrap_or(0) as usize;
+    if total > MAX_BYTES { return Err("文件超过大小限制".into()); }
+    let mut data = Vec::with_capacity(total);
+    let (begin, mut heard, mut shown) = (Instant::now(), Instant::now(), None::<Instant>);
+    let (mut rows, mut speed) = (0, Speed(Default::default()));
+    speed.at(begin, 0);
+    loop {
+        let part = tokio::time::timeout(Duration::from_millis(250), response.chunk()).await;
+        if CANCEL.load(Ordering::Acquire) { return Err(CANCELLED.into()); }
+        let now = Instant::now();
+        let ended = match part {
+            Ok(Ok(Some(chunk))) => {
+                if data.len() + chunk.len() > MAX_BYTES { return Err("文件超过大小限制".into()); }
+                rows += chunk.iter().filter(|b| **b == b'\n').count();
+                data.extend_from_slice(&chunk);
+                heard = now;
+                false
+            }
+            Ok(Ok(None)) => true,
+            Ok(Err(_)) => return Err("下载中断".into()),
+            Err(_) if now - heard > Duration::from_secs(20) => return Err("下载停滞".into()),
+            Err(_) => false,
+        };
+        if ended || shown.is_none_or(|t| now - t >= Duration::from_millis(250)) {
+            shown = Some(now);
+            let rate = speed.at(now, data.len());
+            // The number of records is known only at the end. Until then project it.
+            let expected = if total > 0 && data.len() > 20_000 { (rows as f64 * total as f64 / data.len() as f64) as usize } else { 0 };
+            report(serde_json::json!({"stage":"download","source":source.name,"bytes":data.len(),"totalBytes":total,
+                "speed":rate as u64,"rows":rows,"totalRows":expected}));
+            if !ended && !last && too_slow(now - begin, rate, data.len(), total) { return Err("速度过慢".into()); }
+        }
+        if ended { break; }
     }
+    if total > 0 && data.len() < total { return Err("下载不完整".into()); }
     Ok(Reply::Body { text: String::from_utf8_lossy(&data).into_owned(), etag, modified })
 }
-async fn update(dir: PathBuf, kind: Kind, custom: Option<String>) -> Result<Info, String> {
+async fn update(dir: PathBuf, kind: Kind, choice: &str, custom: Option<String>, token: Option<String>, report: Report<'_>) -> Result<Outcome, String> {
     let _one_at_a_time = UPDATING.lock().await;
-    let urls = source_urls(kind, custom.as_deref())?;
+    let mut list = sources(kind, choice, custom.as_deref())?;
     let old = read_info(&dir, kind);
-    let mut last = String::new();
-    for url in urls {
-        let result = match fetch(&url, &old).await {
+    // Never trade towns for a list that has names only, unless asked to.
+    if choice == "auto" && old.count > 0 { list.retain(|s| !s.names_only); }
+    let mut failed: Vec<String> = vec![];
+    for (i, source) in list.iter().enumerate() {
+        if CANCEL.load(Ordering::Acquire) { return Err(CANCELLED.into()); }
+        report(serde_json::json!({"stage":"connect","source":source.name,"failed":failed.last()}));
+        let result = match fetch(source, &old, token.as_deref(), i + 1 == list.len(), report).await {
             Ok(Reply::Unchanged) => {
                 let dir = dir.clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -342,23 +467,31 @@ async fn update(dir: PathBuf, kind: Kind, custom: Option<String>) -> Result<Info
                     let fresh = Book::from_text(text).ok_or("呼号库校验失败")?;
                     BOOKS.lock().map_err(|_| "呼号库繁忙")?
                         .get_or_insert_with(HashMap::new).insert(kind, Arc::new(fresh));
-                    Ok::<_, String>(info)
+                    Ok::<_, String>((info, Changes::default(), true))
                 }).await.map_err(|_| "呼号库任务异常".to_owned())?
             }
             Ok(Reply::Body { text, etag, modified }) => {
-                let info = Info { count: 0, updated_at: now_ms(), source: url, etag, modified };
-                let (dir, own) = (dir.clone(), custom.as_deref().is_some_and(|v| !v.trim().is_empty()));
-                tauri::async_runtime::spawn_blocking(move || install(&dir, kind, &text, info, own))
-                    .await.map_err(|_| "呼号库任务异常".to_owned())?
+                report(serde_json::json!({"stage":"install","source":source.name}));
+                let info = Info { count: 0, updated_at: now_ms(), source: source.url.clone(), etag, modified };
+                let (dir, own) = (dir.clone(), choice == "custom");
+                tauri::async_runtime::spawn_blocking(move || {
+                    let before = load(&dir, kind);
+                    let info = install(&dir, kind, &text, info, own)?;
+                    let after = load(&dir, kind).ok_or("呼号库读取失败")?;
+                    let body = |b: &Book| b.text.split_once('\n').map(|v| v.1.to_owned()).unwrap_or_default();
+                    let changes = compare(&before.map(|b| body(&b)).unwrap_or_default(), &body(&after));
+                    Ok((info, changes, false))
+                }).await.map_err(|_| "呼号库任务异常".to_owned())?
             }
-            Err(e) => Err(format!("呼号库下载失败：{e}")),
+            Err(e) => Err(e),
         };
         match result {
-            Ok(info) => return Ok(info),
-            Err(e) => last = e,
+            Ok((info, changes, unchanged)) => return Ok(Outcome { info, changes, unchanged, source_name: source.name }),
+            Err(e) if e == CANCELLED => return Err(e),
+            Err(e) => failed.push(format!("{} {e}", source.name)),
         }
     }
-    Err(last)
+    Err(failed.join("；"))
 }
 
 fn folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -371,9 +504,18 @@ pub fn callbook_status(app: tauri::AppHandle) -> Result<serde_json::Value, Strin
     Ok(serde_json::json!({"dmr":read_info(&dir, Kind::Dmr),"nxdn":read_info(&dir, Kind::Nxdn)}))
 }
 #[tauri::command]
-pub async fn callbook_update(app: tauri::AppHandle, kind: String, custom_url: Option<String>) -> Result<Info, String> {
-    update(folder(&app)?, Kind::parse(&kind)?, custom_url).await
+pub async fn callbook_update(app: tauri::AppHandle, kind: String, source: String, custom_url: Option<String>) -> Result<Outcome, String> {
+    use tauri::Emitter;
+    let book = Kind::parse(&kind)?;
+    CANCEL.store(false, Ordering::Release);
+    // Members get their own allowance at RadioID. The key goes nowhere else.
+    let token = crate::storage::credential("radioid").await.ok().flatten();
+    let dir = folder(&app)?;
+    let report = move |mut v: serde_json::Value| { v["kind"] = kind.clone().into(); let _ = app.emit_to("main", "callbook-progress", v); };
+    update(dir, book, &source, custom_url, token, &report).await
 }
+#[tauri::command]
+pub fn callbook_cancel() { CANCEL.store(true, Ordering::Release); }
 #[tauri::command]
 pub async fn callbook_lookup(app: tauri::AppHandle, mode: String, query: String) -> Result<Option<RadioIdentity>, String> {
     let dir = folder(&app)?;
@@ -454,6 +596,7 @@ mod tests {
                 let mut buf = [0; 4096];
                 let n = s.read(&mut buf).unwrap();
                 let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                assert!(!request.contains("secret"), "the RadioID key stays with RadioID");
                 let reply = if seen.len() == 2 {
                     "HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
                 } else if request.contains("if-none-match: \"v1\"") {
@@ -468,11 +611,19 @@ mod tests {
         });
         let dir = std::env::temp_dir().join(format!("wp-callbook-http-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        let run = || tauri::async_runtime::block_on(update(dir.clone(), Kind::Dmr, Some(base.clone())));
+        let seen_by_page = Mutex::new(vec![]);
+        let run = || tauri::async_runtime::block_on(update(dir.clone(), Kind::Dmr, "custom", Some(base.clone()), Some("secret".into()), &|v| seen_by_page.lock().unwrap().push(v)));
         let first = run().unwrap();
-        assert_eq!(first.count, 3);
+        assert_eq!((first.info.count, first.changes, first.unchanged), (3, Changes { added: 3, changed: 0, removed: 0 }, false));
+        {
+            let seen = seen_by_page.lock().unwrap();
+            let stages: Vec<_> = seen.iter().map(|v| v["stage"].as_str().unwrap()).collect();
+            assert!(stages[0] == "connect" && *stages.last().unwrap() == "install");
+            let done = seen.iter().rfind(|v| v["stage"] == "download").unwrap();
+            assert_eq!((done["bytes"].as_u64(), done["totalBytes"].as_u64()), (Some(CSV.len() as u64), Some(CSV.len() as u64)));
+        }
         let second = run().unwrap();
-        assert!(second.count == 3 && second.updated_at >= first.updated_at);
+        assert!(second.info.count == 3 && second.unchanged && second.info.updated_at >= first.info.updated_at);
         assert!(run().unwrap_err().contains("503"));
         assert_eq!(load(&dir, Kind::Dmr).unwrap().by_id(4615910).unwrap().callsign, "BG5WLW");
         assert_eq!(read_info(&dir, Kind::Dmr).count, 3);
@@ -480,10 +631,43 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
-    fn custom_sources_are_checked() {
-        assert!(source_urls(Kind::Dmr, Some("ftp://x")).is_err());
-        assert!(source_urls(Kind::Dmr, Some("https://a:b@example.org")).is_err());
-        assert_eq!(source_urls(Kind::Nxdn, Some("https://example.org/ids/")).unwrap(), ["https://example.org/ids/nxdn.csv"]);
-        assert_eq!(source_urls(Kind::Dmr, Some(" ")).unwrap().len(), 2);
+    fn sources_are_checked() {
+        assert!(sources(Kind::Dmr, "custom", Some("ftp://x")).is_err());
+        assert!(sources(Kind::Dmr, "custom", Some("https://a:b@example.org")).is_err());
+        assert!(sources(Kind::Dmr, "custom", Some(" ")).is_err() && sources(Kind::Dmr, "other", None).is_err());
+        assert_eq!(sources(Kind::Nxdn, "custom", Some("https://example.org/ids/")).unwrap()[0].url, "https://example.org/ids/nxdn.csv");
+        for kind in [Kind::Dmr, Kind::Nxdn] {
+            let all = sources(kind, "auto", None).unwrap();
+            assert!(all.len() == 6 && all.last().unwrap().names_only && all.iter().all(|s| reqwest::Url::parse(&s.url).is_ok()));
+        }
+    }
+    #[test]
+    fn changes_are_counted() {
+        assert_eq!(compare("1\tA\n2\tB\n5\tE\n", "2\tB\n3\tC\n5\tX\n9\tZ\n"), Changes { added: 2, changed: 1, removed: 1 });
+        assert_eq!(compare("", "1\tA\n"), Changes { added: 1, changed: 0, removed: 0 });
+    }
+    #[test]
+    fn slow_sources_are_left_early() {
+        let s = Duration::from_secs;
+        assert!(too_slow(s(16), 20e3, 300_000, 17_000_000));
+        assert!(!too_slow(s(10), 20e3, 300_000, 17_000_000) && !too_slow(s(60), 20e3, 15_000_000, 17_000_000));
+        assert!(!too_slow(s(20), 200e3, 4_000_000, 17_000_000) && too_slow(s(20), 0., 0, 0));
+    }
+    #[test]
+    fn mirror_formats() {
+        // Headerless DMR export and headed NXDN export of the public mirror.
+        assert_eq!(book("1023007,VA3BOC,Hans,,Cornwall,Ontario,Canada\n1023008,VE3JMR,Mark,,Niagara Falls,Ontario,Canada\n").by_id(1023007).unwrap().qth, "Cornwall · Ontario · Canada");
+        assert_eq!(book("RADIO_ID,CALLSIGN,FIRST_NAME,CITY,STATE,COUNTRY\n10211,WP3ZK,Miguel,Virginia Beach,Virginia,United States\n").by_id(10211).unwrap().city, "Virginia Beach");
+    }
+    /// Real files, only where they have been fetched beforehand.
+    #[test]
+    #[ignore]
+    fn real_mirror_files() {
+        let dir = std::env::var("CALLBOOKS").unwrap();
+        for (file, least) in [("user.csv", 300_000), ("nxdn.csv", 20_000), ("DMRIds.dat", 300_000)] {
+            let b = book(&String::from_utf8_lossy(&fs::read(format!("{dir}/{file}")).unwrap()));
+            println!("{file} {} {:?}", b.info.count, b.by_call("BI8SGG").map(|v| (v.dmr_id, v.name, v.qth)));
+            assert!(b.info.count >= least);
+        }
     }
 }

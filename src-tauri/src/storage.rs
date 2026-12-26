@@ -166,7 +166,7 @@ async fn worker<T: Send + 'static>(
 
 fn snapshot(db: &Vault) -> DbResult<Value> {
     Ok(json!({"settings":db.settings()?,"imported":db.imported()?,
-        "credentials":{"radioid":db.secret("radioid")?.is_some(),"brandmeister":db.secret("brandmeister")?.is_some()}}))
+        "credentials":{"radioid":db.secret("radioid")?.is_some(),"brandmeister":db.secret("brandmeister")?.is_some(),"proxy":db.secret("proxy")?.is_some()}}))
 }
 
 #[tauri::command]
@@ -224,7 +224,7 @@ pub async fn vault_setting(key: String, value: Option<String>) -> DbResult<()> {
 
 #[tauri::command]
 pub async fn vault_credential(service: String, value: Option<String>) -> DbResult<()> {
-    if !matches!(service.as_str(), "radioid" | "brandmeister") {
+    if !matches!(service.as_str(), "radioid" | "brandmeister" | "proxy") {
         return Err("未知服务");
     }
     if let Some(v) = &value {

@@ -8,6 +8,7 @@ class AudioReply {
 // In the background, read decoded audio independently of ArkWeb's JS timers.
 export class Receiver {
   volume: number = 1;
+  private gain: number = 1;
   private timer: number = -1;
   private folder: string = '';
   private renderer?: audio.AudioRenderer;
@@ -45,8 +46,14 @@ export class Receiver {
     const response: AudioReply = JSON.parse(radio.dispatch('{"cmd":"pull_audio"}', this.folder));
     const frames = response.value;
     if (frames && frames.length && this.volume > 0) {
+      // Lower a loud block as a whole. Bending single peaks sounds harsh.
+      let peak = 0;
+      for (let i = 0; i < frames.length; i++) peak = Math.max(peak, Math.abs(frames[i]) * this.volume * 2);
+      const from = this.gain;
+      this.gain = Math.min(1, peak > 31000 ? 31000 / peak : 1, from + frames.length / 3200);
       for (let i = 0; i < frames.length; i++) {
-        this.samples.push(Math.round(32767 * Math.tanh(frames[i] * this.volume / 16384)));
+        const gain = from + (this.gain - from) * Math.min(1, (i + 1) / 40);
+        this.samples.push(Math.max(-32768, Math.min(32767, Math.round(frames[i] * this.volume * 2 * gain))));
       }
       if (this.samples.length > 3840) this.samples.splice(0, this.samples.length - 2880);
       this.last = Date.now();

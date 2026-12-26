@@ -177,6 +177,7 @@
                 <div class="ptt-head"><div><span class="eyebrow">TRANSMIT</span><h3 id="pttTitle">发射控制</h3></div><span class="tx-ready" id="txReady">待命</span></div>
                 <div class="ptt-ring" id="pttRing"><button id="pttButton" disabled aria-pressed="false"><span class="ptt-symbol" aria-hidden="true"></span><b>暂未启用发射</b><small>RX METADATA</small></button></div>
                 <div class="ptt-instructions"><span id="pttInstructionStart">请先连接 DMR 节点</span><span id="pttInstructionStop"></span></div>
+                <div class="rig-console" id="voiceConsole" hidden><span>变声已开启</span><b id="voiceConsoleText"></b></div>
                 <div class="rig-console" id="modemConsole" hidden><span>数字手台</span><b id="modemConsoleText"></b></div>
                 <div class="rig-console" id="rigConsole" hidden><span>手台热点</span><b id="rigConsoleText"></b></div>
                 <div class="ptt-status-row"><span>录音状态</span><b id="recordState">已关闭</b></div>
@@ -301,16 +302,24 @@
       <div class="server-summary-grid"><div class="summary-card"><span>协议类型</span><b id="serverProtocolCount">10</b><small>全部支持的协议</small></div><div class="summary-card"><span>当前目录节点</span><b id="serverNodeCount">—</b><small id="serverNodeHint">等待载入节点</small></div><div class="summary-card"><span>目录来源</span><b id="serverSourceLabel">官方列表</b><small>可切换自定义服务器列表</small></div><div class="summary-card"><span>上次同步</span><b id="serverSyncTime">未同步</b><small>缓存与更新状态</small></div></div>
       <div class="card database-card" id="databaseCard">
         <div class="section-title"><div><span class="eyebrow">DATABASE UPDATE</span><h3>数据库更新</h3></div><button class="primary-button" id="dbUpdateAll">↻ 更新全部数据库</button></div>
-        <div class="database-list" aria-live="polite">
-          <div class="database-row" id="db-dmr"><div><b>DMR / P25 呼号库</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
-          <div class="database-row" id="db-nxdn"><div><b>NXDN 呼号库</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
-          <div class="database-row" id="db-hosts"><div><b>各协议服务器目录</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
+        <div class="database-list">
+          <div class="database-row" id="db-dmr"><div><b>DMR / P25 呼号库</b><small>正在读取</small><div class="database-progress" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><button class="secondary-button">更新</button></div>
+          <div class="database-row" id="db-nxdn"><div><b>NXDN 呼号库</b><small>正在读取</small><div class="database-progress" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><button class="secondary-button">更新</button></div>
+          <div class="database-row" id="db-hosts"><div><b>各协议服务器目录</b><small>正在读取</small><div class="database-progress" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div></div><button class="secondary-button">更新</button></div>
         </div>
         <div class="database-auto">
           <label class="quick-toggle"><span><b>自动更新</b><small id="dbAutoHint">关闭时仅在点击按钮后更新</small></span><input id="dbAuto" type="checkbox"><i></i></label>
           <div class="database-every"><label for="dbEvery">间隔时间</label><input id="dbEvery" type="number" min="1" max="720" step="1" value="1"><select id="dbUnit" aria-label="间隔单位"><option value="hour">小时</option><option value="day">天</option></select></div>
         </div>
-        <details class="database-source"><summary>呼号库来源</summary><label class="field"><span>自定义地址（留空使用 RadioID.net）</span><input id="dbSource" placeholder="https://example.com/ids" autocomplete="off" spellcheck="false"></label><p>从该地址读取 user.csv 和 nxdn.csv。YSF、FCS、M17 和 D-STAR 发言自带呼号，按呼号从同一份资料查询姓名和登记地。</p></details>
+        <div class="database-source"><label class="field"><span>呼号库来源</span><select id="dbSourceSelect"><option value="auto">自动选择（推荐）</option><option value="radioid">RadioID.net 官网</option><option value="cdn">jsDelivr 镜像</option><option value="github">GitHub 镜像</option><option value="pistar">Pi-Star（仅呼号和姓名）</option><option value="custom">自定义地址</option></select></label><label class="field" id="dbSourceCustom" hidden><span>自定义地址</span><input id="dbSource" placeholder="https://example.com/ids" autocomplete="off" spellcheck="false"></label><p id="dbSourceHint"></p><p>YSF、FCS、M17 和 D-STAR 发言自带呼号，按呼号从同一份资料查询姓名和登记地。镜像由第三方维护，数据源自 RadioID.net。</p></div>
+      </div>
+      <div class="card proxy-card" id="proxyCard">
+        <div class="section-title"><div><span class="eyebrow">UPDATE PROXY</span><h3>更新代理</h3></div><span class="subtle-tag" id="proxyState">直连</span></div>
+        <div class="settings-grid proxy-grid"><label class="field"><span>连接方式</span><select id="proxyMode"><option value="direct">直连（默认）</option><option value="system">跟随系统代理</option><option value="http">HTTP 代理</option><option value="https">HTTPS 代理</option><option value="socks5">SOCKS5 代理</option><option value="socks4a">SOCKS4a 代理</option><option value="socks4">SOCKS4 代理</option></select></label>
+          <label class="field" data-proxy><span>代理地址</span><input id="proxyHost" autocomplete="off" spellcheck="false" placeholder="例如：127.0.0.1"></label><label class="field" data-proxy><span>端口</span><input id="proxyPort" type="number" min="1" max="65535" placeholder="例如：7890"></label>
+          <label class="field" data-proxy><span>用户名（可选）</span><input id="proxyUser" autocomplete="off" spellcheck="false"></label><label class="field" data-proxy id="proxyPasswordField"><span>密码（可选）</span><input id="proxyPassword" type="password" autocomplete="off"></label></div>
+        <div class="inline-actions"><button class="secondary-button" id="proxyTest">测试连接</button><span class="inline-status" id="proxyResult" role="status"></span></div>
+        <p class="rig-help" id="proxyHint"></p>
       </div>
       <div class="card server-directory-card">
         <div class="directory-toolbar"><div class="protocol-tabs" id="serverProtocolTabs"><button class="selected" data-mode="DMR">DMR</button><button data-mode="M17">M17</button><button data-mode="YSF">YSF</button><button data-mode="FCS">FCS</button><button data-mode="P25">P25</button><button data-mode="NXDN">NXDN</button><button data-mode="REF">REF</button><button data-mode="XRF">XRF</button><button data-mode="DCS">DCS</button><button data-mode="IAX">IAX</button></div><div class="directory-actions"><input id="serverSearch" placeholder="搜索服务器名称或地址"><button class="secondary-button" id="addServerOpen">＋ 添加服务器</button></div></div>
@@ -403,7 +412,7 @@
         <div class="card account-main-card">
           <div class="section-title"><div><span class="eyebrow">STATION IDENTITY</span><h3>电台身份</h3></div><span class="verified-chip">本机资料</span></div>
           <div class="settings-grid two-col"><label class="field"><span>业余无线电呼号 Callsign</span><input id="accountCallsign" value="" autocomplete="off" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>DMR ID</span><input id="accountDmrId" inputmode="numeric" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>ESSID</span><select id="accountEssid"><option value="None">None</option><option value="01">01</option><option value="02" selected>02</option><option value="03">03</option><option value="04">04</option><option value="05">05</option><option value="06">06</option><option value="07">07</option><option value="08">08</option><option value="09">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option></select></label><label class="field"><span>默认呼叫组 TGID</span><input id="accountTgid" value="91" inputmode="numeric"></label></div>
-          <div class="alias-settings"><label class="check-field"><input type="checkbox" id="aliasToggle" checked>DMR 发射时发送空中别名</label><label class="field"><span>空中别名（留空使用呼号和登记姓名）</span><input id="aliasText" maxlength="27" autocomplete="off" spellcheck="false"></label><small>最多 27 个英文字符或 9 个汉字，超出部分不发送。重新连接后生效。</small><label class="check-field"><input type="checkbox" id="accessToggle" checked>查询对方经哪台中继或热点接入</label><small>仅在连接 BrandMeister 节点且有人发言时，读取其公开的实时通联数据。使用移动数据时不查询。</small></div>
+          <div class="alias-settings"><label class="check-field"><input type="checkbox" id="aliasToggle" checked>DMR 发射时发送空中别名</label><label class="field"><span>别名格式</span><select id="aliasStyle"><option value="name">呼号 + 姓名</option><option value="note">呼号 + 备注 + 姓名</option><option value="custom">完全自定义</option></select></label><label class="field" id="aliasNoteField" hidden><span>备注</span><input id="aliasNote" maxlength="20" autocomplete="off" spellcheck="false" placeholder="例如：应急通信"></label><label class="field" id="aliasTextField" hidden><span>别名内容</span><input id="aliasText" maxlength="27" autocomplete="off" spellcheck="false" placeholder="例如：呼号 应急通信 姓名"></label><div class="alias-preview" aria-live="polite"><b id="aliasPreview"></b><small id="aliasCount"></small></div><small>姓名取自 RadioID 登记资料。最多 27 字节，英文字符占 1 字节，汉字占 3 字节。重新连接后生效。</small><label class="check-field"><input type="checkbox" id="accessToggle" checked>查询对方经哪台中继或热点接入</label><small>仅在连接 BrandMeister 节点且有人发言时，读取其公开的实时通联数据。使用移动数据时不查询。</small></div>
           <div class="rx-link-info"><span id="essidAdvice"></span> <button id="applyEssid" class="secondary-button" type="button" hidden></button></div>
           <div class="section-divider"></div>
           <div class="section-title"><div><span class="eyebrow">D-STAR CALL SETTINGS</span><h3>D-STAR 呼叫设置</h3></div></div>
@@ -461,6 +470,18 @@
           <div class="audio-option"><span><b>噪声抑制</b><small>降低环境底噪</small></span><label class="switch"><input id="noiseSuppression" type="checkbox" checked><i></i></label></div>
           <div class="audio-option"><span><b>回声消除</b><small>减少扬声器回灌</small></span><label class="switch"><input id="echoCancellation" type="checkbox" checked><i></i></label></div>
         </div>
+      </div>
+      <div class="card rig-card" id="voiceCard">
+        <div class="section-title"><div><span class="eyebrow">VOICE EFFECT</span><h3>变声</h3></div></div>
+        <div class="settings-grid three-col">
+          <label class="field"><span>效果</span><select id="voiceEffect"><option value="off">关闭（原声）</option><optgroup label="女声"><option value="loli">萝莉音</option><option value="girl">少女音</option><option value="youngyu">少御音</option><option value="yujie">御姐音</option><option value="shaofu">少妇音</option><option value="yuma">御妈音</option><option value="queen">女王音</option><option value="siren">妖孽音</option><option value="greentea">绿茶音</option><option value="madam">老鸨音</option><option value="dama">大妈音</option><option value="granny">老年音（女）</option><option value="neutral">中性嗓</option><option value="smoky">烟嗓</option></optgroup><optgroup label="男声"><option value="boy">正太音</option><option value="teen">少年音</option><option value="puppy">奶狗音</option><option value="noble">公子音</option><option value="youth">青年音</option><option value="younguncle">青叔音</option><option value="uncle">大叔音</option><option value="emperor">帝王音</option><option value="grandpa">老年音（男）</option></optgroup><optgroup label="特效"><option value="hacker">黑客蒙面</option><option value="robot">机器人</option><option value="custom">自定义</option></optgroup></select></label>
+        </div>
+        <div id="voiceCustom" hidden>
+          <div class="audio-slider"><div class="level-label"><span>微调音高</span><strong id="voicePitchValue"></strong></div><input id="voicePitch" type="range" min="-12" max="12" step="1" value="0" aria-label="变声音高"></div>
+          <div class="audio-slider"><div class="level-label"><span>微调音色（负数更粗，正数更细）</span><strong id="voiceToneValue"></strong></div><input id="voiceTone" type="range" min="-30" max="40" step="1" value="0" aria-label="变声音色"></div>
+        </div>
+        <div class="inline-actions"><button class="secondary-button" type="button" id="voiceTest">● 录 4 秒试听</button><button class="secondary-button" type="button" id="voiceReplay" disabled>▶ 用刚才的录音重听</button></div>
+        <p class="rig-help">会根据你平时的音高自动换算，男声女声都能直接选用。软件已内置，无需安装模型或插件，也不联网处理。只作用于本机麦克风的 DMR 发射，手台热点不变声。试听录音不保存。变声不会隐藏身份，对方仍能看到你的呼号和 DMR ID，请照常报出呼号。</p>
       </div>
       <div class="card rig-card" id="modemCard">
         <div class="section-title"><div><span class="eyebrow">DMR HANDHELD</span><h3>数字手台热点（USB 数据线）</h3></div></div>
@@ -539,7 +560,7 @@
           <div class="mirror-chip-row"><span class="mirror-chip primary">1 · Pizzanbeer</span><span class="mirror-chip">2 · GW8SZL</span><span class="mirror-chip">3 · DVBR</span><span class="mirror-chip">4 · VA2DG</span><span class="mirror-chip">5 · Somfueal</span></div>
           <small>KE0ZVD 提供部分 Android 直链；KAPIHAN 提供资源索引，不作为自动二进制目录源。</small>
         </div>
-        <div class="plugin-install-row"><div><b>声码器 / 解码器组件</b><small id="pluginSourceSummary">按当前设备架构下载备份。</small></div><button class="primary-button" id="downloadPlugin">下载插件备份</button></div>
+        <div class="plugin-install-row"><div><b>声码器 / 解码器组件</b><small id="pluginSourceSummary">按当前设备架构下载备份。</small><button type="button" class="text-button proxy-link" data-proxy-open>更新代理设置</button></div><button class="primary-button" id="downloadPlugin">下载插件备份</button></div>
         <div class="credential-note">外部插件仅供手动下载备份。仅使用 HTTPS，校验文件格式并计算 SHA-256，不执行未签名的第三方代码。</div>
         <div class="progress-wrap hidden" id="pluginProgressWrap"><div class="progress-label"><span id="pluginProgressText">正在检查…</span><b id="pluginProgressPct">0%</b></div><div class="progress-track"><i id="pluginProgress"></i></div></div>
         <div class="plugin-log" id="pluginLog">[系统] 默认首选 Pizzanbeer；备用镜像仅在主源不可用或用户手动选择时启用。</div>
@@ -610,6 +631,7 @@
         <div class="section-title"><div><span class="eyebrow">SOFTWARE UPDATE</span><h3>软件更新</h3></div><button class="secondary-button" id="checkAppUpdate">检查更新</button></div>
         <label class="quick-toggle"><span><b>自动检查软件更新</b><small>启动后和运行期间每 6 小时检查一次</small></span><input id="autoAppUpdates" type="checkbox" checked><i></i></label>
         <p id="appUpdateStatus" role="status">等待检查</p>
+        <button type="button" class="text-button proxy-link" data-proxy-open>更新代理设置</button>
         <div class="wp-help"><a href="https://stephenjose-dai.github.io/WavePilot/" data-external-url="https://stephenjose-dai.github.io/WavePilot/">下载中心 ↗</a><a href="https://stephenjose-dai.github.io/WavePilot/manual.html" data-external-url="https://stephenjose-dai.github.io/WavePilot/manual.html">使用手册 ↗</a><a href="https://github.com/StephenJose-Dai/WavePilot/releases" data-external-url="https://github.com/StephenJose-Dai/WavePilot/releases">GitHub Releases ↗</a></div>
       </div>
       <div class="card preference-card">
@@ -801,6 +823,7 @@
 <script src="viewport.js"></script>
 <script src="maps.js"></script>
 <script src="access.js"></script>
+<script src="voice.js"></script>
 <script src="app.js"></script>
 <script src="exports.js"></script>
 <script src="updates.js"></script>
@@ -815,6 +838,7 @@
 <script src="geography.js"></script>
 <script src="geo-data.js"></script>
 <script src="dmr.js"></script>
+<script src="proxy.js"></script>
 <script src="databases.js"></script>
 <script src="peer-access.js"></script>
 <script src="rig.js"></script>

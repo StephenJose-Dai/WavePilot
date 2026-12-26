@@ -2,7 +2,7 @@
 // The cache is process-local. Web storage is read only by the one-time importer.
 const pendingWrites=new Set();
 const storage=(()=>{
-  const cache=new Map(),credentials={radioid:false,brandmeister:false};
+  const cache=new Map(),credentials={radioid:false,brandmeister:false,proxy:false};
   let tail=Promise.resolve(),ready=false;
   const pendingSettings=new Map();
   const committed=new Map();

@@ -88,7 +88,7 @@ pub async fn check_app_update(app: AppHandle, state: State<'_, Updates>) -> Resu
     if !feed::validate_repo(repo) {
         return Err("此构建尚未绑定 GitHub 仓库，请使用 Actions 构建的版本。".into());
     }
-    let client = reqwest::Client::builder()
+    let client = crate::proxy::client().await?
         .https_only(true)
         .connect_timeout(Duration::from_secs(6))
         .timeout(Duration::from_secs(12))
@@ -370,7 +370,7 @@ async fn download(app: AppHandle, raw: Value, offer: Value) -> Result<(Stage, Va
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     let _ = raw;
-    let client = reqwest::Client::builder()
+    let client = crate::proxy::client().await?
         .https_only(true)
         .user_agent("WavePilot-Updater")
         .connect_timeout(Duration::from_secs(5))

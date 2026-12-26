@@ -93,7 +93,7 @@ def verify(hap, version=None):
         if version:
             cfg = read_policy(z.read(prefix+'map-config.local.js').decode())
             require((prefix+'amap.html' in names)==(cfg['provider']!='tianditu'), 'Incorrect map frame')
-            for resource in ('rx-worklet.js','tracks.js','dmr.js','databases.js','peer-access.js','rig.js','modem.js','registered-places.js','admin-areas.js','localities.js','place-names.js','world-places.js','places.js','reception.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
+            for resource in ('rx-worklet.js','tracks.js','voice.js','dmr.js','proxy.js','databases.js','peer-access.js','rig.js','modem.js','registered-places.js','admin-areas.js','localities.js','place-names.js','world-places.js','places.js','reception.js','maps.js','harmony.js','exports.js','vendor/xlsx.full.min.js'):
                 require(prefix+resource in names,'Missing '+resource)
             blocks=re.search(r'const gazetteerBlocks=(.+);',z.read(prefix+'place-names.js').decode())
             require(blocks, 'Missing country index')

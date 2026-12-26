@@ -26,11 +26,12 @@ RadioID's current API policy permits normal lookup use, but commercial products,
 
 ## Offline callsign books
 
-- Sources: `https://radioid.net/static/user.csv` (DMR, also used for P25) and `nxdn.csv`, with `database.radioid.net/static/` as the alternate address. The operator can enter another base URL that serves the same two files.
+- Sources: `https://radioid.net/static/user.csv` (DMR, also used for P25) and `nxdn.csv`, with `database.radioid.net/static/` as the alternate address. Built-in alternatives are the third-party DMR-Database mirror (`github.com/DMR-Database/dmr-database-appdata`, through jsDelivr or GitHub) and Pi-Star, whose list has no town. In automatic mode the next source is tried when one fails or is too slow. The operator can pick one source or enter another base URL that serves the same two files. The saved RadioID token is sent to RadioID hosts only.
 - Nothing is downloaded until the operator presses an update button or turns on automatic updates under Server List → Database Update. The default is off. The interval is 1–720 hours or 1–90 days. The books are requested at most once a day, with ETag / Last-Modified when the server offers them, and automatic downloads are skipped on a cellular connection when the WebView reports the connection type.
+- Update downloads connect directly by default. Server List → Update Proxy selects the system proxy or an HTTP, HTTPS, SOCKS5, SOCKS4a or SOCKS4 proxy for all update downloads. The proxy password is kept in the encrypted configuration store. A failing proxy is reported and never bypassed.
 - The parsed book is stored in the `Callbook` folder of the local application data directory. It holds public registration data and is not encrypted. An invalid, truncated or much smaller download never replaces the current book.
 - DMR, P25 and NXDN are matched by ID. YSF, FCS, M17 and D-STAR carry the callsign on air and are matched by callsign. For DMR, RadioID is still queried to confirm the local record.
-- The app does not mirror or redistribute the books. RadioID's data policy applies. Confirm that this use is covered before a public or commercial release.
+- The app does not mirror or redistribute the books. The mirrors carry RadioID data and are not run by this project. RadioID's data policy applies. Confirm that this use is covered before a public or commercial release.
 - HarmonyOS NEXT supports the server list part only.
 
 ## Access path of the current speaker

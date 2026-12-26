@@ -13,7 +13,9 @@ use std::{
 use tungstenite::{client::IntoClientRequest, stream::MaybeTlsStream, Message};
 
 const FEED: &str = "wss://api.brandmeister.network/lh/socket.io/?EIO=4&transport=websocket";
-const IDLE: Duration = Duration::from_secs(20);
+// Outlives the pauses of a conversation: the network announces a call when it
+// starts, so a connection opened for each call would miss that report.
+const IDLE: Duration = Duration::from_secs(180);
 const KEEP: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -23,9 +25,13 @@ pub struct Access {
     link_name: String,
     link_call: String,
 }
+/// `failed` tells "no answer from the network" from "network not reached".
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Answer { state: &'static str, access: Option<Access> }
 #[derive(Default)]
 struct State {
     running: bool,
+    open: bool,
     asked: Option<Instant>,
     retry: Option<Instant>,
     targets: HashSet<u64>,
@@ -61,6 +67,9 @@ fn idle() -> bool {
     STATE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
         .and_then(|s| s.asked).is_none_or(|at| at.elapsed() > IDLE)
 }
+fn opened() {
+    if let Some(s) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { s.open = true; }
+}
 fn listen(url: &str) -> Result<(), String> {
     let request = url.into_client_request().map_err(|e| e.to_string())?;
     let host = request.uri().host().ok_or("host")?.to_owned();
@@ -88,6 +97,7 @@ fn listen(url: &str) -> Result<(), String> {
                 alive = Instant::now();
                 match packet.as_str() {
                     p if p.starts_with('0') => ws.send(Message::text("40")),
+                    p if p.starts_with("40") => { opened(); Ok(()) }
                     "2" => ws.send(Message::text("3")),
                     p => { store(p); Ok(()) }
                 }.map_err(|e| e.to_string())?;
@@ -104,7 +114,7 @@ fn listen(url: &str) -> Result<(), String> {
     let _ = ws.flush();
     Ok(())
 }
-fn ask(url: &'static str, source: u64, target: u64) -> Option<Access> {
+fn ask(url: &'static str, source: u64, target: u64) -> Answer {
     let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = guard.get_or_insert_with(State::default);
     let now = Instant::now();
@@ -118,14 +128,18 @@ fn ask(url: &'static str, source: u64, target: u64) -> Option<Access> {
             let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
             let state = guard.get_or_insert_with(State::default);
             state.running = false;
+            state.open = false;
             state.retry = (!matches!(result, Ok(Ok(())))).then(|| Instant::now() + Duration::from_secs(30));
         });
     }
-    state.heard.get(&(source, target)).filter(|(at, _)| now.duration_since(*at) < KEEP).map(|(_, a)| a.clone())
+    Answer {
+        state: if state.open { "listening" } else if state.running { "connecting" } else { "failed" },
+        access: state.heard.get(&(source, target)).filter(|(at, _)| now.duration_since(*at) < KEEP).map(|(_, a)| a.clone()),
+    }
 }
 
 #[tauri::command]
-pub fn bm_access(source_id: u64, destination_id: u64) -> Option<Access> {
+pub fn bm_access(source_id: u64, destination_id: u64) -> Answer {
     ask(FEED, source_id, destination_id)
 }
 
@@ -181,12 +195,14 @@ mod tests {
             ws.send(Message::text(wire(4615910, 46001, 460501))).unwrap();
             ws
         });
-        assert!(ask(url, 4615910, 46001).is_none());
+        assert_eq!(ask(url, 4615910, 46001), Answer { state: "connecting", access: None });
         let ws = worker.join().unwrap();
-        let found = (0..100).find_map(|_| { std::thread::sleep(Duration::from_millis(20)); ask(url, 4615910, 46001) }).unwrap();
+        let found = (0..100).find_map(|_| { std::thread::sleep(Duration::from_millis(20)); ask(url, 4615910, 46001).access }).unwrap();
         assert_eq!(found.context_id, 460501);
-        assert!(ask(url, 7, 91).is_none());
+        assert_eq!(ask(url, 7, 91), Answer { state: "listening", access: None });
         drop(ws);
+        // A lost connection is reported, not shown as an endless search.
+        assert!((0..100).any(|_| { std::thread::sleep(Duration::from_millis(20)); ask(url, 7, 91).state == "failed" }));
     }
     #[test]
     fn tls_configuration_is_available() {

@@ -669,7 +669,7 @@ async function showRegistered(participant){
   const current=()=>connected&&!rec.area&&rec.placeTicket===request&&rec.lookup===lookup&&
     activeMap===provider&&recentStations.get(key)===rec&&(rec.report||'')===report&&
     (rec.report||knownPlace(rec.person))===qth;
-  const parsed=registeredQuery(qth),address=onlineAddress(parsed);
+  const parsed=registeredQuery(qth,report?'':participant.callsign),address=onlineAddress(parsed);
   const checking=address&&nativeApp&&navigator.onLine&&(stationServiceKey()||!tdt&&amapKeyValue());
   // A slow request can show a temporary locality. Do not commit that point
   // to the contact log while a better answer may still arrive.
@@ -712,7 +712,7 @@ async function showRegistered(participant){
   rec.retryAt=Date.now()+60000;
   if(!offline){
     const abroad=parsed.world&&parsed.world.code!=='CN';
-    const broad=stationPlaces.province(qth)||!abroad&&stationPlaces.byCallsign(participant.callsign);
+    const broad=stationPlaces.province(qth)||(abroad?stationPlaces.region(qth):stationPlaces.byCallsign(participant.callsign));
     if(broad){applyBroad(rec,qth,broad);return;}
     rec.placeState=ambiguous?'登记地重名，地图未标出':'登记地，地图未标出';
     paintRoster();return;
@@ -728,7 +728,9 @@ function applyPlace(rec,qth,xy,offline,preview,fromCache=false){
   const system=!xy?'WGS84':tdt?'天地图':'GCJ-02';
   // Retain the full directory entry until an administrative name is available.
   const city=!xy&&offline?.label&&!qth.includes(offline.label)?offline.label+' · ':'';
+  const corrected=!rec.report&&registeredQuery(qth,participant.callsign);
   const region=rec.report?(rec.reportRegion||offline?.label||rec.report):
+    corrected.corrected?'登记地 · '+(participant.registeredRegion||corrected.offline.label)+'（登记的省份有误，按城市识别）':
     '登记地 · '+(participant.registeredRegion||city+qth);
   if(rec.report&&offline?.label&&!rec.reportRegion&&!preview){
     setReportedRegion(rec,region,false);

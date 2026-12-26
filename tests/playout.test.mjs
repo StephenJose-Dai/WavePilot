@@ -78,7 +78,8 @@ test('suspended device keeps ordered PCM, resumes once and bridges a short compa
     createBuffer(){return {getChannelData:()=>new Float32Array(480)};},
     createBufferSource(){return {connect(){},start(t){starts.push(t);},stop(){}};}
   };
-  const ctx={speaker,cursor:0,rxMeter:0,rxTime:0,performance,measureLevel:()=>0,paintDmr(){},wakeWave(){},
+  const voiceDsp=vm.runInNewContext(readFileSync(new URL('../ui/voice.js',import.meta.url),'utf8')+';voiceDsp');
+  const ctx={voiceDsp,speaker,cursor:0,rxMeter:0,rxTime:0,performance,measureLevel:()=>0,paintDmr(){},wakeWave(){},
     connected:true,dmrReady:true,capture:null,$:()=>({checked:true,value:'100'})};
   vm.runInNewContext(code,ctx);
   const packet={samples:Array(480).fill(12000)};
@@ -93,4 +94,12 @@ test('suspended device keeps ordered PCM, resumes once and bridges a short compa
   ctx.playDmr(packet);
   assert.ok(starts[4]>.71&&starts[4]<.73);
   ctx.resetPlayback();assert.equal(ctx.cursor,0);
+});
+
+test('playback adds no mirror tone above the voice band',()=>{
+  const {node,send,play}=receiver(48000);
+  for(let b=0;b<6;b++)send(Float32Array.from({length:480},(_,i)=>.5*Math.sin(2*Math.PI*2500*(b*480+i)/8000)));
+  const out=play(10000).slice(400);
+  const part=f=>{let s=0,c=0;out.forEach((v,i)=>{s+=v*Math.sin(2*Math.PI*f*i/48000);c+=v*Math.cos(2*Math.PI*f*i/48000);});return Math.hypot(s,c)*2/out.length;};
+  assert.ok(part(2500)>.45);assert.ok(part(5500)<.01,String(part(5500)));
 });

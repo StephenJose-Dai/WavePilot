@@ -147,8 +147,18 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     const r=matches[0];
     if(r)return {offline:{lon:r[5],lat:r[6],label:composeAdminRegion(r.slice(0,3))}};
   }
+  // RadioID keeps city and state apart, and people pick the wrong state. Trust the
+  // city if the province issued with the callsign, or all of China, has just one.
+  function wrongState(city,claimed,callsign){
+    const issued=areaOf(callsign);
+    for(const scope of [issued&&issued!==claimed&&new Set([issued]),!claimed&&new Set()]){
+      if(!scope)continue;
+      const hit=matchAdmin(norm(city),scope,city);
+      if(hit?.offline)return {offline:hit.offline,address:hit.offline.label.replace(/ · /g,''),corrected:true};
+    }
+  }
   const missing=/^(?:none|null|n\/a|unknown|未收录|未提供|未知|-)$/i;
-  function query(qth){
+  function query(qth,callsign=''){
     const text=String(qth||'').normalize('NFKC').trim().replace(/\bn\/a\b/ig,'unknown')
       .replace(/\s+(china|中国|中國)$/i,',$1');
     const fields=text.split(/[·,;、|/]+/).map(s=>s.trim()).filter(Boolean);
@@ -167,6 +177,10 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
       const place=address?norm(fields[0]):compact(fields[0]);
       const world={code,city:fields[0],state:fields[1],country:regionName(code)};
       const result=localityMatch(code,code==='MO'&&place==='macao'?'macau':place,fields[1],new Set());
+      if(address&&!result&&countries.get(compact(fields[0]))!==code){
+        const moved=wrongState(fields[0],'',callsign);
+        if(moved)return moved;
+      }
       return {...(result||{address:address?address+' '+fields.join(' '):full+' '+(countryNames[code]?.[1]||code)}),world};
     }
     const parts=[],allowed=new Set(),groupProvinces=new Set();
@@ -207,7 +221,7 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     const approx=nearDistrict(address,allowed);
     if(approx)return approx;
     if(allowed.size===1){
-      const result=localityMatch('CN',name,'',allowed);
+      const result=localityMatch('CN',name,'',allowed)||parts.length&&wrongState(address,[...allowed][0],callsign);
       if(result)return result;
     }
     // Try the entire street address online. A unique city/district is a
@@ -250,10 +264,26 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     4:'A-H Shanghai|I-P Shandong|Q-X Jiangsu',5:'A-H Zhejiang|I-P Jiangxi|Q-X Fujian',6:'A-H Anhui|I-P Henan|Q-X Hubei',
     7:'A-H Hunan|I-P Guangdong|Q-X Guangxi|Y-Z Hainan',8:'A-F Sichuan|G-L Chongqing|M-R Guizhou|S-X Yunnan',
     9:'A-F Shaanxi|G-L Gansu|M-R Ningxia|S-X Qinghai',0:'A-F Xinjiang|G-L Tibet'};
-  function byCallsign(value){
+  function areaOf(value){
     const m=/^B[A-IKLR]([0-9])([A-Z])[A-Z]{1,2}(?=$|[^A-Z0-9])/.exec(String(value||'').trim().toUpperCase());
     const area=m&&callAreas[m[1]].split('|').find(s=>m[2]>=s[0]&&m[2]<=s[2]);
-    return area?capital(area.slice(4),'（按呼号归属）'):undefined;
+    return area?area.slice(4):'';
+  }
+  function byCallsign(value){
+    const area=areaOf(value);
+    return area?capital(area,'（按呼号归属）'):undefined;
+  }
+  // The last resort for a registration: a town of the named state or country.
+  function region(qth){
+    const {world}=query(qth);
+    if(!world||world.code==='CN')return;
+    const list=(localityBlocks[world.code]||[]).flatMap(key=>rows(key)).filter(r=>r.code===world.code);
+    const state=world.state&&list.filter(r=>compact(r.region)===compact(world.state));
+    const use=state?.length?state:list;
+    if(!use.length)return;
+    const lat=use.reduce((a,r)=>a+r.lat,0)/use.length,lon=use.reduce((a,r)=>a+r.lon,0)/use.length;
+    const r=use.reduce((a,b)=>(a.lat-lat)**2+(a.lon-lon)**2<(b.lat-lat)**2+(b.lon-lon)**2?a:b);
+    return {lat:r.lat,lon:r.lon,label:regionName(world.code)+(state?.length?' · '+use[0].region+'（仅州省级）':'（仅国家或地区级）')};
   }
   // Representative points are a temporary label only, never a replacement for
   // the coordinates reported by the station or an authoritative reverse result.
@@ -278,10 +308,10 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     if(!label)return '';
     return best<30000?label+'附近':'距'+label+'约'+Math.round(best/1000)+'公里';
   }
-  return {query,nearby,province,byCallsign};
+  return {query,nearby,province,byCallsign,region};
 }
 let stationPlaces=buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPinyin,
   placeVariants,countryAliases,countryNames,localityCells,localityBlocks,names:bundledGeo.names});
-const registeredQuery=qth=>stationPlaces.query(qth);
+const registeredQuery=(qth,callsign)=>stationPlaces.query(qth,callsign);
 const nearbyAdmin=p=>stationPlaces.nearby(p,true);
 const nearbyPlace=p=>stationPlaces.nearby(p);

@@ -166,7 +166,9 @@ function paintDmr(){
 let rxNode=null,openingRx=false,resumingRx=null;
 const rxQueue=[],scheduledRx=new Set();
 let lastBufferGap=-Infinity;
+const rxLimiter=new voiceDsp.Limiter();
 function resetPlayback(){
+  rxLimiter.gain=1;
   rxQueue.length=0;
   rxNode?.port.postMessage('reset');
   for(const src of scheduledRx)try{src.stop();}catch{}
@@ -252,8 +254,8 @@ function playDmr(data){
   }
   if(!speaker)return;
   if(speaker.state!=='running')$('voiceStateText').textContent='点击界面启用声音';
-  const dest=new Float32Array(480),volume=Number($('outputVolume').value)/100;
-  for(let i=0;i<480;i++)dest[i]=Math.tanh(data.samples[i]*volume*2/32768);
+  const volume=Number($('outputVolume').value)/100;
+  const dest=rxLimiter.process(Float32Array.from(data.samples,v=>v*volume*2/32768));
   rxMeter=measureLevel(dest);rxTime=performance.now();wakeWave();
   enqueueRx(dest);
 }
@@ -308,14 +310,32 @@ function notePositionBlock(){
   if(reason&&reason!==lastPositionBlock)addSystem('本次发射未附带位置 · '+reason,'WARN');
   lastPositionBlock=reason;
 }
-// Registered callsign and name unless the operator has entered an own text.
-function txAlias(){
-  if(!$('aliasToggle').checked)return '';
-  return $('aliasText').value.trim()||[$('accountCallsign').value.trim().toUpperCase(),state.identityName].filter(Boolean).join(' ');
+// The air interface carries 27 bytes. A Chinese character takes three.
+const aliasLimit=27,aliasBytes=text=>new TextEncoder().encode(text).length;
+function cutAlias(text){
+  let out='';
+  for(const c of text.trim()){if(aliasBytes(out+c)>aliasLimit)break;out+=c;}
+  return out.trim();
 }
+// What goes on air: callsign, optional note and registered name, or own text.
+// The callsign and note come first, a name that does not fit loses whole words.
+function buildAlias(){
+  const style=$('aliasStyle').value;
+  if(style==='custom')return cutAlias($('aliasText').value);
+  const head=[$('accountCallsign').value.trim().toUpperCase(),style==='note'&&$('aliasNote').value.trim()].filter(Boolean).join(' ');
+  const name=String(state.identityName||'').trim().split(/\s+/).filter(Boolean);
+  while(name.length&&aliasBytes([head,...name].join(' '))>aliasLimit)name.pop();
+  return cutAlias([head,...name].filter(Boolean).join(' '));
+}
+function txAlias(){return $('aliasToggle').checked?buildAlias():'';}
 function paintAlias(){
-  $('aliasText').placeholder=[$('accountCallsign').value.trim().toUpperCase(),state.identityName].filter(Boolean).join(' ')||'呼号 姓名';
-  $('aliasText').disabled=!$('aliasToggle').checked;
+  const style=$('aliasStyle').value,on=$('aliasToggle').checked,text=buildAlias();
+  $('aliasNoteField').hidden=style!=='note';$('aliasTextField').hidden=style!=='custom';
+  for(const id of ['aliasStyle','aliasNote','aliasText'])$(id).disabled=!on;
+  const full=style==='custom'?$('aliasText').value.trim():
+    [$('accountCallsign').value.trim().toUpperCase(),style==='note'&&$('aliasNote').value.trim(),state.identityName].filter(Boolean).join(' ').trim();
+  $('aliasPreview').textContent=!on?'不发送空中别名':!text?'没有可发送的内容':'对方将看到：'+text;
+  $('aliasCount').textContent=on&&text?`${aliasBytes(text)} / ${aliasLimit} 字节`+(full.replace(/\s+/g,' ')!==text?' · 超出部分不发送':''):'';
 }
 // One IPC call in flight. A short WebView pause can deliver several 60 ms
 // frames together, even though the server and the selected CC are fine.
@@ -346,6 +366,19 @@ async function drainTx(c){
     }
   }finally{c.sending=false;}
 }
+// Delivers 60 ms frames at 8 kHz, and the untouched input for the level meter.
+function tapMic(context,source,receive){
+  const proc=context.createScriptProcessor(1024,1,1),decimator=new voiceDsp.Decimator(context.sampleRate);
+  let pcm=[];
+  proc.onaudioprocess=e=>{
+    const raw=e.inputBuffer.getChannelData(0);
+    receive(null,raw);
+    pcm=pcm.concat(decimator.push(raw));
+    while(pcm.length>=480)receive(pcm.splice(0,480),null);
+  };
+  source.connect(proc);proc.connect(context.destination);
+  return proc;
+}
 async function captureNative(c,device){
   c.nativeId=makeHistoryId('mic');c.device=device;
   let op='start';
@@ -356,7 +389,7 @@ async function captureNative(c,device){
     if(op==='start'){c.nativeLive=true;paintDmr();op='read';}
     txMeter=measureLevel(samples,1/32768);wakeWave();
     const gain=Number($('micGain').value)/50;
-    sendTx(c,samples.map(v=>Math.max(-32768,Math.min(32767,Math.round(v*gain)))));
+    sendTx(c,c.chain.process(samples,gain/32768));
   }
 }
 async function toggleDmr(){
@@ -364,7 +397,8 @@ async function toggleDmr(){
   if(document.hidden||$('gpsGate').classList.contains('visible')||!connected||!dmrReady||!$('swtxToggle').checked)return;
   let c;
   try{
-    c={frames:[],sending:false,args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
+    stopPreview();
+    c={frames:[],sending:false,chain:new voiceDsp.Chain(currentEffect()),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
     resetPlayback();capture=c;paintDmr();freshenFix();
     if(androidDevice()){
       const status=await readMicrophoneStatus();
@@ -432,25 +466,11 @@ async function toggleDmr(){
     paintDmr();
     stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
     c.source=c.context.createMediaStreamSource(stream);
-    const proc=c.proc=c.context.createScriptProcessor(1024,1,1);
-    let phase=0,sum=0,count=0,pcm=[];
-    proc.onaudioprocess=e=>{
+    c.proc=tapMic(c.context,c.source,(frame,raw)=>{
       if(c!==capture)return;
-      txMeter=measureLevel(e.inputBuffer.getChannelData(0));wakeWave();
-      const gain=Number($('micGain').value)/50;
-      for(const sample of e.inputBuffer.getChannelData(0)){
-        sum+=sample;count++;phase+=8000;
-        if(phase<c.context.sampleRate)continue;
-        phase-=c.context.sampleRate;
-        pcm.push(Math.max(-32768,Math.min(32767,Math.round(sum/count*32767*gain))));
-        count=0;sum=0;
-        if(pcm.length===480){
-          sendTx(c,pcm);
-          pcm=[];
-        }
-      }
-    };
-    c.source.connect(proc);proc.connect(c.context.destination);
+      if(raw){txMeter=measureLevel(raw);wakeWave();}
+      if(frame)sendTx(c,c.chain.process(frame,Number($('micGain').value)/50));
+    });
   }catch(e){
     if(c!==capture)return;
     endCapture();
@@ -496,3 +516,90 @@ function refreshHeard(){
 setInterval(()=>{
   if(connected&&$('modeSelect').value==='DMR'&&!document.hidden&&currentPage==='radio')renderTgActivity();
 },1000);
+
+// Voice effect for this computer's microphone.
+function currentEffect(){
+  return voiceDsp.effect($('voiceEffect').value,Number($('voicePitch').value),Number($('voiceTone').value));
+}
+let preview=null,previewSample=null;
+function paintVoice(){
+  const name=$('voiceEffect').value;
+  $('voiceCustom').hidden=name==='off';
+  $('voicePitchValue').textContent=(+$('voicePitch').value>0?'+':'')+$('voicePitch').value+' 半音';
+  $('voiceToneValue').textContent=(+$('voiceTone').value>0?'+':'')+$('voiceTone').value+'%';
+  $('voiceConsole').hidden=name==='off';$('voiceConsoleText').textContent=voiceDsp.presets[name]?.label||'自定义';
+  $('voiceTest').textContent=preview?.recording?'正在录音，请讲话…':preview?'■ 停止':'● 录 4 秒试听';
+  $('voiceReplay').disabled=!previewSample||!!preview;
+}
+function stopPreview(){
+  const p=preview;preview=null;
+  if(p){
+    if(p.proc){p.proc.onaudioprocess=null;p.proc.disconnect();}
+    p.stream?.getTracks().forEach(t=>t.stop());
+    if(p.nativeId)winInput('stop',p).catch(()=>{});
+    p.context?.close().catch(()=>{});
+  }
+  paintVoice();
+}
+async function replayPreview(p=preview={}){
+  paintVoice();
+  p.context??=new (window.AudioContext||window.webkitAudioContext)();
+  await p.context.resume();
+  if(p!==preview)return;
+  const chain=new voiceDsp.Chain(currentEffect()),gain=Number($('micGain').value)/50,out=[];
+  for(let i=0;i<previewSample.length;i+=480)out.push(...chain.process(previewSample.slice(i,i+480),gain));
+  const buffer=p.context.createBuffer(1,out.length,8000),src=p.context.createBufferSource();
+  buffer.getChannelData(0).set(out.map(v=>v/32768));
+  src.buffer=buffer;src.connect(p.context.destination);
+  src.onended=()=>{if(p===preview)stopPreview();};
+  src.start();
+}
+async function recordPreview(){
+  if(preview){stopPreview();return;}
+  if(capture||transmitting){toast('请先结束发射','warn');return;}
+  const p=preview={recording:true,args:{token:linkToken}},samples=[],wanted=32160;
+  paintVoice();
+  try{
+    let id=$('captureDevice').value;
+    if(androidDevice()||shell.os==='harmony'||id.startsWith('wasapi:')){
+      p.nativeId=makeHistoryId('mic');p.device=shell.os==='harmony'?'system':id;
+      for(let op='start';samples.length<wanted;op='read'){
+        const part=await winInput(op,p);
+        if(p!==preview){winInput('stop',p).catch(()=>{});return;}
+        if(!Array.isArray(part)||!part.length)throw Error('麦克风未返回声音');
+        samples.push(...part.map(v=>v/32768));
+      }
+      winInput('stop',p).catch(()=>{});p.nativeId='';
+    }else{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
+        noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
+      if(p!==preview){stream.getTracks().forEach(t=>t.stop());return;}
+      p.stream=stream;p.context=new (window.AudioContext||window.webkitAudioContext)();
+      await p.context.resume();
+      await bounded(new Promise(done=>{
+        p.proc=tapMic(p.context,p.context.createMediaStreamSource(stream),frame=>{
+          if(!frame||samples.length>=wanted)return;
+          samples.push(...frame);
+          if(samples.length>=wanted)done();
+        });
+      }),9000);
+      if(p!==preview)return;
+      p.proc.onaudioprocess=null;p.proc.disconnect();stream.getTracks().forEach(t=>t.stop());
+    }
+    previewSample=samples;p.recording=false;
+    await replayPreview(p);
+  }catch(e){
+    if(p!==preview)return;
+    stopPreview();toast('无法试听 · '+errorText(e),'error');
+  }
+}
+for(const id of ['voiceEffect','voicePitch','voiceTone'])$(id).addEventListener('input',()=>{
+  // Fine adjustments belong to the voice they were made for.
+  if(id==='voiceEffect')$('voicePitch').value=$('voiceTone').value=0;
+  if(capture?.chain)capture.chain=new voiceDsp.Chain(currentEffect());
+  persist();paintVoice();
+});
+$('voiceTest').onclick=recordPreview;
+$('voiceReplay').onclick=()=>replayPreview().catch(e=>{stopPreview();toast('无法试听 · '+errorText(e),'error');});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview();});
+paintVoice();

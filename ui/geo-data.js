@@ -39,6 +39,16 @@ const geoData=(()=>{
     if(shell.os==='harmony'){
       raw=await invoke('fetch',{service:'gazetteer',query:name,key:meta?.sha256||'',size:meta?.bytes||0});
       check(typeof raw==='string'&&raw.length<=(meta?.bytes||65536));
+    }else if(updateProxy.active){
+      // The page itself cannot use the chosen proxy.
+      raw=await bounded(invoke('update_places',{name,limit:meta?.bytes||65536}),65000);
+      check(typeof raw==='string');
+      if(meta){
+        const bytes=new TextEncoder().encode(raw);
+        check(bytes.length===meta.bytes);
+        const sum=await crypto.subtle.digest('SHA-256',bytes);
+        check(Array.from(new Uint8Array(sum),n=>n.toString(16).padStart(2,'0')).join('')===meta.sha256);
+      }
     }else{
       const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
       try{

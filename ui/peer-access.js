@@ -4,7 +4,9 @@
 // what the network itself publishes.
 const peerAccess=(()=>{
   const devices=new Map();
-  let job=null;
+  // What the card says for each call. Every lookup ends in a definite answer.
+  const notes=new Map();
+  let epoch=0;
   const setText=(text,title='')=>{const el=$('peerAccess');el.textContent=text;el.title=title;};
   const shown=seg=>$('liveFields').dataset.segment===seg.id;
   const enabled=()=>nativeApp&&shell.os!=='harmony'&&$('accessToggle').checked&&networkAuth()==='bm'&&
@@ -49,31 +51,55 @@ const peerAccess=(()=>{
     persistHistoryRecord('qso-segment',seg).catch(console.warn);
     refreshQsoViews();
   }
-  async function poll(current){
-    const {seg}=current;
-    // Keep asking for a moment after the call. The final report often comes last.
-    for(let after=0;current===job&&connected&&after<4;after+=seg===activeQsoSegment?0:1){
-      const found=await bounded(invoke('bm_access',{sourceId:Number(seg.sourceId),destinationId:Number(seg.destinationId)}),5000).catch(()=>null);
+  function note(seg,text,title=''){
+    if(notes.size>=64)notes.delete(notes.keys().next().value);
+    notes.set(seg.id,[text,title]);
+    if(shown(seg))show(seg);
+  }
+  // Also called when another station is picked from the list.
+  function show(seg){
+    if(!seg)return setText('等待接收');
+    if(seg.direction!=='RX')return setText('本机');
+    if(seg.access)return setText(seg.access,seg.access);
+    setText(...(notes.get(seg.id)||['未查到']));
+  }
+  const unreachable=['查询失败 · 连不上 BrandMeister','无法连接 BrandMeister 的实时通联服务，请检查网络'];
+  const silent=['BrandMeister 未提供','BrandMeister 的公开数据中没有这次发言的接入信息'];
+  async function poll(seg,before){
+    const mine=epoch,begun=Date.now();
+    let ended=0,last;
+    // The final report comes with the end of a call, so wait a moment for it.
+    while(mine===epoch){
+      const answer=await bounded(invoke('bm_access',{sourceId:Number(seg.sourceId),destinationId:Number(seg.destinationId)}),2000).catch(()=>null);
+      if(mine!==epoch)break;
+      last=answer?.state||'failed';
+      const found=answer?.access;
       if(found?.contextId){
         save(seg,describe(found));
         const device=await details(found.contextId);
         if(device)save(seg,describe(found,device));
         return;
       }
-      await new Promise(done=>setTimeout(done,1500));
+      if(seg!==activeQsoSegment||!connected)ended=ended||seg.endAtMs||Date.now();
+      if(ended&&Date.now()-ended>=(last==='failed'?0:3000))break;
+      if(!seg.access&&!before&&!ended){
+        if(last==='failed')note(seg,...unreachable);
+        else if(Date.now()-begun>=8000)note(seg,'暂未查到','BrandMeister 还没有公布这次发言的接入信息，收到后自动显示');
+        else note(seg,last==='connecting'?'正在连接 BrandMeister…':'正在查询…');
+      }
+      await new Promise(done=>setTimeout(done,ended?700:1500));
     }
-    if(!seg.access&&shown(seg)&&current===job)setText('未查到');
+    if(!seg.access&&!before)note(seg,...(last==='failed'||last==='connecting'?unreachable:silent));
   }
   function begin(seg){
-    job=null;
     if(!seg)return;
-    if(seg.direction!=='RX'){setText('本机');return;}
+    if(seg.direction!=='RX')return show(seg);
     const gateway=fromGateway(seg),before=qsoParticipantMap.get(seg.participantKey)?.access;
     if(gateway)save(seg,gateway);
     if(activeQsoSession?.mode==='DMR'&&enabled()&&/^\d{6,8}$/.test(seg.sourceId)&&/^\d+$/.test(seg.destinationId||'')){
-      if(!gateway)setText(before?'上次 · '+before:'正在查询…',before||'');
-      job={seg};void poll(job);
-    }else if(!gateway)setText('当前节点未提供');
+      if(!gateway)note(seg,before?'上次 · '+before:'正在查询…',before||'');
+      void poll(seg,gateway||before);
+    }else if(!gateway)note(seg,'当前节点未提供');
   }
-  return {begin,reset(){job=null;setText('等待接收');}};
+  return {begin,show,reset(){epoch++;setText('等待接收');}};
 })();

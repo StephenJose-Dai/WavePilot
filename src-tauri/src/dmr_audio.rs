@@ -590,7 +590,7 @@ impl Stream {
 pub struct Audio {
     tx: Option<Stream>,
     next: Instant,
-    rx: Option<(u32, Vocoder)>,
+    rx: Option<(u32, Vocoder, u8)>,
     up: relay::Uplink,
     other: relay::modes::Uplink,
 }
@@ -767,22 +767,31 @@ impl Audio {
     pub fn reset_rx(&mut self) {
         self.rx = None;
     }
-    pub fn listen(&mut self, b: &[u8]) -> Option<Vec<i16>> {
+    /// Speech in blocks of 60 ms. A lost packet is bridged by the vocoder, otherwise
+    /// the sound would jump there.
+    pub fn listen(&mut self, b: &[u8]) -> Option<Vec<Vec<i16>>> {
         if b.len() < 53 || !b.starts_with(b"DMRD") || b[15] & 32 != 0 || self.tx.is_some() || self.up.active() {
             return None;
         }
         let stream = u32::from_be_bytes(b[16..20].try_into().ok()?);
         if self.rx.as_ref().map(|r| r.0) != Some(stream) {
-            self.rx = Some((stream, codec()));
+            self.rx = Some((stream, codec(), b[4].wrapping_sub(1)));
         }
-        let v = &mut self.rx.as_mut()?.1;
+        let (_, v, last) = self.rx.as_mut()?;
+        let lost = b[4].wrapping_sub(*last).wrapping_sub(1);
+        *last = b[4];
+        let mut blocks = vec![];
+        for _ in 0..if lost <= 4 { lost } else { 0 } {
+            blocks.push((0..3).filter_map(|_| v.decode_info(&[0; 4], FrameStatus::LOST).ok()).flatten().collect());
+        }
         let mut linear = unpack(&b[20..53]);
         linear.drain(108..156);
         let mut audio = vec![];
         for frame in linear.chunks_exact(72) {
             audio.extend(decode(v, frame)?);
         }
-        Some(audio)
+        blocks.push(audio);
+        Some(blocks)
     }
 }
 #[cfg(test)]
@@ -807,6 +816,19 @@ mod tests {
     }
 
     #[test]
+    fn lost_packet_is_bridged_without_a_hole() {
+        let (_, c) = super::super::tests::setup("DMR");
+        let mut stream = Stream::new(&c, 2, false);
+        let packets: Vec<_> = (0..12).map(|n| stream.speech(&(0..480).map(|i| (((i + 480 * n) as f32 * 0.12).sin() * 9000.) as i16).collect::<Vec<_>>()).unwrap()).collect();
+        let mut rx = Audio::new();
+        let blocks: Vec<_> = packets.iter().enumerate().filter(|(i, _)| *i != 7).map(|(_, p)| rx.listen(p).unwrap()).collect();
+        assert_eq!(blocks.iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1]);
+        assert!(blocks.iter().flatten().all(|b| b.len() == 480));
+        let level = |b: &[i16]| b.iter().map(|v| (*v as f64).powi(2)).sum::<f64>().sqrt();
+        assert!(level(&blocks[7][0][..160]) > level(&blocks[6][0]) / 8.);
+    }
+
+    #[test]
     fn embedded_gps() {
         let (_, c) = super::super::tests::setup("DMR");
         let mut stream = Stream::new(&c, 2, false);
@@ -828,6 +850,7 @@ mod tests {
     #[test]
     fn transmitted_alias_and_position_reach_the_other_client() {
         for (alias, heard) in [
+            ("BG5WLW 应急通信 Stephen", "BG5WLW 应急通信 Stephen"),
             ("BG5WLW Stephen", "BG5WLW Stephen"),
             ("BG5WLW 戴戴", "BG5WLW 戴戴"),
             // 27 bytes at most, without half a character.
@@ -1133,7 +1156,7 @@ mod tests {
             tx.next = Instant::now();
             tx.pump(&socket, &c, &mic, &mut emit).unwrap();
             assert_eq!(server.recv(&mut b).unwrap(), 55);
-            let pcm = rx.listen(&b[..55]).unwrap();
+            let pcm = rx.listen(&b[..55]).unwrap().concat();
             assert_eq!(pcm.len(), 480);
             peak = peak.max(pcm.iter().map(|s| s.unsigned_abs()).max().unwrap());
         }

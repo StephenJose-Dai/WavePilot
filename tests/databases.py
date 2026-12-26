@@ -14,10 +14,12 @@ NATIVE="""
       return {hosts:[{name:'NEW_'+a.mode,address:'radio.example.org',port:62031}]};
     }
     if(name==='callbook_update'){
-      calls.push([name,a.kind,a.customUrl]);
+      calls.push([name,a.kind,a.customUrl,a.source]);
+      if(window.holdBook)await new Promise((ok,no)=>{window.finishBook=ok;window.stopBook=no;});
       if(fail[a.kind])throw Error('HTTP 503');
-      return bookStatus[a.kind]={count:a.kind==='dmr'?300123:11035,updatedAt:Date.now(),source:'x'};
+      return bookStatus[a.kind]={count:a.kind==='dmr'?300123:11035,updatedAt:Date.now(),source:'x',sourceName:'RadioID.net',added:12,changed:3,removed:0,unchanged:false};
     }
+    if(name==='callbook_cancel'){calls.push([name]);stopBook('已取消');return null;}
     if(name==='callbook_lookup'){
       calls.push([name,a.mode,a.query]);
       return {'4615910':{callsign:'BG5WLW',dmrId:'4615910',name:'Stephen',qth:'Zhangzhou · Fujian · China'},
@@ -69,7 +71,27 @@ def updates(b,shots):
     check(p.evaluate("calls.length===1"),'automatic retry waits after a failure')
     p.fill('#dbEvery','9999');p.locator('#dbEvery').blur()
     check(p.input_value('#dbEvery')=='720','interval is limited')
-    p.locator('.database-source summary').click()
+    check('自动' in p.locator('#dbSourceSelect option:checked').inner_text() and not p.locator('#dbSource').is_visible(),'several built-in sources, automatic by default')
+    p.evaluate("fail={};window.holdBook=true;void databases.updateBook('dmr')")
+    wait_ui(p,"!!window.finishBook")
+    send=lambda v:p.evaluate("v=>events['callbook-progress']({payload:{kind:'dmr',...v}})",v)
+    send({'stage':'connect','source':'jsDelivr 镜像','failed':'RadioID.net 速度过慢'})
+    check('RadioID.net 速度过慢' in p.locator('#db-dmr small').inner_text() and p.evaluate("$('db-dmr').querySelector('.database-progress').classList.contains('unknown')"),'a change of source is explained')
+    send({'stage':'download','source':'jsDelivr 镜像','bytes':8700000,'totalBytes':17400000,'speed':870000,'rows':160000,'totalRows':320000})
+    line=p.locator('#db-dmr small').inner_text()
+    check(all(x in line for x in ['8.7 MB / 17.4 MB','870 KB/s','160,000 / 约 320,000 条','约 10 秒']) and p.evaluate("$('db-dmr').querySelector('.database-progress i').style.width.startsWith('50')"),'progress, speed and totals · '+line)
+    if shots:p.locator('#databaseCard').screenshot(path=shots+'/database-progress.png')
+    p.evaluate("window.holdBook=false;finishBook()")
+    wait_ui(p,"!$('dbUpdateAll').disabled")
+    check('新增 12 · 修改 3' in p.locator('#db-dmr small').inner_text(),'result names what changed')
+    p.evaluate("window.finishBook=null;window.holdBook=true;calls.length=0;void databases.updateAll()")
+    wait_ui(p,"!!window.finishBook")
+    check('2 / 3' in p.locator('#dbUpdateAll').inner_text(),'overall step')
+    p.locator('#db-dmr button').click()
+    wait_ui(p,"!$('dbUpdateAll').disabled")
+    check(p.evaluate("calls.some(c=>c[0]==='callbook_cancel')&&!calls.some(c=>c[1]==='nxdn')") and '已取消' in p.locator('#db-dmr small').inner_text(),'cancelling stops the rest and keeps the data')
+    p.evaluate("window.holdBook=false")
+    p.select_option('#dbSourceSelect','custom')
     p.fill('#dbSource','ftp://bad');p.locator('#dbSource').blur()
     check(p.input_value('#dbSource')=='','invalid source rejected')
     p.fill('#dbSource','https://example.org/ids');p.locator('#dbSource').blur()
@@ -170,9 +192,9 @@ def speaking_card(b,shots):
 
 def access_path(b,shots):
     p=page(b,extra="""
-      const bmBase=window.__TAURI__.core.invoke;window.feed=null;window.asked=[];
+      const bmBase=window.__TAURI__.core.invoke;window.feed=null;window.link='listening';window.asked=[];
       window.__TAURI__.core.invoke=async(n,a)=>{
-        if(n==='bm_access'){asked.push([a.sourceId,a.destinationId]);return feed;}
+        if(n==='bm_access'){asked.push([a.sourceId,a.destinationId]);return {state:link,access:feed};}
         if(n==='bm_device')return {460501:{callsign:'BR5AA',hardware:'Hytera RD980',firmware:'A8.05',city:'Fuzhou'},
           461591002:{callsign:'BG5WLW',hardware:'MMDVM_WavePilot',firmware:'20261213',city:''}}[a.id]||{callsign:'',hardware:'',firmware:'',city:''};
         return bmBase(n,a);
@@ -186,16 +208,36 @@ def access_path(b,shots):
     check(p.locator('#peerAccess').inner_text()=='正在查询…','lookup in progress')
     p.evaluate("feed={contextId:460501,linkName:'Hytera Multi-Site Connect',linkCall:''}")
     wait_ui(p,"$('peerAccess').textContent==='中继 BR5AA · 460501 · Hytera RD980 A8.05 · Fuzhou'")
-    check(p.evaluate("activeQsoSegment.access.includes('BR5AA')&&asked.every(a=>a[0]===4600023&&a[1]===46001)"),'repeater identified and logged')
+    check(p.evaluate("activeQsoSegment.access.includes('BR5AA')&&asked.some(a=>a[0]===4600023&&a[1]===46001)&&!asked.some(a=>a[0]===4600021)"),'repeater identified and logged')
     if shots:p.locator('.live-remote-card').screenshot(path=shots+'/access.png')
     p.evaluate("()=>{feed={contextId:461591002,linkName:'MMDVM Host',linkCall:'BG5WLW'};rx(4600024,'d',123456702)}")
     wait_ui(p,"$('peerAccess').textContent==='WavePilot 直连 BG5WLW · 461591002 · MMDVM_WavePilot 20261213'")
     p.evaluate("()=>{feed={contextId:460777701,linkName:'MMDVM Host',linkCall:'BH4XX'};rx(4600025,'e',123456702)}")
     wait_ui(p,"$('peerAccess').textContent==='热点 BH4XX · 460777701 · MMDVM Host'")
     check(True,'hotspot and WavePilot client distinguished')
-    p.evaluate("()=>{const n=asked.length;$('accessToggle').click();window.n=n;rx(4600026,'f',123456702)}")
-    p.wait_for_timeout(200)
-    check(p.evaluate('asked.length===n&&!state.accessLookup'),'lookup can be switched off')
+    # No call may leave the card searching for ever.
+    p.evaluate("()=>{feed=null;rx(4600031,'x1',123456702);}");p.wait_for_timeout(100)
+    p.evaluate("()=>{window.endedAt=Date.now();handleLink({token:linkToken,event:'end',data:{sourceId:4600031,streamId:'x1'}})}")
+    check(p.evaluate("!activeQsoSegment"),'call is over')
+    wait_ui(p,"$('peerAccess').textContent==='BrandMeister 未提供'")
+    n=p.evaluate("Date.now()-endedAt<4900&&asked.filter(a=>a[0]===4600031).length");p.wait_for_timeout(1800)
+    check(n and p.evaluate('asked.filter(a=>a[0]===4600031).length')==n,'lookup ends seconds after the call and stays ended')
+    p.evaluate("()=>{link='connecting';rx(4600032,'x2',123456702);}")
+    wait_ui(p,"$('peerAccess').textContent==='正在连接 BrandMeister…'")
+    p.evaluate("link='failed'");wait_ui(p,"$('peerAccess').textContent.startsWith('查询失败')")
+    check(True,'an unreachable network is named')
+    # The next speaker does not cancel the answer for the one before.
+    p.evaluate("()=>{link='listening';window.first=activeQsoSegment;rx(4600033,'x3',123456702);feed={contextId:460501,linkName:'',linkCall:''};}")
+    wait_ui(p,"first.access?.includes('BR5AA')&&activeQsoSegment.access?.includes('BR5AA')")
+    p.evaluate("()=>{feed=null;rx(4600034,'x4',123456702);showRadioFields(first);}")
+    check('BR5AA' in p.locator('#peerAccess').inner_text(),'picking an earlier station shows its own result')
+    p.evaluate("showRadioFields(activeQsoSegment)")
+    check(p.locator('#peerAccess').inner_text()=='正在查询…','and back again')
+    wait_long=p.evaluate("new Promise(done=>setTimeout(()=>done($('peerAccess').textContent),9800))")
+    check(wait_long=='暂未查到','a long call without data does not claim to be searching')
+    p.evaluate("()=>{const n=asked.length;$('accessToggle').click();rx(4600026,'f',123456702)}")
+    p.wait_for_timeout(4800);p.evaluate("window.n=asked.length");p.wait_for_timeout(1600)
+    check(p.evaluate('asked.length===n&&!asked.some(a=>a[0]===4600026)&&!state.accessLookup'),'lookup can be switched off')
     p.evaluate("""()=>{const at={sourceId:4600027,streamId:'g',lat:24.51,lon:117.65,accuracyMeters:20};
       rx(4600027,'g',1);handleLink({token:linkToken,event:'position',data:at});handleLink({token:linkToken,event:'end',data:{sourceId:4600027,streamId:'g'}});
       lastFixes.get('4600027').at-=7*60000;recentStations.delete('4600027');rx(4600027,'h',1);}""")
@@ -215,12 +257,57 @@ def own_report(b,shots):
     check('位置共享已关闭' in p.locator('#remoteGpsDisplay').inner_text() and p.evaluate("logs.system.some(x=>x.message.includes('未附带位置'))"),'a missing position is explained')
     p.evaluate("()=>{const send="+send+";send('tx-end');capture=null;navigate('accounts');}")
     if shots:p.locator('.account-main-card').screenshot(path=shots+'/alias.png')
-    p.fill('#aliasText','我的别名');p.locator('#aliasText').blur()
+    check(p.locator('#aliasPreview').inner_text()=='对方将看到：T3STE Tester' and p.locator('#aliasText').is_hidden(),'preview of the default alias')
+    p.select_option('#aliasStyle','note');p.fill('#aliasNote','应急通信');p.locator('#aliasNote').blur()
+    check(p.evaluate("txAlias()==='T3STE 应急通信 Tester'&&state.aliasStyle==='note'"),'callsign, note and name')
+    p.evaluate("()=>{$('accountCallsign').value='BG5WLW';state.identityName='Stephen';paintAlias();}")
+    check(p.evaluate("txAlias()==='BG5WLW 应急通信 Stephen'") and p.locator('#aliasCount').inner_text()=='27 / 27 字节','six letter callsign, four characters and a seven letter name just fit')
+    if shots:p.locator('.account-main-card').screenshot(path=shots+'/alias.png')
+    p.evaluate("()=>{state.identityName='Stephen Dai';paintAlias();}")
+    check(p.evaluate("txAlias()==='BG5WLW 应急通信 Stephen'") and '超出部分不发送' in p.locator('#aliasCount').inner_text(),'a long name is shortened by whole words')
+    p.evaluate("()=>{$('accountCallsign').value='T3STE';state.identityName='Tester';}")
+    p.select_option('#aliasStyle','custom');p.fill('#aliasText','我的别名');p.locator('#aliasText').blur()
     check(p.evaluate("txAlias()==='我的别名'"),'custom alias')
     p.locator('#aliasToggle').click()
     check(p.evaluate("txAlias()===''&&!state.aliasEnabled"),'alias can be switched off')
     p.evaluate("navigate('location')")
     if shots:p.locator('.location-source-card').screenshot(path=shots+'/location.png')
+    p.close()
+
+def update_proxy(b,shots):
+    p=page(b,extra="""
+      const base=window.__TAURI__.core.invoke;window.routes=[];window.places=[];window.probe=[{name:'RadioID',ms:210,error:null},{name:'jsDelivr',ms:95,error:null},{name:'GitHub',ms:null,error:'超时'}];
+      window.__TAURI__.core.invoke=async(n,a)=>{
+        if(n==='update_proxy'){routes.push(a.route);if(a.route.host==='bad')throw '代理地址无效';return;}
+        if(n==='update_proxy_test')return probe;
+        if(n==='update_places'){places.push(a);throw 'offline';}
+        return base(n,a);
+      };""")
+    check(p.evaluate("routes.length===1&&routes[0].mode==='direct'&&!updateProxy.active"),'direct by default, sent at start')
+    p.evaluate("navigate('about')");p.locator('.app-update-card [data-proxy-open]').click()
+    check(p.locator('#proxyCard').is_visible() and p.locator('#proxyHost').is_hidden(),'reached from the software update')
+    p.select_option('#proxyMode','http')
+    check(p.evaluate("routes.length===1&&state.proxyMode==='direct'") and '填写地址和端口' in p.locator('#proxyResult').inner_text(),'incomplete settings change nothing')
+    p.fill('#proxyHost','socks5://127.0.0.1:7890');p.locator('#proxyHost').blur()
+    wait_ui(p,"routes.length===2")
+    check(p.evaluate("JSON.stringify(routes[1])==='{\"mode\":\"socks5\",\"host\":\"127.0.0.1\",\"port\":7890,\"user\":\"\"}'") and p.locator('#proxyState').inner_text()=='SOCKS5 代理 · 127.0.0.1:7890','pasted address fills the form')
+    p.fill('#proxyUser','me');p.locator('#proxyUser').blur();p.fill('#proxyPassword','topsecret');p.locator('#proxyPassword').blur()
+    wait_ui(p,"storage.credentials.proxy&&!$('proxyPassword').value")
+    check(p.evaluate("!JSON.stringify([state,logs,routes]).includes('topsecret')&&!storage.getItem('wavepilot-app-full').includes('topsecret')"),'password is stored encrypted only')
+    p.locator('#proxyTest').click();wait_ui(p,"$('proxyResult').textContent.includes('GitHub 超时')")
+    check('RadioID 210 毫秒' in p.locator('#proxyResult').inner_text(),'test names each server')
+    if shots:p.locator('#proxyCard').screenshot(path=shots+'/proxy.png')
+    p.evaluate("probe=[{name:'RadioID',ms:null,error:'连接失败'}]");p.locator('#proxyTest').click()
+    wait_ui(p,"$('proxyResult').textContent.includes('请检查代理地址')&&$('proxyResult').dataset.error==='true'")
+    p.locator('#updateGeoData').evaluate('e=>e.click()');wait_ui(p,"places.length>0")
+    check(p.evaluate("places[0].name==='manifest.json'"),'place data uses the proxy as well')
+    p.fill('#proxyHost','bad');p.locator('#proxyHost').blur();wait_ui(p,"$('proxyResult').textContent==='代理地址无效'")
+    check(p.evaluate("state.proxyHost==='127.0.0.1'"),'a refused address is not kept')
+    p.set_viewport_size({'width':360,'height':780})
+    check(p.evaluate("document.documentElement.scrollWidth<=innerWidth+1&&[...$('proxyCard').querySelectorAll('button,input,select')].every(e=>e.getBoundingClientRect().right<=innerWidth)"),'proxy card fits a phone')
+    if shots:p.locator('#proxyCard').screenshot(path=shots+'/proxy-phone.png')
+    p.select_option('#proxyMode','direct');wait_ui(p,"state.proxyMode==='direct'")
+    check(p.evaluate("routes.at(-1).mode==='direct'&&!updateProxy.active&&state.proxyHost==='127.0.0.1'"),'back to direct keeps the address for later')
     p.close()
 
 def portable_microphone(b):
@@ -261,6 +348,6 @@ if __name__=='__main__':
     shots=os.getenv('SHOTS')
     with sync_playwright() as pw:
         b=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        updates(b,shots);callers(b);unlocated_stations(b);speaking_card(b,shots);access_path(b,shots);own_report(b,shots);portable_microphone(b)
+        updates(b,shots);callers(b);unlocated_stations(b);speaking_card(b,shots);access_path(b,shots);own_report(b,shots);update_proxy(b,shots);portable_microphone(b)
         check(not issues,'no uncaught errors')
         b.close()

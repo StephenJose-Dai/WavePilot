@@ -119,7 +119,7 @@ pub async fn plugin_backup(
             }
         }
     }
-    let client = reqwest::Client::builder()
+    let client = crate::proxy::client().await?
         .https_only(true)
         .timeout(Duration::from_secs(8))
         .user_agent("WavePilot")

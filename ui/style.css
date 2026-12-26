@@ -1446,6 +1446,15 @@ html,body{touch-action:pan-x pan-y}
 .tx-position-state{color:var(--mint)}
 .tx-position-state[data-blocked="true"]{color:var(--orange)}
 .alias-settings{display:grid;gap:8px;margin-top:14px;max-width:520px}
+.alias-preview{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg2);overflow-wrap:anywhere}
+.alias-preview b{color:var(--mint);font-weight:600}
+.alias-settings .field[hidden],.proxy-card [hidden]{display:none}
+.proxy-card{margin-bottom:16px}
+.proxy-card .inline-actions{margin-top:14px}
+.proxy-card .rig-help{margin-bottom:0}
+#proxyResult[data-error="true"]{color:var(--orange)}
+html[data-theme="light"] #proxyResult[data-error="true"]{color:#9a5a00}
+.proxy-link{justify-self:start;padding-left:0}
 .alias-settings small{color:var(--muted);line-height:1.5}
 html[data-theme="light"] .tx-position-state[data-blocked="true"],html[data-theme="light"] .database-row.failed small{color:#9a5a00}
 
@@ -1467,3 +1476,10 @@ html[data-theme="light"] .tx-position-state[data-blocked="true"],html[data-theme
 .qso-talk-item .talk-export{margin:6px 0 2px;justify-self:start}
 .rig-extra{margin-top:14px}
 .rig-advanced>.check-field{margin-top:12px}
+.database-progress{position:relative;height:6px;margin-top:9px;border-radius:3px;overflow:hidden;background:var(--panel3)}
+.database-progress i{display:block;height:100%;width:0;border-radius:3px;background:var(--mint);transition:width .25s linear}
+.database-progress.unknown i{width:30%;animation:database-wait 1.4s ease-in-out infinite alternate}
+@keyframes database-wait{from{margin-left:0}to{margin-left:70%}}
+@media (prefers-reduced-motion:reduce){.database-progress.unknown i{animation:none;width:100%;opacity:.4}}
+.database-row>div:first-child{flex:1;min-width:0}
+.database-row small{font-variant-numeric:tabular-nums}

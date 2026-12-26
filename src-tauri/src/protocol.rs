@@ -758,7 +758,7 @@ pub fn run_audio(
                     emit(if info.get("talkerAlias").is_some() { "alias" } else { "position" }, info);
                 }
                 if play_audio {
-                    if let Some(pcm) = audio.listen(&packet) { emit("pcm", json!({"samples":pcm})); }
+                    for pcm in audio.listen(&packet).unwrap_or_default() { emit("pcm", json!({"samples":pcm})); }
                 }
             }
             if $finish {
