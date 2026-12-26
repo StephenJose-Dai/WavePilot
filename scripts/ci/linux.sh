@@ -13,7 +13,7 @@ export DEBIAN_FRONTEND=noninteractive
 # Resolve target packages independently. The host Python and gobject-introspection
 # cannot be co-installed with their foreign-architecture counterparts.
 native=$(dpkg --print-architecture)
-libs=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev)
+libs=(libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev libxdo-dev libasound2-dev)
 host=(ca-certificates curl build-essential pkg-config rpm perl python3 file)
 apt-get -o Acquire::Retries=4 update -qq
 if [[ "$native" == "$deb" ]]; then
@@ -94,7 +94,7 @@ Package: wavepilot
 Version: $version
 Architecture: $deb
 Maintainer: WavePilot <StephenJose-Dai@users.noreply.github.com>
-Depends: libc6 (>= 2.36), libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, libdbus-1-3, libxdo3, libsecret-1-0, default-dbus-session-bus | dbus-session-bus
+Depends: libc6 (>= 2.36), libwebkit2gtk-4.1-0, libgtk-3-0, libayatana-appindicator3-1, libdbus-1-3, libxdo3, libsecret-1-0, libasound2t64 | libasound2, default-dbus-session-bus | dbus-session-bus
 Recommends: gnome-keyring
 Description: WavePilot digital amateur radio client
 EOF

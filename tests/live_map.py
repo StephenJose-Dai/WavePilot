@@ -237,7 +237,7 @@ def station_reports(b):
         wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
         check(p.evaluate("""mapRemotePosition?.source==='登记地估算'&&
           $('mapRemoteRegion').textContent.includes('Beijing · Beijing · China')&&
-          $('remoteGpsDisplay').textContent==='未收到实时位置'&&pending.length===1&&
+          $('remoteGpsDisplay').textContent==='尚未收到对方 GPS'&&pending.length===1&&
           pending[0].a.lon===amapPosition(mapRemotePosition)[0]"""),
           'no valid report preserves complete registered address')
         p.evaluate("""()=>{
@@ -497,7 +497,7 @@ def host_only(b):
     check(p.evaluate("""!mapOwnPosition&&mapRemotePosition.lat>45&&mapRemotePosition.lat<46&&
         $('mapRemoteRegion').textContent.includes('哈尔滨')&&
         $('mapRemoteRegion').textContent.includes('Harbin Heilongjiang · Heilongjiang Jilin Liaoning · China')&&
-        !$('stationRoster').textContent.includes('估算')&&!$('stationMapMarkers').textContent.includes('城市估算')&&$('remoteGpsDisplay').textContent==='未收到实时位置'&&
+        !$('stationRoster').textContent.includes('估算')&&!$('stationMapMarkers').textContent.includes('城市估算')&&$('remoteGpsDisplay').textContent==='尚未收到对方 GPS'&&
         $('stationMapMarkers').childElementCount===1&&qsoSegments[0].remoteFix.includes('WGS84')"""),
           'Harbin registered after RX end appears with no host fix and no GPS mislabelling')
     check(p.evaluate("""registeredQuery('Fuzhou · Zhejiang Fujian Jiangxi · China').ambiguous&&

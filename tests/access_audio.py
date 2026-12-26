@@ -6,7 +6,7 @@ from ui import app_url, new, root, stub, wait_ui, sync_playwright, issues
 def exercise(browser,platform,width,tmp,writer):
     p=new(browser,width,900)
     p.add_init_script('('+stub+')({ready:false,auto:false,login:false});window.variant="'+platform+'";'+"""
-    window.systemMic=false;window.disk=false;window.requests=0;window.micCaptures=0;window.calls=[];
+    window.systemMic=false;window.micAnswer='prompt';window.disk=false;window.requests=0;window.micCaptures=0;window.calls=[];
     navigator.mediaDevices.getUserMedia=()=>{micCaptures++;throw Error('unexpected capture')};
     const cmd=window.__TAURI__.core.invoke;
     if(variant.startsWith('android'))window.WaveAccess={postMessage(s){
@@ -23,7 +23,7 @@ def exercise(browser,platform,width,tmp,writer):
         if(n==='device_access'){
           if(a.kind==='location')return {source:'Windows Wi-Fi',timestamp:Date.now(),coords:{latitude:24,longitude:119,accuracy:9}};
           if(a.request){systemMic=true;requests++}
-          return systemMic?'granted':'prompt';
+          return systemMic?'granted':micAnswer;
         }
         if(n==='check_storage')return {data:true,recording:disk,directory:disk?'Recordings/':'',error:disk?'':'read only'};
         if(n==='record_pcm'){calls.push(a);return 'Recordings/'+a.name+'.wav'}
@@ -89,7 +89,13 @@ def exercise(browser,platform,width,tmp,writer):
             assert wav.readframes(frames)==struct.pack('<h',value)*frames
     assert p.evaluate('!micCaptures')
     if platform=='windows':
-        p.evaluate("systemMic=false;recheckOnResume()")
+        # A portable copy has no consent entry for its path. An undecided answer is
+        # not a revocation and must not throw an approved session back to the gate.
+        for answer in ('prompt','unknown'):
+            p.evaluate("v=>{systemMic=false;micAnswer=v;recheckOnResume()}",answer)
+            p.wait_for_timeout(250)
+            assert p.evaluate("connected&&!$('gpsGate').classList.contains('visible')&&!accessRefused"),answer
+        p.evaluate("micAnswer='denied';recheckOnResume()")
         wait_ui(p,"$('gpsGate').classList.contains('visible')&&!connected")
     p.close()
     print('PASS',platform,'gate, storage refusal, input policy, RX/TX PCM -> WAV',flush=True)

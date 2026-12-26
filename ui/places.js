@@ -226,6 +226,35 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     const world=code==='CN'&&!offline?{code,city:address,state:allowed.size===1?[...allowed][0]:'',country:'中国'}:null;
     return {address:queryText,offline,world};
   }
+  // The province is certain, the city is missing or ambiguous.
+  const capitals={Anhui:'合肥市',Fujian:'福州市',Gansu:'兰州市',Guangdong:'广州市',Guangxi:'南宁市',Guizhou:'贵阳市',
+    Hainan:'海口市',Hebei:'石家庄市',Heilongjiang:'哈尔滨市',Henan:'郑州市',Hubei:'武汉市',Hunan:'长沙市',
+    'Inner Mongolia':'呼和浩特市',Jiangsu:'南京市',Jiangxi:'南昌市',Jilin:'长春市',Liaoning:'沈阳市',Ningxia:'银川市',
+    Qinghai:'西宁市',Shaanxi:'西安市',Shandong:'济南市',Shanxi:'太原市',Sichuan:'成都市',Tibet:'拉萨市',
+    Xinjiang:'乌鲁木齐市',Yunnan:'昆明市',Zhejiang:'杭州市',Beijing:'北京市',Shanghai:'上海市',Tianjin:'天津市',Chongqing:'重庆市'};
+  function province(qth){
+    const fields=String(qth||'').normalize('NFKC').split(/[·,;、|/]+/).map(s=>s.trim()).filter(Boolean);
+    const country=fields.length>1?countries.get(compact(fields.at(-1))):'';
+    if(country&&country!=='CN')return;
+    const found=new Set(fields.map(s=>provinceKeys.get(compact(s))).filter(Boolean));
+    if(found.size!==1)return;
+    return capital([...found][0],'（仅省级）');
+  }
+  function capital(name,note){
+    const row=registeredPlaces.find(r=>r[1]===name&&r[4].split('|').some(v=>v===capitals[name]||v+'市'===capitals[name]));
+    if(row)return {lon:row[2],lat:row[3],label:provinces[name]+note};
+  }
+  // 业余无线电台呼号编制和核发要求: area number, then the first suffix letter.
+  // Relays (R) follow the same table. Taiwan prefixes are not part of it.
+  const callAreas={1:'A-X Beijing',2:'A-H Heilongjiang|I-P Jilin|Q-X Liaoning',3:'A-F Tianjin|G-L Inner Mongolia|M-R Hebei|S-X Shanxi',
+    4:'A-H Shanghai|I-P Shandong|Q-X Jiangsu',5:'A-H Zhejiang|I-P Jiangxi|Q-X Fujian',6:'A-H Anhui|I-P Henan|Q-X Hubei',
+    7:'A-H Hunan|I-P Guangdong|Q-X Guangxi|Y-Z Hainan',8:'A-F Sichuan|G-L Chongqing|M-R Guizhou|S-X Yunnan',
+    9:'A-F Shaanxi|G-L Gansu|M-R Ningxia|S-X Qinghai',0:'A-F Xinjiang|G-L Tibet'};
+  function byCallsign(value){
+    const m=/^B[A-IKLR]([0-9])([A-Z])[A-Z]{1,2}(?=$|[^A-Z0-9])/.exec(String(value||'').trim().toUpperCase());
+    const area=m&&callAreas[m[1]].split('|').find(s=>m[2]>=s[0]&&m[2]<=s[2]);
+    return area?capital(area.slice(4),'（按呼号归属）'):undefined;
+  }
   // Representative points are a temporary label only, never a replacement for
   // the coordinates reported by the station or an authoritative reverse result.
   function nearby(p,domesticOnly=false){
@@ -249,7 +278,7 @@ function buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPin
     if(!label)return '';
     return best<30000?label+'附近':'距'+label+'约'+Math.round(best/1000)+'公里';
   }
-  return {query,nearby};
+  return {query,nearby,province,byCallsign};
 }
 let stationPlaces=buildStationPlaces({registeredPlaces,cityAliases,adminAreas,districtPinyin,
   placeVariants,countryAliases,countryNames,localityCells,localityBlocks,names:bundledGeo.names});

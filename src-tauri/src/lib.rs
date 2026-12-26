@@ -14,6 +14,13 @@ mod access_apple;
 async fn device_access(app: tauri::AppHandle, webview: tauri::WebviewWindow, kind: String, request: bool) -> Result<serde_json::Value, String> {
     #[cfg(windows)]
     if kind == "web-mic" && request { return access_windows::allow_web_mic(webview).await; }
+    // Asks the audio service itself. Portable copies have no recorded consent
+    // for their current path, so the capability API alone is inconclusive.
+    #[cfg(windows)]
+    if kind == "mic-probe" && request {
+        return tauri::async_runtime::spawn_blocking(|| serde_json::json!(microphone::probe()))
+            .await.map_err(|_| "unavailable".to_owned());
+    }
     #[cfg(not(windows))]
     let _ = webview;
     #[cfg(windows)]
@@ -54,6 +61,10 @@ async fn device_access(app: tauri::AppHandle, webview: tauri::WebviewWindow, kin
 }
 
 mod recordings;
+mod callbook;
+mod modem;
+mod rig;
+mod bm;
 mod plugins;
 mod storage;
 use serde::Serialize;
@@ -564,6 +575,10 @@ pub fn run() {
             exports::export_chunk, updates::app_update_info, updates::check_app_update, updates::prepare_app_update, updates::cancel_app_update, updates::install_app_update,
             tianditu::tdt_tile,tianditu::tdt_region,tianditu::tdt_registered,
             device_access,recordings::check_storage,recordings::record_pcm,amap::amap_registered,sync_hosts, amap::amap_region, amap::amap_static, public_ip::get_public_ip, get_network_info, get_device_resources,
+            modem::modem_ports, modem::modem_start, modem::modem_stop, modem::modem_update, modem::modem_interrupt,
+            rig::rig_devices, rig::rig_start, rig::rig_stop, rig::rig_update, rig::rig_action,
+            bm::bm_access, bm::bm_device,
+            callbook::callbook_status, callbook::callbook_update, callbook::callbook_lookup,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
             plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::start_link, link::stop_link, link::store_secret

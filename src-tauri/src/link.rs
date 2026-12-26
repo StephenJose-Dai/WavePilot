@@ -154,6 +154,14 @@ pub fn start_link(
             let background = crate::android_audio::Speaker::open(&app.config().identifier);
             let emit = |event: &str, data: serde_json::Value| {
                 if !stop.load(Ordering::Acquire) {
+                    match event {
+                        "online" => {
+                            if data["dmrAudio"] == true { crate::rig::online(mic.clone()); }
+                            crate::modem::online(mic.clone(), &config.mode, &config.callsign);
+                        }
+                        "pcm" => crate::rig::speech(&data["samples"]),
+                        _ => {}
+                    }
                     #[cfg(target_os = "android")]
                     let data = {
                         let mut data = data;
@@ -171,6 +179,8 @@ pub fn start_link(
             };
             let result = secret(&config, password)
                 .and_then(|pw| protocol::run_audio(&config, &pw, &stop, Some(&mic), emit));
+            crate::rig::offline(&mic);
+            crate::modem::offline(&mic);
             if let Err(message) = result {
                 emit("offline", serde_json::json!({"message":message}));
             }
@@ -222,6 +232,9 @@ pub fn dmr_pcm(
         .input
         .clone();
     let mut writer = input.lock().map_err(|_| "音频队列不可用")?;
+    if !pcm.is_empty() {
+        crate::rig::microphone();
+    }
     writer.position = position;
     writer.push(pcm, slot, private)
 }

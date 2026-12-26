@@ -72,6 +72,36 @@ fn enumerate() -> WinResult<serde_json::Value> {
     Ok(serde_json::Value::Array(items))
 }
 
+/// Prepares the default capture endpoint without starting it, so no sound is
+/// read. Windows applies the microphone privacy setting at this point, for the
+/// executable that is actually running, wherever it has been unpacked.
+pub fn probe() -> &'static str {
+    fn open() -> WinResult<()> {
+        let _com = Apartment::init()?;
+        unsafe {
+            let api: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+            let device = api.GetDefaultAudioEndpoint(eCapture, eConsole)?;
+            let audio: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+            let format = audio.GetMixFormat()?;
+            let ready = audio.Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2_000_000, 0, format, None);
+            CoTaskMemFree(Some(format.cast()));
+            ready
+        }
+    }
+    let (tx, rx) = mpsc::channel();
+    // A per-app system prompt may hold the call until the user answers.
+    std::thread::spawn(move || tx.send(open()));
+    match rx.recv_timeout(Duration::from_secs(90)) {
+        Ok(Ok(())) => "granted",
+        Ok(Err(e)) => match e.code().0 as u32 {
+            0x80070005 => "denied",
+            0x80070490 => "nodevice", // ERROR_NOT_FOUND: no capture endpoint
+            _ => "unknown",
+        },
+        Err(_) => "unknown",
+    }
+}
+
 type Reply = mpsc::Sender<Result<Vec<i16>, String>>;
 struct Active {
     id: String,

@@ -29,7 +29,7 @@ class ReleaseTests(unittest.TestCase):
         manifest=(ci/'linglong.yaml.in').read_text()
         self.assertIn('base: org.deepin.base/25.2.2',manifest)
         depends=manifest.split('    depends:',1)[1].split('build: |',1)[0]
-        for package in ('libwebkit2gtk-4.1-0','libjavascriptcoregtk-4.1-0','libsoup-3.0-0'):
+        for package in ('libwebkit2gtk-4.1-0','libjavascriptcoregtk-4.1-0','libsoup-3.0-0','libasound2-dev'):
             self.assertIn('      - '+package,depends.splitlines())
         self.assertIn('command -v apt',manifest)
         self.assertNotIn('--skip-check',(ci/'linglong-build.sh').read_text())

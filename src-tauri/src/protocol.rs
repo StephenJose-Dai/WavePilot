@@ -32,6 +32,9 @@ pub struct Config {
     pub iax_user: String,
     #[serde(default)]
     pub profile_url: String,
+    // DMR Talker Alias sent with each transmission. Empty disables it.
+    #[serde(default)]
+    pub alias: String,
 }
 
 fn field(text: &str, n: usize) -> Vec<u8> {
@@ -739,7 +742,8 @@ pub fn run_audio(
         (s, p)
     };
     let live = c.mode == "DMR" && input.is_some();
-    if live {
+    let relayed = dmr_audio::relay::modes::supported(&c.mode) && input.is_some();
+    if live || relayed {
         s.set_read_timeout(Some(Duration::from_millis(10)))
             .map_err(|e| e.to_string())?;
     }
@@ -764,7 +768,7 @@ pub fn run_audio(
             }
         }};
     }
-    let mut status = json!({"dmrAudio": live});
+    let mut status = json!({"dmrAudio": live, "relay": live || relayed});
     if c.mode == "DMR" {
         if let Ok(addr) = s.peer_addr() {
             status["endpoint"] = json!(addr.to_string());
@@ -802,6 +806,10 @@ pub fn run_audio(
             }
             if live {
                 audio.pump(&s, c, input.unwrap(), &mut emit)?;
+                audio.relay(&s, c, input.unwrap(), &mut emit)?;
+            }
+            if relayed {
+                audio.relay_other(&s, c, input.unwrap(), &mut emit)?;
             }
             let n = match read_datagram(&s, &mut buf) {
                 Ok(n) => n,
@@ -832,8 +840,15 @@ pub fn run_audio(
             {
                 return Err("服务器已断开连接".into());
             }
+            if relayed {
+                if let Some(r) = input.unwrap().lock().map_err(|_| "音频队列异常")?.relay.as_mut() { r.network(b); }
+            }
             if let Some((meta, end)) = headers.read(&c.mode, b, active.as_ref()) {
                 last = Instant::now();
+                if live {
+                    // The handheld selects by talkgroup itself, as with any hotspot.
+                    if let Some(r) = input.unwrap().lock().map_err(|_| "音频队列异常")?.relay.as_mut() { r.network(b); }
+                }
                 let play=live && (meta["destinationId"].as_u64()==c.target.parse::<u64>().ok() ||
                     (meta["callType"]=="Private" && meta["destinationId"].as_u64()==c.dmr_id.parse::<u64>().ok()));
                 // A DMR sequence counter changes on every packet, even within one talkspurt.
@@ -900,7 +915,7 @@ pub fn run_audio(
     if let Some(old) = active {
         emit("end", old);
     }
-    let _ = audio.stop(&s);
+    let _ = audio.finish(&s, c);
     let _ = send(&s, &p.bye);
     result
 }
@@ -928,6 +943,7 @@ mod tests {
             auth: "bm".into(),
             iax_user: "test".into(),
             profile_url: "https://www.qrz.com".into(),
+            alias: String::new(),
         };
         (server, c)
     }

@@ -206,6 +206,8 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
 #[tauri::command]
 pub async fn shell_action(app: AppHandle, action: String) -> Result<bool, String> {
     if action == "quit" {
+        crate::rig::stop();
+        crate::modem::stop();
         app.exit(0);
         return Ok(false);
     }

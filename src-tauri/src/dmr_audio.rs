@@ -1,5 +1,7 @@
 // ETSI TS 102 361: group/private voice, 3 x 20 ms frames per DMRD packet.
 use super::*;
+#[path = "relay.rs"]
+pub mod relay;
 
 // Restore order before decoding: the vocoder carries state across DMR bursts.
 #[derive(Default)]
@@ -59,6 +61,8 @@ use std::{collections::VecDeque, sync::Mutex};
 #[derive(Default)]
 pub struct Input {
     pub position: Option<[f64; 3]>,
+    /// Set while a radio modem is attached.
+    pub relay: Option<relay::Relay>,
     queue: VecDeque<Vec<i16>>,
     pub slot: u8,
     pub private: bool,
@@ -163,12 +167,27 @@ fn linear(n: u8, rows: &[u32]) -> u64 {
         .filter(|(i, _)| n & (1 << i) != 0)
         .fold(0, |a, (_, b)| a ^ *b as u64)
 }
-fn control(lc: &[u8], cc: u8, end: bool) -> Vec<u8> {
+const H13: [u16; 4] = [0b110101100, 0b111010110, 0b111101011, 0b101011001];
+fn checksum(lc: &[u8]) -> [u8; 3] {
     let mut rs = [0; 3];
     for &b in lc {
         let f = b ^ rs[0];
         rs = [rs[1] ^ gf(f, 14), rs[2] ^ gf(f, 56), gf(f, 64)];
     }
+    rs
+}
+// Colour code and fragment position around the embedded data of burst n.
+fn quality(n: usize, cc: u8) -> Vec<u8> {
+    bits(
+        linear(
+            cc * 8 + [0, 1, 3, 3, 2, 0][n],
+            &[0x273, 0x4e5, 0x9c9, 0x11e2, 0x21b7, 0x411e, 0x804f],
+        ),
+        16,
+    )
+}
+fn control(lc: &[u8], cc: u8, end: bool) -> Vec<u8> {
+    let rs = checksum(lc);
     let mut raw = vec![0; 3];
     raw.extend(unpack(lc));
     raw.extend(unpack(&rs.map(|x| x ^ if end { 0x99 } else { 0x96 })));
@@ -180,13 +199,7 @@ fn control(lc: &[u8], cc: u8, end: bool) -> Vec<u8> {
     matrix.resize(196, 0);
     for col in 1..=15 {
         let column: Vec<_> = (0..9).map(|r| matrix[col + r * 15]).collect();
-        for (j, p) in parity(
-            &column,
-            &[0b110101100, 0b111010110, 0b111101011, 0b101011001],
-        )
-        .into_iter()
-        .enumerate()
-        {
+        for (j, p) in parity(&column, &H13).into_iter().enumerate() {
             matrix[col + 15 * (9 + j)] = p;
         }
     }
@@ -228,52 +241,198 @@ fn embedded(lc: &[u8]) -> Vec<u8> {
     }
     (0..128).map(|i| table[i % 8 * 16 + i / 8]).collect()
 }
+// Decode an embedded LC with the error correction it was sent with. A radio link
+// flips bits and the Internet loses packets. Either used to discard the block.
+// One missing fragment removes four adjacent columns. Every row is a codeword of
+// the extended Hamming (16,11,4) code, which determines them. The remaining row
+// check, the column parity and the checksum then reject a wrong reconstruction.
+fn recover(parts: &[Option<Vec<u8>>; 4]) -> Option<Vec<u8>> {
+    let lost: Vec<usize> = (0..4).filter(|&i| parts[i].is_none()).collect();
+    if lost.len() > 1 {
+        return None;
+    }
+    let mut table = [[0u8; 16]; 8];
+    for (i, part) in parts.iter().enumerate() {
+        for (k, bit) in part.iter().flatten().enumerate() {
+            let at = i * 32 + k;
+            table[at % 8][at / 8] = *bit;
+        }
+    }
+    let valid = |row: &[u8; 16]| {
+        parity(&row[..11], &H15) == row[11..15] && row.iter().fold(0, |x, y| x ^ y) == 0
+    };
+    let mut broken = vec![];
+    for (r, row) in table[..7].iter_mut().enumerate() {
+        if let Some(&part) = lost.first() {
+            let received = *row;
+            let mut fits = (0..16u8).filter_map(|v| {
+                let mut trial = received;
+                for k in 0..4 {
+                    trial[part * 4 + k] = (v >> k) & 1;
+                }
+                valid(&trial).then_some(trial)
+            });
+            *row = fits.next()?;
+            if fits.next().is_some() {
+                return None;
+            }
+        } else if !valid(row) {
+            // Distance four: at most one position can repair a single error.
+            match (0..16).find(|&i| {
+                let mut trial = *row;
+                trial[i] ^= 1;
+                valid(&trial)
+            }) {
+                Some(i) => row[i] ^= 1,
+                None => broken.push(r),
+            }
+        }
+    }
+    let columns: Vec<u8> = (0..16)
+        .map(|c| table[..7].iter().fold(0, |x, row| x ^ row[c]))
+        .collect();
+    let known = |c: usize| lost.first().is_none_or(|part| c / 4 != *part);
+    match broken[..] {
+        [] => {
+            // The parity row may carry errors of its own. With a fragment missing
+            // there is too little redundancy left to allow any.
+            let allowed = if lost.is_empty() { 2 } else { 0 };
+            if (0..16).filter(|&c| known(c) && columns[c] != table[7][c]).count() > allowed {
+                return None;
+            }
+        }
+        // Two errors in one row are located by the columns.
+        [r] => {
+            if (0..16).filter(|&c| columns[c] != table[7][c]).count() != 2 {
+                return None;
+            }
+            for c in 0..16 {
+                table[r][c] ^= columns[c] ^ table[7][c];
+            }
+            if !valid(&table[r]) {
+                return None;
+            }
+        }
+        _ => return None,
+    }
+    let mut raw: Vec<u8> = table[..7].iter().flat_map(|row| row[..11].to_vec()).collect();
+    let mut sum = 0;
+    for i in (0..5).rev() {
+        sum |= (raw.remove(32 + i * 11) as u64) << (4 - i);
+    }
+    let lc = bytes(&raw);
+    (lc.iter().map(|&x| x as u64).sum::<u64>() % 31 == sum).then_some(lc)
+}
 // ETSI TS 102 361-2 GPS Info LC. One complete block per superframe.
 fn gps_lc([lat, lon, accuracy]: [f64; 3]) -> Option<[u8; 9]> {
     if !(-90.0..90.0).contains(&lat)
         || !(-180.0..180.0).contains(&lon)
-        || !(accuracy > 0. && accuracy <= 1000.)
+        || !(accuracy > 0. && accuracy <= 200000.)
     {
         return None;
     }
     let scale = 16777216. / 180.;
     let x = ((lon * scale) as i32 as u64) & 0x1ffffff;
     let y = ((lat * scale) as i32 as u64) & 0xffffff;
-    let error = [2., 20., 200., 2000.].iter().position(|&v| accuracy < v)? as u64;
+    let error = [2., 20., 200., 2000., 20000., 200001.].iter().position(|&v| accuracy < v)? as u64;
     let mut lc = [0u8; 9];
     lc[0] = 8;
     lc[1..].copy_from_slice(&((error << 49) | (x << 24) | y).to_be_bytes());
     Some(lc)
 }
+// Talker Alias blocks for the transmitter (FLCO 4..=7). Plain ASCII uses the
+// ISO 8-bit format understood by most radios, anything else uses UTF-8.
+// Both carry at most 27 bytes. Never cut a character in half.
+fn alias_lc(text: &str) -> Vec<[u8; 9]> {
+    let mut clean = String::new();
+    for c in text.trim().chars().filter(|c| !c.is_control()) {
+        if clean.len() + c.len_utf8() > 27 {
+            break;
+        }
+        clean.push(c);
+    }
+    let clean = clean.trim_end();
+    if clean.is_empty() {
+        return Vec::new();
+    }
+    let format = if clean.is_ascii() { 1u8 } else { 2 };
+    let mut body = vec![(format << 6) | ((clean.len() as u8) << 1)];
+    body.extend_from_slice(clean.as_bytes());
+    body.chunks(7)
+        .enumerate()
+        .map(|(i, part)| {
+            let mut lc = [0u8; 9];
+            lc[0] = 4 + i as u8;
+            lc[2..2 + part.len()].copy_from_slice(part);
+            lc
+        })
+        .collect()
+}
+fn alias_text(blocks: &[[u8; 9]]) -> Option<String> {
+    let mut reader = TalkerAlias::default();
+    blocks.iter().find_map(|lc| reader.accept(lc))
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Embedded {
+    Voice,
+    Position,
+    Alias(usize),
+}
+// One complete embedded LC per 360 ms superframe. The voice LC comes back
+// regularly so that receivers can still join late.
+fn schedule(alias_blocks: usize) -> Vec<Embedded> {
+    let mut plan = vec![Embedded::Voice, Embedded::Position];
+    for i in 0..alias_blocks {
+        if i == 2 {
+            plan.push(Embedded::Voice);
+        }
+        plan.push(Embedded::Alias(i));
+    }
+    while plan.len() < 8 {
+        plan.push(Embedded::Voice);
+    }
+    // A second position per round halves the wait after a lost one.
+    let spare = if plan[5] == Embedded::Voice { 5 } else { 7 };
+    plan[spare] = Embedded::Position;
+    plan
+}
 #[derive(Default)]
 pub struct GpsReader {
     alias: TalkerAlias,
     key: Vec<u8>,
-    parts: Vec<u8>,
+    last: usize,
+    parts: [Option<Vec<u8>>; 4],
 }
 // ETSI TS 102 361-2 §7.2.18/19. Length is in code units, not display characters.
 // The header has 49 payload bits. Up to three continuation blocks add 56 each.
 #[derive(Default)]
 struct TalkerAlias {
-    body: Vec<u8>,
+    blocks: [Option<[u8; 7]>; 4],
 }
 impl TalkerAlias {
+    // Blocks repeat for the whole call. Keep what has arrived, so that one lost
+    // block is filled in by the next round.
     fn accept(&mut self, lc: &[u8]) -> Option<String> {
-        if lc[0] == 4 {
-            self.body.clear();
-        } else if !(5..=7).contains(&lc[0]) || self.body.len() != (lc[0] - 4) as usize * 7 {
-            self.body.clear();
-            return None;
+        let i = (lc[0] as usize).checked_sub(4).filter(|i| *i < 4)?;
+        let block: [u8; 7] = lc[2..9].try_into().ok()?;
+        if self.blocks[i].is_some_and(|old| old != block) {
+            self.blocks = Default::default();
         }
-        self.body.extend_from_slice(&lc[2..9]);
-        let format = self.body[0] >> 6;
-        let units = (self.body[0] as usize >> 1) & 31;
+        self.blocks[i] = Some(block);
+        let head = self.blocks[0]?;
+        let format = head[0] >> 6;
+        let units = (head[0] as usize >> 1) & 31;
         let width = [7, 8, 8, 16][format as usize];
         let start = if format == 0 { 7 } else { 8 };
-        if units == 0 || start + width * units > self.body.len() * 8 {
+        let needed = (start + width * units).div_ceil(56);
+        if units == 0 || needed > 4 {
             return None;
         }
-        let body = std::mem::take(&mut self.body);
+        let mut body = Vec::with_capacity(28);
+        for part in &self.blocks[..needed] {
+            body.extend_from_slice(part.as_ref()?);
+        }
+        self.blocks = Default::default();
         let text: String = match format {
             0 => unpack(&body)[7..7 + 7 * units].chunks_exact(7)
                 .map(|bits| bits.iter().fold(0u8, |v, bit| (v << 1) | *bit) as char).collect(),
@@ -287,40 +446,33 @@ impl TalkerAlias {
     }
 }
 impl GpsReader {
+    fn finish(&mut self) -> Option<Vec<u8>> {
+        recover(&std::mem::take(&mut self.parts))
+    }
     pub fn read(&mut self, b: &[u8]) -> Option<Value> {
         if b.len() < 53 || !b.starts_with(b"DMRD") {
             return None;
         }
         let n = (b[15] & 63) as usize;
-        if n == 1 {
-            let key = [&b[5..15], &b[16..20]].concat();
-            if self.key != key { self.alias.body.clear(); }
-            self.key = key;
-            self.parts.clear();
+        let key = [&b[5..15], &b[16..20]].concat();
+        if self.key != key {
+            *self = Self { key, ..Default::default() };
         }
-        if !(1..=4).contains(&n)
-            || self.parts.len() != (n - 1) * 32
-            || !self.key.starts_with(&b[5..15])
-            || !self.key.ends_with(&b[16..20])
-        {
-            return None;
+        // The four fragments sit in bursts 1..=4. Burst 4 completes the set. If it
+        // was lost, any later burst does.
+        let mut lc = None;
+        if !(1..=4).contains(&n) || n <= self.last {
+            lc = self.finish();
         }
-        self.parts.extend_from_slice(&unpack(&b[20..53])[116..148]);
-        if n != 4 {
-            return None;
+        self.last = 0;
+        if (1..=4).contains(&n) {
+            self.parts[n - 1] = Some(unpack(&b[20..53])[116..148].to_vec());
+            self.last = n;
+            if n == 4 {
+                lc = self.finish();
+            }
         }
-        let mut raw: Vec<u8> = (0..7)
-            .flat_map(|row| (0..11).map(move |col| row + col * 8))
-            .map(|i| self.parts[i])
-            .collect();
-        for i in (0..5).rev() {
-            raw.remove(32 + i * 11);
-        }
-        let lc = bytes(&raw);
-        if lc[1] != 0 || embedded(&lc) != self.parts {
-            self.alias.body.clear();
-            return None;
-        }
+        let lc = lc.filter(|lc| lc[1] == 0)?;
         if (4..=7).contains(&lc[0]) {
             let alias = self.alias.accept(&lc)?;
             return Some(json!({"sourceId":id24(&b[5..8]),
@@ -348,8 +500,12 @@ impl GpsReader {
     }
 }
 struct Stream {
-    position: Option<[u8; 9]>,
-    cycle: u8,
+    // Embedded LC of the current superframe. None repeats the voice LC.
+    extra: Option<[u8; 9]>,
+    carries: Embedded,
+    alias: Vec<[u8; 9]>,
+    plan: Vec<Embedded>,
+    cycle: usize,
     header: [u8; 20],
     lc: [u8; 9],
     cc: u8,
@@ -374,9 +530,13 @@ impl Stream {
         lc[0] = if private { 3 } else { 0 };
         lc[3..6].copy_from_slice(&header[8..11]);
         lc[6..].copy_from_slice(&header[5..8]);
+        let alias = alias_lc(&c.alias);
         Self {
             header,
-            position: None,
+            extra: None,
+            carries: Embedded::Voice,
+            plan: schedule(alias.len()),
+            alias,
             cycle: 0,
             lc,
             cc: c.cc,
@@ -384,6 +544,16 @@ impl Stream {
             phase: 0,
             encoder: codec(),
         }
+    }
+    fn superframe(&mut self, position: Option<[f64; 3]>) {
+        let item = self.plan[self.cycle];
+        self.cycle = (self.cycle + 1) % self.plan.len();
+        self.extra = match item {
+            Embedded::Voice => None,
+            Embedded::Position => position.and_then(gps_lc),
+            Embedded::Alias(i) => Some(self.alias[i]),
+        };
+        self.carries = if self.extra.is_some() { item } else { Embedded::Voice };
     }
     fn packet(&mut self, flags: u8, data: Vec<u8>) -> Vec<u8> {
         let mut h = self.header;
@@ -408,14 +578,8 @@ impl Stream {
         let middle = if n == 0 {
             bits(0x755fd7df75f7, 48)
         } else {
-            let qr = bits(
-                linear(
-                    self.cc * 8 + [0, 1, 3, 3, 2, 0][n],
-                    &[0x273, 0x4e5, 0x9c9, 0x11e2, 0x21b7, 0x411e, 0x804f],
-                ),
-                16,
-            );
-            let mut frag = embedded(self.position.as_ref().unwrap_or(&self.lc));
+            let qr = quality(n, self.cc);
+            let mut frag = embedded(self.extra.as_ref().unwrap_or(&self.lc));
             frag.resize(160, 0);
             [&qr[..8], &frag[32 * (n - 1)..32 * n], &qr[8..]].concat()
         };
@@ -427,6 +591,8 @@ pub struct Audio {
     tx: Option<Stream>,
     next: Instant,
     rx: Option<(u32, Vocoder)>,
+    up: relay::Uplink,
+    other: relay::modes::Uplink,
 }
 impl Audio {
     pub fn new() -> Self {
@@ -434,7 +600,96 @@ impl Audio {
             tx: None,
             next: Instant::now(),
             rx: None,
+            up: Default::default(),
+            other: Default::default(),
         }
+    }
+    /// Closes whatever is on the air when the link goes down.
+    pub fn finish(&mut self, s: &UdpSocket, c: &Config) -> Result<(), String> {
+        if let Some(relay::Sent::End(p)) = self.up.end(c) {
+            send(s, &p)?;
+        }
+        for step in self.other.end(c) {
+            if let relay::modes::Step::Send(p) = step { send(s, &p)?; }
+        }
+        self.stop(s)
+    }
+    /// The same for C4FM and D-STAR, where only a modem can talk.
+    pub fn relay_other(&mut self, s: &UdpSocket, c: &Config, input: &Mutex<Input>, emit: &mut impl FnMut(&str, Value)) -> Result<(), String> {
+        use relay::modes::Step;
+        let now = Instant::now();
+        let mut steps = vec![];
+        match input.lock().map_err(|_| "音频队列异常")?.relay.as_mut() {
+            None => steps.extend(self.other.end(c)),
+            Some(r) => {
+                let bursts = std::mem::take(&mut r.up);
+                if std::mem::take(&mut r.interrupt) || (!r.transmit && self.other.active()) { steps.extend(self.other.interrupt(c)); }
+                if r.transmit {
+                    for b in bursts {
+                        if let relay::Burst::Other(command, data) = b { steps.extend(self.other.frame(command, &data, c, r.limit, now)); }
+                    }
+                }
+                steps.extend(self.other.idle(c, now));
+            }
+        }
+        for step in steps {
+            match step {
+                Step::Start(meta) => emit("tx", meta),
+                Step::Send(p) => send(s, &p)?,
+                Step::End => emit("tx-end", json!({})),
+            }
+        }
+        Ok(())
+    }
+    /// Forwards what the handheld sent through the modem.
+    pub fn relay(
+        &mut self,
+        s: &UdpSocket,
+        c: &Config,
+        input: &Mutex<Input>,
+        emit: &mut impl FnMut(&str, Value),
+    ) -> Result<(), String> {
+        let now = Instant::now();
+        let mut out = vec![];
+        {
+            let mut guard = input.lock().map_err(|_| "音频队列异常")?;
+            match guard.relay.as_mut() {
+                None => out.extend(self.up.end(c)),
+                Some(r) => {
+                    let bursts = std::mem::take(&mut r.up);
+                    let (slot, limit) = (r.slot, r.limit);
+                    (self.up.locate, self.up.position) = (r.locate, r.position);
+                    if std::mem::take(&mut r.interrupt) || (!r.transmit && self.up.active()) {
+                        out.extend(self.up.interrupt(c));
+                    }
+                    // The PC microphone has priority once it is on the air.
+                    if r.transmit && self.tx.is_none() {
+                        for b in bursts { out.extend(self.up.burst(b, c, slot, limit, now)); }
+                    }
+                    out.extend(self.up.idle(c, now));
+                }
+            }
+        }
+        for sent in out {
+            match sent {
+                relay::Sent::Start(p) => {
+                    send(s, &p)?;
+                    let mut meta = voice("DMR", &p).unwrap().0;
+                    meta["rf"] = json!(true);
+                    emit("tx", meta);
+                }
+                relay::Sent::Voice(p, pcm) => {
+                    send(s, &p)?;
+                    emit("tx-pcm", json!({"samples":pcm}));
+                }
+                relay::Sent::End(p) => {
+                    send(s, &p)?;
+                    emit("tx-end", json!({}));
+                }
+                relay::Sent::Report(info) => emit("tx-report", info),
+            }
+        }
+        Ok(())
     }
     pub fn stop(&mut self, s: &UdpSocket) -> Result<(), String> {
         if let Some(mut tx) = self.tx.take() {
@@ -450,6 +705,11 @@ impl Audio {
         emit: &mut impl FnMut(&str, Value),
     ) -> Result<(), String> {
         let mut guard = input.lock().map_err(|_| "音频队列异常")?;
+        if self.up.active() {
+            guard.queue.clear();
+            guard.last = None;
+            return Ok(());
+        }
         if !guard
             .last
             .is_some_and(|t| t.elapsed() < Duration::from_millis(650))
@@ -482,15 +742,22 @@ impl Audio {
         } else if let Some(pcm) = pcm {
             let tx = self.tx.as_mut().unwrap();
             if tx.phase == 0 {
-                tx.position = if tx.cycle == 1 {
-                    position.and_then(gps_lc)
-                } else {
-                    None
-                };
-                tx.cycle = (tx.cycle + 1) % 8;
+                tx.superframe(position);
             }
+            let burst = tx.phase;
             let pkt = tx.speech(&pcm)?;
             send(s, &pkt)?;
+            // Report only what has actually left the socket. Burst 4 carries the
+            // last fragment of an embedded LC.
+            if burst == 4 {
+                match tx.carries {
+                    Embedded::Position => emit("tx-report", json!({"position":true})),
+                    Embedded::Alias(i) if i + 1 == tx.alias.len() => {
+                        emit("tx-report", json!({"talkerAlias":alias_text(&tx.alias)}))
+                    }
+                    _ => {}
+                }
+            }
             emit("tx-pcm",json!({"samples":pcm}));
             self.next = (self.next + Duration::from_millis(60))
                 .max(Instant::now() + Duration::from_millis(45));
@@ -501,7 +768,7 @@ impl Audio {
         self.rx = None;
     }
     pub fn listen(&mut self, b: &[u8]) -> Option<Vec<i16>> {
-        if b.len() < 53 || !b.starts_with(b"DMRD") || b[15] & 32 != 0 || self.tx.is_some() {
+        if b.len() < 53 || !b.starts_with(b"DMRD") || b[15] & 32 != 0 || self.tx.is_some() || self.up.active() {
             return None;
         }
         let stream = u32::from_be_bytes(b[16..20].try_into().ok()?);
@@ -543,7 +810,7 @@ mod tests {
     fn embedded_gps() {
         let (_, c) = super::super::tests::setup("DMR");
         let mut stream = Stream::new(&c, 2, false);
-        stream.position = gps_lc([25.128, -118.5, 12.]);
+        stream.extra = gps_lc([25.128, -118.5, 12.]);
         let mut reader = GpsReader::default();
         for n in 0..5 {
             let packet = stream.speech(&[0; 480]).unwrap();
@@ -556,6 +823,145 @@ mod tests {
             } else {
                 assert!(p.is_none());
             }
+        }
+    }
+    #[test]
+    fn transmitted_alias_and_position_reach_the_other_client() {
+        for (alias, heard) in [
+            ("BG5WLW Stephen", "BG5WLW Stephen"),
+            ("BG5WLW 戴戴", "BG5WLW 戴戴"),
+            // 27 bytes at most, without half a character.
+            ("BG5WLW 福建省漳州市芗城区电台", "BG5WLW 福建省漳州市"),
+            ("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0"),
+            ("A", "A"),
+            ("", ""),
+        ] {
+            let (_, mut c) = super::super::tests::setup("DMR");
+            c.alias = alias.into();
+            let mut tx = Stream::new(&c, 2, false);
+            let mut reader = GpsReader::default();
+            let (mut names, mut fixes, mut voice) = (vec![], 0, 0);
+            for _ in 0..tx.plan.len() {
+                tx.superframe(Some([24.51, 117.65, 85.]));
+                voice += (tx.carries == Embedded::Voice) as usize;
+                for _ in 0..6 {
+                    let packet = tx.speech(&[0; 480]).unwrap();
+                    if let Some(v) = reader.read(&packet) {
+                        if let Some(name) = v["talkerAlias"].as_str() {
+                            names.push(name.to_owned());
+                        } else {
+                            assert!((v["lat"].as_f64().unwrap() - 24.51).abs() < 0.00002);
+                            assert!((v["lon"].as_f64().unwrap() - 117.65).abs() < 0.00002);
+                            fixes += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(fixes, 2);
+            assert!(voice >= 2, "late entry needs the voice LC");
+            if heard.is_empty() {
+                assert!(names.is_empty());
+            } else {
+                assert_eq!(names, [heard]);
+                assert_eq!(alias_text(&tx.alias).as_deref(), Some(heard));
+            }
+        }
+        // Coarse fixes keep their error class, so receivers can label them.
+        for (accuracy, class) in [(1., 2), (600., 2000), (15000., 20000), (200000., 200000)] {
+            let (_, c) = super::super::tests::setup("DMR");
+            let mut tx = Stream::new(&c, 1, false);
+            tx.extra = gps_lc([24.5, 117.6, accuracy]);
+            let mut reader = GpsReader::default();
+            let fix = (0..6).filter_map(|_| reader.read(&tx.speech(&[0; 480]).unwrap())).next().unwrap();
+            assert_eq!(fix["accuracyMeters"], class);
+        }
+        assert!(gps_lc([24.5, 117.6, 300000.]).is_none());
+    }
+    #[test]
+    fn reports_follow_the_packets_that_were_sent() {
+        let (server, mut c) = super::super::tests::setup("DMR");
+        c.alias = "T3STE Tester".into();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(server.local_addr().unwrap()).unwrap();
+        let mic = Mutex::new(Input::default());
+        let mut tx = Audio::new();
+        let mut reports = vec![];
+        let mut run = |frames: usize, position: Option<[f64; 3]>| {
+            reports.clear();
+            for n in 0..=frames {
+                let mut input = mic.lock().unwrap();
+                input.position = position;
+                input.push(vec![0; 480], 2, false).unwrap();
+                drop(input);
+                tx.next = Instant::now();
+                tx.pump(&socket, &c, &mic, &mut |name, v| {
+                    if name == "tx-report" { reports.push((n, v)); }
+                }).unwrap();
+            }
+            mic.lock().unwrap().push(vec![], 2, false).unwrap();
+            tx.pump(&socket, &c, &mic, &mut |_, _| {}).unwrap();
+            reports.clone()
+        };
+        let sent = run(26, Some([24.5, 117.6, 50.]));
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].1, json!({"position":true}));
+        assert_eq!(sent[1].1, json!({"talkerAlias":"T3STE Tester"}));
+        // No fix, no claim. A call shorter than the alias does not claim it either.
+        assert!(run(14, None).is_empty());
+    }
+    #[test]
+    fn embedded_reports_survive_bit_errors_and_a_lost_packet() {
+        let lc = gps_lc([24.51, 117.65, 85.]).unwrap();
+        let coded = embedded(&lc);
+        let split = |c: &[u8]| -> [Option<Vec<u8>>; 4] { std::array::from_fn(|i| Some(c[i * 32..][..32].to_vec())) };
+        assert_eq!(recover(&split(&coded)).unwrap(), lc);
+        for a in 0..128 {
+            for b in 0..128 {
+                let mut c = coded.clone();
+                c[a] ^= 1;
+                if a != b { c[b] ^= 1; }
+                assert_eq!(recover(&split(&c)).as_deref(), Some(&lc[..]), "{a} {b}");
+            }
+        }
+        for lost in 0..4 {
+            let mut parts = split(&coded);
+            parts[lost] = None;
+            assert_eq!(recover(&parts).as_deref(), Some(&lc[..]), "lost {lost}");
+            parts[(lost + 1) % 4] = None;
+            assert!(recover(&parts).is_none());
+        }
+        // Noise must not turn into a position.
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut bit = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 40) as u8 & 1 };
+        let mut wrong = 0;
+        for i in 0..200_000 {
+            let mut parts: [Option<Vec<u8>>; 4] = std::array::from_fn(|_| Some((0..32).map(|_| bit()).collect()));
+            if i % 2 == 0 { parts[i / 2 % 4] = None; }
+            wrong += recover(&parts).is_some() as usize;
+        }
+        assert!(wrong == 0, "{wrong} false reports");
+    }
+    #[test]
+    fn one_lost_packet_per_round_still_reports() {
+        let (_, mut c) = super::super::tests::setup("DMR");
+        c.alias = "T3STE Tester".into();
+        for lost in 0..6 {
+            let mut tx = Stream::new(&c, 2, false);
+            let mut reader = GpsReader::default();
+            let (mut fixes, mut names) = (0, 0);
+            for _ in 0..8 {
+                tx.superframe(Some([24.51, 117.65, 85.]));
+                for burst in 0..6 {
+                    let packet = tx.speech(&[0; 480]).unwrap();
+                    if burst == lost { continue; }
+                    match reader.read(&packet) {
+                        Some(v) if v.get("talkerAlias").is_some() => names += 1,
+                        Some(_) => fixes += 1,
+                        None => {}
+                    }
+                }
+            }
+            assert!(fixes >= 1 && names == 1, "burst {lost}: {fixes} fixes, {names} names");
         }
     }
     #[test]
@@ -579,6 +985,8 @@ mod tests {
         let last = [5,0,b' ',b'T',b'o',b'm',0,0,0];
         assert!(read(first, 1).is_none());
         assert!(read(last, 2).is_none());
+        // The second block of this stream has already been heard.
+        assert_eq!(read(first, 2).unwrap()["talkerAlias"], "BV1ABC Tom");
         assert!(read(first, 2).is_none());
         assert_eq!(read(last, 2).unwrap()["talkerAlias"], "BV1ABC Tom");
         assert!(read(last, 2).is_none());
@@ -591,7 +999,8 @@ mod tests {
         let read = |lc: [u8; 9], corrupt: bool| {
             let mut reader = GpsReader::default();
             let mut coded = embedded(&lc);
-            if corrupt { coded[17] ^= 1; }
+            // Two errors in each of two rows are beyond the code.
+            if corrupt { for i in [0, 8, 1, 9] { coded[i] ^= 1; } }
             let mut result = None;
             for (i, part) in coded.chunks_exact(32).enumerate() {
                 let mut packet = [0; 55];

@@ -92,20 +92,38 @@ async function webMicState(){
   lastMicPermission=item;
   item.onchange=()=>{
     if(item.state==='denied'&&!micRequest)denyAccess('麦克风权限已被系统拒绝');
-    else if(item.state!=='granted'&&!micRequest)revokeMic();
+    else if(item.state!=='granted'&&!micRequest&&!(shell.os==='windows'&&micAgreed()))revokeMic();
     if(currentPage==='permissions')refreshAccess();
   };
   return item.state;
 }
+const micAgreed=()=>storage.getItem('wp-mic-consent')==='1';
+// Only an explicit refusal may close an approved session. Windows keeps desktop
+// consent per executable path, so a portable copy can report "undecided" or
+// nothing at all although recording is allowed. Those answers are settled by
+// opening the device: here on request, otherwise by the next transmission.
 async function windowsMic(request){
-  const os=await bounded(invoke('device_access',{kind:'mic',request}),request?95000:4000);
-  if(os!=='granted')return os;
-  const browser=await webMicState();
-  if(!request){
-    if(browser==='denied')return 'webDenied';
-    if(browser!=='granted'||storage.getItem('wp-mic-consent')!=='1')return 'prompt';
-    return 'granted';
+  const agreed=micAgreed();
+  const os=await bounded(invoke('device_access',{kind:'mic',request}),request?95000:4000).catch(()=>'unknown');
+  if(os==='denied')return os;
+  if(os!=='granted'){
+    if(!request&&!agreed)return 'prompt';
+    if(request){
+      const probe=await bounded(invoke('device_access',{kind:'mic-probe',request:true}),95000).catch(()=>'unknown');
+      if(probe==='denied')return 'prompt';
+    }
   }
+  if(!request){
+    if(!agreed)return await webMicState()==='denied'?'webDenied':'prompt';
+    let browser=await webMicState().catch(()=>'unknown');
+    if(browser!=='granted'){
+      // The WebView2 profile lost the saved permission. Restore the user's choice.
+      await bounded(invoke('device_access',{kind:'web-mic',request:true}),10000).catch(()=>{});
+      browser=await webMicState().catch(()=>'unknown');
+    }
+    return browser==='denied'?'webDenied':'granted';
+  }
+  const browser=await webMicState();
   // The caller has just accepted the app's explicit microphone-only dialog.
   if(browser!=='granted'){
     await bounded(invoke('device_access',{kind:'web-mic',request:true}),10000);
@@ -395,7 +413,7 @@ function hostWarning(reason){
     clearInterval(ipRefreshTimer);ipRefreshTimer=null;
     window.removeEventListener('online',refreshIpFallback);
     state.gpsLat=state.gpsLon=gpsAccuracy=gpsUpdatedAt=mapOwnPosition=lastGpsBroadcast=null;
-    state.gpsMode='';fixTimestamp=0;mapAutoFit=true;clearAddress();resetMap();
+    state.gpsMode='';fixTimestamp=fixConfirmedAt=0;mapAutoFit=true;clearAddress();resetMap();
   }
   if(reason)verifiedHostSource='';
   hostStatus=reason;

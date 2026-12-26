@@ -1,6 +1,6 @@
 'use strict';
 // Only the native DMR worker can acknowledge a transmission.
-let dmrReady=false, capture=null, speaker=null, cursor=0;
+let relayReady=false,dmrReady=false, capture=null, speaker=null, cursor=0;
 let inputProblem='',inputSerial=0,speakerFound=false,selectedRedirect='';
 $('captureDevice').addEventListener('change',()=>{
   selectedRedirect=$('captureDevice').selectedOptions[0]?.dataset.redirected==='1'?$('captureDevice').value:'';
@@ -143,8 +143,11 @@ function measureLevel(samples,scale=1){
   return Math.min(1,Math.sqrt(sum/samples.length)*scale*3);
 }
 function paintDmr(){
+  // Loaded after this file, which paints once while the page is being set up.
+  const rigRunning=!!window.rigGateway?.running;
+  window.rigGateway?.paint();window.modemGateway?.paint();
   $('micStatus').textContent=(capture?.stream||capture?.nativeLive)?'采音中':'未采音';
-  $('audioPermissionStatus').textContent=(capture?.stream||capture?.nativeLive)?'正在发射采音':'仅点击开始发射时采音';
+  $('audioPermissionStatus').textContent=(capture?.stream||capture?.nativeLive)?'正在发射采音':rigRunning?'手台热点正在监听所选输入':'仅点击开始发射时采音';
   const b=$('pttButton'),ready=connected&&dmrReady&&!quitting;
   const active=!!capture||transmitting;
   const enabled=ready&&$('swtxToggle').checked;
@@ -153,7 +156,7 @@ function paintDmr(){
   b.querySelector('small').textContent=active?'STOP TX':enabled?'CLICK TO TRANSMIT':'PTT';
   $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':inputProblem?'检查输入':'可以发射';
   $('pttInstructionStart').textContent=active?'再次点击结束发射':!connected?'请先连接 DMR 节点':!dmrReady?'此协议仅支持监听':!enabled?'请打开高级参数中的 SWTX':'点击开始发射';
-  $('pttInstructionStop').textContent=active?'收起窗口将停止发射':ready?(inputProblem||'使用所选麦克风和内置声码器'):'';
+  $('pttInstructionStop').textContent=capture?.rf?'手台正在讲话':active?'收起窗口将停止发射':ready?(inputProblem||'使用所选麦克风和内置声码器'):'';
   if(ready){
     $('sessionStateLabel').textContent=transmitting?'正在发射':'已连接 · DMR';
     $('voiceStateText').textContent=transmitting?'本机发射':$('swrxToggle').checked?'DMR 语音接收':'SWRX 已关闭';
@@ -258,6 +261,9 @@ function endCapture(){
   const c=capture;capture=null;txMeter=0;wakeWave();
   if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
   if(!c)return;
+  if(c.rf&&c.closed){paintDmr();return;}
+  if(c.modem)invoke('modem_interrupt').catch(()=>{});
+  else if(c.rf)invoke('rig_action',{op:'interrupt'}).catch(()=>{});
   if(c.frames)c.frames.length=0;
   if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
   c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
@@ -267,14 +273,49 @@ function endCapture(){
   paintDmr();
 }
 function closeDmr(){
-  dmrReady=false;endCapture();resetPlayback();rxNode=null;openingRx=false;resumingRx=null;speaker?.close().catch(()=>{});speaker=null;cursor=0;
+  dmrReady=relayReady=false;endCapture();resetPlayback();rxNode=null;openingRx=false;resumingRx=null;speaker?.close().catch(()=>{});speaker=null;cursor=0;
+}
+// A desktop rarely moves, and Windows may keep returning the same fix for minutes.
+const positionLifetime=()=>shell.desktop?600000:120000;
+// Why the next transmission cannot carry a position. Empty means it will.
+function positionBlock(){
+  if(!$('locationBroadcastToggle').checked)return '位置共享已关闭';
+  if(hostStatus)return '等待主机定位';
+  if(waitingForFix||!state.gpsMode||![state.gpsLat,state.gpsLon].every(Number.isFinite)||
+    Math.abs(state.gpsLat)>90||Math.abs(state.gpsLon)>180)return '尚未取得定位';
+  if(coarseFix()){
+    if(!$('shareCoarseToggle').checked)return '仅有大致位置，未开启共享';
+    if(state.gpsMode==='ip')return '';
+  }
+  if(!(gpsAccuracy>0))return '尚未取得定位';
+  const age=fixAge();
+  return age>=-5000&&age<=positionLifetime()?'':'定位已过期，正在重新获取';
 }
 function txPosition(){
-  const age=Date.now()-fixTimestamp;
-  if(!$('locationBroadcastToggle').checked||waitingForFix||hostStatus||state.gpsMode!=='system'||
-    ![state.gpsLat,state.gpsLon,gpsAccuracy,age].every(Number.isFinite)||
-    Math.abs(state.gpsLat)>90||Math.abs(state.gpsLon)>180||gpsAccuracy<=0||coarseFix()||age<0||age>30000)return null;
-  return [state.gpsLat,state.gpsLon,gpsAccuracy];
+  if(positionBlock())return null;
+  // An IP lookup has no error radius. Report the city-size class.
+  const radius=state.gpsMode==='ip'?50000:gpsAccuracy;
+  return [state.gpsLat,state.gpsLon,Math.min(200000,coarseFix()?Math.max(501,radius):radius)];
+}
+let lastPositionBlock='';
+function paintTxPosition(){
+  const reason=positionBlock();
+  $('txPositionState').textContent=reason?'发射时不会附带位置 · '+reason:'发射时附带'+(coarseFix()?'大致':'本机')+'位置 · '+fixQuality();
+  $('txPositionState').dataset.blocked=String(!!reason);
+}
+function notePositionBlock(){
+  const reason=positionBlock();
+  if(reason&&reason!==lastPositionBlock)addSystem('本次发射未附带位置 · '+reason,'WARN');
+  lastPositionBlock=reason;
+}
+// Registered callsign and name unless the operator has entered an own text.
+function txAlias(){
+  if(!$('aliasToggle').checked)return '';
+  return $('aliasText').value.trim()||[$('accountCallsign').value.trim().toUpperCase(),state.identityName].filter(Boolean).join(' ');
+}
+function paintAlias(){
+  $('aliasText').placeholder=[$('accountCallsign').value.trim().toUpperCase(),state.identityName].filter(Boolean).join(' ')||'呼号 姓名';
+  $('aliasText').disabled=!$('aliasToggle').checked;
 }
 // One IPC call in flight. A short WebView pause can deliver several 60 ms
 // frames together, even though the server and the selected CC are fine.
@@ -324,7 +365,7 @@ async function toggleDmr(){
   let c;
   try{
     c={frames:[],sending:false,args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
-    resetPlayback();capture=c;paintDmr();
+    resetPlayback();capture=c;paintDmr();freshenFix();
     if(androidDevice()){
       const status=await readMicrophoneStatus();
       if(c!==capture)return;
@@ -361,13 +402,23 @@ async function toggleDmr(){
     }
     const allowRemote=!!id&&id===selectedRedirect;
     if(id.startsWith('wasapi:')){await captureNative(c,id);return;}
-    const fallback=$('captureDevice').selectedOptions[0]?.dataset.fallback;
+    let fallback=$('captureDevice').selectedOptions[0]?.dataset.fallback;
     let stream;
     if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='play-and-record';}catch{}
     try{stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
       noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});}
     catch(e){
-      if(c===capture&&fallback&&['NotReadableError','NotFoundError','OverconstrainedError'].includes(e.name)){
+      if(shell.os==='windows'&&e.name==='NotAllowedError'){
+        // Windows judges the WebView2 process separately from WavePilot.
+        // Record from WavePilot itself before calling this a refusal.
+        if(!fallback){
+          const inputs=await bounded(winInput('list'),3500).catch(()=>[]);
+          fallback=(Array.isArray(inputs)?inputs:[]).find(d=>d.deviceId?.startsWith('wasapi:')&&!remoteAudio(d.label))?.deviceId;
+        }
+        if(c!==capture)return;
+        if(fallback)addSystem('WebView2 未能录音，改用 Windows 录音接口','WARN');
+      }
+      if(c===capture&&fallback&&['NotAllowedError','NotReadableError','NotFoundError','OverconstrainedError'].includes(e.name)){
         await captureNative(c,fallback);return;
       }
       throw e;
@@ -404,19 +455,18 @@ async function toggleDmr(){
     if(c!==capture)return;
     endCapture();
     const msg=({NotAllowedError:'录音访问被拒绝，请检查系统和应用权限',NotFoundError:'找不到输入设备，请检查麦克风连接及远程桌面声音设置',
-      NotReadableError:'无法打开输入设备，请检查设备占用或远程会话限制',OverconstrainedError:'所选麦克风不可用，请刷新音频设备'})[e.name]||errorText(e);
+      NotReadableError:'无法打开输入设备，请检查设备占用或远程会话限制',OverconstrainedError:'所选麦克风不可用，请刷新音频设备'})[e.name]||
+      (/0x80070005/i.test(errorText(e))?'Windows 拒绝了本程序的录音请求，请在 设置 → 隐私和安全性 → 麦克风 中允许桌面应用访问':errorText(e));
     addSystem('无法启动麦克风 · '+msg,'WARN');toast('无法启动麦克风 · '+msg,'error');
-    if(e.name==='NotAllowedError'&&shell.os==='windows'){
-      await storage.removeItem('wp-mic-consent').catch(()=>{});
-      showMicStatus('待授权');revokeMic();
-    }
+    // Stay connected. Reception still works, and sending the operator back to a
+    // permission page that already reads "allowed" cannot resolve this.
   }
 }
 $('pttButton').onclick=toggleDmr;
 $('swtxToggle').addEventListener('change',()=>{if(!$('swtxToggle').checked)stopTransmit();paintDmr();});
 $('swrxToggle').addEventListener('change',()=>{if(!$('swrxToggle').checked)resetPlayback();paintDmr();});
 document.addEventListener('pointerdown',()=>{if(dmrReady)resumeSpeaker(true);});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture)stopTransmit();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&capture&&!capture.rf)stopTransmit();});
 window.addEventListener('pagehide',endCapture);
 const seenDmr=new Map();
 function hearDmr(event,data){

@@ -161,7 +161,8 @@
                 <div class="operator-meta"><span>当前位置</span><b id="remoteAddressDisplay">等待接收</b></div>
                 <div class="operator-meta"><span>GPS 位置</span><b id="remoteGpsDisplay">等待对方上报</b></div>
                 <div id="remoteRoute" class="operator-route" hidden></div>
-                <div class="operator-meta"><span>对方设备</span><b id="peerModel">未上报</b></div><div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
+                <div class="operator-meta"><span>接入设备</span><b id="peerAccess">等待接收</b></div>
+                <div class="operator-meta"><span>电台型号</span><b id="peerModel">协议未提供</b></div><div class="operator-meta"><span>对方终端 IP</span><b id="remoteIpDisplay">协议未提供</b></div>
                 <div class="participant-roster">
                   <div class="participant-roster-head"><span id="participantRosterLabel">本次参与台站</span><b id="participantCount">0 位</b></div>
                   <div class="participant-mini-list" id="participantMiniList"><span class="participant-empty">连接后显示实际发言过的台站</span></div>
@@ -176,6 +177,8 @@
                 <div class="ptt-head"><div><span class="eyebrow">TRANSMIT</span><h3 id="pttTitle">发射控制</h3></div><span class="tx-ready" id="txReady">待命</span></div>
                 <div class="ptt-ring" id="pttRing"><button id="pttButton" disabled aria-pressed="false"><span class="ptt-symbol" aria-hidden="true"></span><b>暂未启用发射</b><small>RX METADATA</small></button></div>
                 <div class="ptt-instructions"><span id="pttInstructionStart">请先连接 DMR 节点</span><span id="pttInstructionStop"></span></div>
+                <div class="rig-console" id="modemConsole" hidden><span>数字手台</span><b id="modemConsoleText"></b></div>
+                <div class="rig-console" id="rigConsole" hidden><span>手台热点</span><b id="rigConsoleText"></b></div>
                 <div class="ptt-status-row"><span>录音状态</span><b id="recordState">已关闭</b></div>
               </div>
             </div>
@@ -296,6 +299,19 @@
     <section class="page" id="page-servers">
       <div class="page-intro"><div><span class="eyebrow">SERVER LIST</span><h2 id="serverPageHeading">服务器列表</h2><p>按协议管理服务器，支持官方目录同步、自定义地址和手动添加。</p></div><button class="primary-button" id="syncServers">↻ 同步当前协议</button></div>
       <div class="server-summary-grid"><div class="summary-card"><span>协议类型</span><b id="serverProtocolCount">10</b><small>全部支持的协议</small></div><div class="summary-card"><span>当前目录节点</span><b id="serverNodeCount">—</b><small id="serverNodeHint">等待载入节点</small></div><div class="summary-card"><span>目录来源</span><b id="serverSourceLabel">官方列表</b><small>可切换自定义服务器列表</small></div><div class="summary-card"><span>上次同步</span><b id="serverSyncTime">未同步</b><small>缓存与更新状态</small></div></div>
+      <div class="card database-card" id="databaseCard">
+        <div class="section-title"><div><span class="eyebrow">DATABASE UPDATE</span><h3>数据库更新</h3></div><button class="primary-button" id="dbUpdateAll">↻ 更新全部数据库</button></div>
+        <div class="database-list" aria-live="polite">
+          <div class="database-row" id="db-dmr"><div><b>DMR / P25 呼号库</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
+          <div class="database-row" id="db-nxdn"><div><b>NXDN 呼号库</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
+          <div class="database-row" id="db-hosts"><div><b>各协议服务器目录</b><small>正在读取</small></div><button class="secondary-button">更新</button></div>
+        </div>
+        <div class="database-auto">
+          <label class="quick-toggle"><span><b>自动更新</b><small id="dbAutoHint">关闭时仅在点击按钮后更新</small></span><input id="dbAuto" type="checkbox"><i></i></label>
+          <div class="database-every"><label for="dbEvery">间隔时间</label><input id="dbEvery" type="number" min="1" max="720" step="1" value="1"><select id="dbUnit" aria-label="间隔单位"><option value="hour">小时</option><option value="day">天</option></select></div>
+        </div>
+        <details class="database-source"><summary>呼号库来源</summary><label class="field"><span>自定义地址（留空使用 RadioID.net）</span><input id="dbSource" placeholder="https://example.com/ids" autocomplete="off" spellcheck="false"></label><p>从该地址读取 user.csv 和 nxdn.csv。YSF、FCS、M17 和 D-STAR 发言自带呼号，按呼号从同一份资料查询姓名和登记地。</p></details>
+      </div>
       <div class="card server-directory-card">
         <div class="directory-toolbar"><div class="protocol-tabs" id="serverProtocolTabs"><button class="selected" data-mode="DMR">DMR</button><button data-mode="M17">M17</button><button data-mode="YSF">YSF</button><button data-mode="FCS">FCS</button><button data-mode="P25">P25</button><button data-mode="NXDN">NXDN</button><button data-mode="REF">REF</button><button data-mode="XRF">XRF</button><button data-mode="DCS">DCS</button><button data-mode="IAX">IAX</button></div><div class="directory-actions"><input id="serverSearch" placeholder="搜索服务器名称或地址"><button class="secondary-button" id="addServerOpen">＋ 添加服务器</button></div></div>
         <div class="directory-source-row"><div><span class="source-dot"></span><span id="directorySourceText">服务器列表 · 等待同步</span></div><button class="text-button" id="sourceSettingsOpen">目录来源设置</button></div>
@@ -315,7 +331,7 @@
 
     <!-- QSO LOGS -->
     <section class="page" id="page-qso">
-      <div class="page-intro"><div><span class="eyebrow">QSO HISTORY</span><h2>通联记录</h2><p>会话显示最近一次发言，详情保留每段 RX / TX 的 SrcID、DestID、GWID 和 Info。</p></div><div class="export-actions"><select id="qsoExportFormat" aria-label="导出格式"><option value="csv">CSV</option><option value="xls">XLS</option><option value="xlsx">XLSX</option></select><button class="secondary-button" id="exportQso">⇩ 导出</button></div></div>
+      <div class="page-intro"><div><span class="eyebrow">QSO HISTORY</span><h2>通联记录</h2><p>会话显示最近一次发言，详情保留每段 RX / TX 的 SrcID、DestID、GWID 和 Info。</p></div><div class="export-actions"><select id="qsoExportFormat" aria-label="导出格式"><option value="csv">CSV</option><option value="xls">XLS</option><option value="xlsx">XLSX</option></select><button class="secondary-button" id="exportQso">⇩ 导出全部</button></div></div>
       <p class="export-result" hidden role="status" id="qsoExportResult"></p>
       <div class="server-summary-grid"><div class="summary-card"><span>通联会话</span><b id="qsoTotal">3</b><small>一次连接 / 通话组会话计一条</small></div><div class="summary-card"><span>累计通联时长</span><b id="qsoDuration">00:18:42</b><small>会话总时长</small></div><div class="summary-card"><span>发言明细</span><b id="qsoSegmentsTotal">10</b><small>TX / RX 独立发言段</small></div><div class="summary-card"><span>参与台站</span><b id="qsoParticipantsTotal">5</b><small>按会话去重统计</small></div></div>
       <div class="card">
@@ -360,7 +376,7 @@
               <small id="radioidSaved" role="status"></small>
               <button type="button" class="text-button" id="radioidRemove" hidden>删除已存凭据</button>
             </div>
-            <small class="identity-source-note" id="radioIdPolicyNote">只进行单条精确查询，不下载或镜像整库。商业产品、公开分发或批量用途须遵守 RadioID 数据使用政策并取得所需批准。</small>
+            <small class="identity-source-note" id="radioIdPolicyNote">此处只进行单条精确查询。整库下载在「服务器列表 → 数据库更新」中由你决定，仅供本机查询。商业产品、公开分发或批量用途须遵守 RadioID 数据使用政策并取得所需批准。</small>
           </div>
           <div class="identity-source-card bm-source-card">
             <div class="identity-source-head"><b id="brandMeisterTitle">BrandMeister</b><span class="source-pill" id="bmSyncStatus">补充来源 · 未查询</span></div>
@@ -387,6 +403,7 @@
         <div class="card account-main-card">
           <div class="section-title"><div><span class="eyebrow">STATION IDENTITY</span><h3>电台身份</h3></div><span class="verified-chip">本机资料</span></div>
           <div class="settings-grid two-col"><label class="field"><span>业余无线电呼号 Callsign</span><input id="accountCallsign" value="" autocomplete="off" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>DMR ID</span><input id="accountDmrId" inputmode="numeric" placeholder="由 RadioID.net 自动填充" readonly></label><label class="field"><span>ESSID</span><select id="accountEssid"><option value="None">None</option><option value="01">01</option><option value="02" selected>02</option><option value="03">03</option><option value="04">04</option><option value="05">05</option><option value="06">06</option><option value="07">07</option><option value="08">08</option><option value="09">09</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option></select></label><label class="field"><span>默认呼叫组 TGID</span><input id="accountTgid" value="91" inputmode="numeric"></label></div>
+          <div class="alias-settings"><label class="check-field"><input type="checkbox" id="aliasToggle" checked>DMR 发射时发送空中别名</label><label class="field"><span>空中别名（留空使用呼号和登记姓名）</span><input id="aliasText" maxlength="27" autocomplete="off" spellcheck="false"></label><small>最多 27 个英文字符或 9 个汉字，超出部分不发送。重新连接后生效。</small><label class="check-field"><input type="checkbox" id="accessToggle" checked>查询对方经哪台中继或热点接入</label><small>仅在连接 BrandMeister 节点且有人发言时，读取其公开的实时通联数据。使用移动数据时不查询。</small></div>
           <div class="rx-link-info"><span id="essidAdvice"></span> <button id="applyEssid" class="secondary-button" type="button" hidden></button></div>
           <div class="section-divider"></div>
           <div class="section-title"><div><span class="eyebrow">D-STAR CALL SETTINGS</span><h3>D-STAR 呼叫设置</h3></div></div>
@@ -445,6 +462,42 @@
           <div class="audio-option"><span><b>回声消除</b><small>减少扬声器回灌</small></span><label class="switch"><input id="echoCancellation" type="checkbox" checked><i></i></label></div>
         </div>
       </div>
+      <div class="card rig-card" id="modemCard">
+        <div class="section-title"><div><span class="eyebrow">DMR HANDHELD</span><h3>数字手台热点（USB 数据线）</h3></div></div>
+        <div class="recording-master"><div><b>启用数字手台热点</b><small class="rig-status" id="modem-status" role="status">未启用</small></div><label class="switch"><input id="modem-enabled" type="checkbox" aria-label="启用数字手台热点"><i></i></label></div>
+        <div id="modem-fields">
+          <p class="rig-help">用写频线把 DMR 手台接到电脑作为热点，需先刷入 OpenGD77 等支持热点的固件，并把热点模式设为 MMDVM。MMDVM 热点板也可直接插入使用。接线的手台只负责收发，讲话请用另一台手台。C4FM（YSF、FCS）和 D-STAR（REF、XRF、DCS）手台需使用热点板，模式会跟随所连节点自动切换。</p>
+          <div class="settings-grid three-col">
+            <label class="field"><span>串口</span><select id="modem-port"></select></label>
+            <label class="field"><span>频率（MHz）</span><input id="modem-frequency" inputmode="decimal" maxlength="10"></label>
+            <label class="field"><span>波特率</span><select id="modem-baud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label>
+          </div>
+          <p class="rig-help" id="modem-hint"></p>
+          <div class="settings-grid three-col"><label class="field"><span>DMR 上报定位</span><select id="modem-locate"><option value="auto">自动（手台优先）</option><option value="handheld">只用手台 GPS</option><option value="system">只用系统定位</option><option value="off">不上报</option></select></label></div>
+          <p class="rig-help" id="modem-locateHint"></p>
+          <details class="rig-advanced"><summary>高级参数</summary><div class="settings-grid three-col"><label class="field"><span>功率（%，100 为手台设定值）</span><input id="modem-power" type="number" min="0" max="100" step="1"></label><label class="field"><span>接收频偏（Hz）</span><input id="modem-rxOffset" type="number" min="-10000" max="10000" step="1"></label><label class="field"><span>发射频偏（Hz）</span><input id="modem-txOffset" type="number" min="-10000" max="10000" step="1"></label><label class="field"><span>接收电平（%）</span><input id="modem-rxLevel" type="number" min="0" max="100" step="1"></label><label class="field"><span>发射电平（%）</span><input id="modem-txLevel" type="number" min="0" max="100" step="1"></label><label class="field"><span>发射延时（毫秒）</span><input id="modem-txDelay" type="number" min="0" max="500" step="10"></label><label class="field"><span>单次发射时限（秒）</span><input id="modem-limit" type="number" min="10" max="600" step="1"></label></div><label class="check-field"><input id="modem-txInvert" type="checkbox"><span>发射反相（仅影响部分 MMDVM 板）</span></label></details>
+          <div class="inline-actions"><button class="secondary-button" type="button" id="modem-refresh">↻ 刷新设备</button></div>
+        </div>
+        <label class="check-field rig-extra"><input id="ipv6Audio" type="checkbox" checked><span>连接节点时优先使用 IPv6</span></label>
+      </div>
+      <div class="card rig-card" id="rigCard">
+        <div class="section-title"><div><span class="eyebrow">HANDHELD HOTSPOT</span><h3>模拟手台热点（音频数据线）</h3></div></div>
+        <div class="recording-master"><div><b>启用模拟手台热点</b><small class="rig-status" id="rig-status" role="status">未启用</small></div><label class="switch"><input id="rig-enabled" type="checkbox" aria-label="启用手台热点"><i></i></label></div>
+        <div id="rig-fields">
+          <p class="rig-help">适用于没有 DMR 热点功能的模拟 FM 手台。一台手台用音频线接电脑，作为热点。你用另一台手台在同一频率讲话，声音经热点手台进入电脑，再发往当前 DMR 话组。网络上的声音由热点手台发射出来。启用后会持续监听所选输入设备，仅用于检测手台信号。</p>
+          <div class="settings-grid three-col">
+            <label class="field"><span>电台声音输入（手台 → 电脑）</span><select id="rig-input"></select></label>
+            <label class="field"><span>电台声音输出（电脑 → 手台）</span><select id="rig-output"></select></label>
+            <label class="field" id="rig-port-row"><span>串口</span><select id="rig-port"></select></label>
+            <label class="field"><span>PTT 控制</span><select id="rig-key"><option value="dtr">串口 DTR（AIOC 等）</option><option value="rts">串口 RTS（Digirig 等）</option><option value="vox">手台自带 VOX（无需串口）</option></select></label>
+            <label class="field"><span>手台信号检测</span><select id="rig-squelch"><option value="vox">按声音大小</option><option value="cts">串口 CTS</option><option value="dsr">串口 DSR</option><option value="cd">串口 CD</option></select></label>
+          </div>
+          <div class="level-label"><span>手台输入电平</span></div><div class="meter-track rig-meter"><i id="rig-meter"></i><em id="rig-mark"></em></div>
+          <div class="settings-grid three-col"><div class="audio-slider" id="rig-threshold-row"><div class="level-label"><span>触发门限</span><strong id="rig-threshold-value"></strong></div><input id="rig-threshold" type="range" min="-65" max="-5" step="1" aria-label="触发门限"></div><div class="audio-slider" id="rig-inputGain-row"><div class="level-label"><span>手台 → 网络 音量</span><strong id="rig-inputGain-value"></strong></div><input id="rig-inputGain" type="range" min="10" max="400" step="5" aria-label="手台 → 网络 音量"></div><div class="audio-slider" id="rig-outputGain-row"><div class="level-label"><span>网络 → 手台 音量</span><strong id="rig-outputGain-value"></strong></div><input id="rig-outputGain" type="range" min="5" max="300" step="5" aria-label="网络 → 手台 音量"></div></div>
+          <details class="rig-advanced"><summary>高级参数</summary><div class="settings-grid three-col"><label class="field"><span>停顿保持（毫秒）</span><input id="rig-hang" type="number" min="200" max="5000" step="50"></label><label class="field"><span>PTT 提前（毫秒）</span><input id="rig-lead" type="number" min="0" max="2000" step="50"></label><label class="field"><span>PTT 延后（毫秒）</span><input id="rig-tail" type="number" min="0" max="2000" step="50"></label><label class="field"><span>单次发射时限（秒）</span><input id="rig-limit" type="number" min="10" max="600" step="10"></label></div></details>
+          <div class="inline-actions"><button class="secondary-button" type="button" id="rig-refresh">↻ 刷新设备</button><button class="secondary-button" type="button" id="rig-test">测试发射 2 秒</button></div>
+        </div>
+      </div>
       <div class="card recording-card">
         <div class="section-title"><div><span class="eyebrow">CALL RECORDING</span><h3>通话录音</h3></div><span class="default-off">默认关闭</span></div>
         <div class="recording-master"><div><b>自动录音</b><small>开启后，按通联方向分别保存录音文件。</small></div><label class="switch"><input id="recordingEnabled" type="checkbox"><i></i></label></div>
@@ -455,12 +508,6 @@
           <option value="aiff">AIFF · PCM 16-bit</option>
         </select></label><label class="field"><span>保存目录</span><input id="recordPath" value="Recordings/" spellcheck="false"></label></div>
         <div class="recording-note"><button class="secondary-button" id="recordTree" hidden>选择录音文件夹</button><button class="secondary-button" id="verifyWav">检查录音目录</button><button type="button" class="secondary-button" id="restoreFolder" hidden>恢复默认目录</button><span id="recordHint">DMR 按发言分段保存，按日期、话组和呼号归档。默认使用安装目录下的 Recordings，无法写入时使用应用数据目录。录音文件不加密。</span></div>
-      </div>
-      <div class="card hardware-card">
-        <div class="section-title"><div><span class="eyebrow">RADIO MODEM</span><h3>调制解调器 / MMDVM</h3></div><span class="subtle-tag">硬件参数</span></div>
-        <div class="settings-grid three-col"><label class="field"><span>Modem</span><select id="modemType"><option>None</option><option>MMDVM</option><option>DVMEGA</option><option>ZumSpot</option><option>自定义串口设备</option></select></label><label class="field"><span>串口 / 设备</span><select id="modemPort"><option>自动检测</option><option>COM3</option><option>COM4</option><option>/dev/ttyUSB0</option></select></label><label class="field"><span>Baud</span><select id="modemBaud"><option>115200</option><option>230400</option><option>460800</option><option>921600</option></select></label><label class="field"><span>RX Frequency</span><input id="rxFreq" value="438800000"></label><label class="field"><span>TX Frequency</span><input id="txFreq" value="438800000"></label><label class="field"><span>RX Offset</span><input id="rxOffset" value="0"></label><label class="field"><span>TX Offset</span><input id="txOffset" value="0"></label><label class="field"><span>RX Level</span><input id="rxLevel" type="number" value="50"></label><label class="field"><span>TX Level</span><input id="txLevel" type="number" value="50"></label><label class="field"><span>RF Level</span><input id="rfLevel" type="number" value="100"></label><label class="field"><span>TX Delay</span><input id="txDelay" type="number" value="100"></label><label class="field"><span>DC Offset RX / TX</span><input id="dcOffset" value="0 / 0"></label></div>
-        <div class="settings-grid three-col modem-levels"><label class="field"><span>D-STAR TX Level</span><input value="50" type="number"></label><label class="field"><span>DMR TX Level</span><input value="50" type="number"></label><label class="field"><span>YSF TX Level</span><input value="50" type="number"></label><label class="field"><span>P25 TX Level</span><input value="50" type="number"></label><label class="field"><span>NXDN TX Level</span><input value="50" type="number"></label><label class="field"><span>CW ID TX Level</span><input value="50" type="number"></label></div>
-        <div class="settings-grid three-col"><label class="check-field"><input id="ipv6Audio" type="checkbox" checked><span>IPv6 优先</span></label><label class="check-field"><input id="mmdvmDirect" type="checkbox"><span>MMDVM Direct</span></label></div>
       </div>
     </section>
 
@@ -533,7 +580,7 @@
       <div class="location-settings-grid">
         <div class="card location-source-card">
           <div class="section-title"><div><span class="eyebrow">NATIVE LOCATION</span><h3>本机定位状态</h3></div><span class="status-badge neutral" id="locationSourceStatus">等待系统定位</span></div>
-          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle" checked>DMR 发射时共享本机 GPS（本次启动有效）</label><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">Android 和鸿蒙 NEXT 在时效和精度相近时优先使用北斗参与的定位结果。卫星由系统和芯片选择。星座信息仅在系统提供时显示。</p>
+          <label class="check-field"><input type="checkbox" id="locationBroadcastToggle" checked>DMR 发射时共享本机 GPS（本次启动有效）</label><label class="check-field"><input type="checkbox" id="shareCoarseToggle">没有精确定位时共享大致位置（误差可能达到数十公里）</label><p class="tx-position-state" id="txPositionState" role="status">等待定位</p><p>系统和通联日志会在本机加密保存坐标。导出日志和录音文件为明文。</p><p class="location-explain">Android 和鸿蒙 NEXT 在时效和精度相近时优先使用北斗参与的定位结果。卫星由系统和芯片选择。星座信息仅在系统提供时显示。</p>
           <div class="location-live-grid">
             <div><span>经度</span><b id="locationLongitude">—</b></div>
             <div><span>纬度</span><b id="locationLatitude">—</b></div>
@@ -768,6 +815,10 @@
 <script src="geography.js"></script>
 <script src="geo-data.js"></script>
 <script src="dmr.js"></script>
+<script src="databases.js"></script>
+<script src="peer-access.js"></script>
+<script src="rig.js"></script>
+<script src="modem.js"></script>
 <script src="reception.js"></script>
 <script src="lifecycle.js"></script>
 </body>

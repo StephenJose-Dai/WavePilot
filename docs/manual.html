@@ -52,12 +52,14 @@
 </tbody></table>
 <p>执行 <code>uname -m</code>。x86_64 选 x64，i686 选 x86，aarch64 选 arm64，armv7l 选 armv7。树莓派按操作系统位数选择，ARMv6 不适用。</p>
 <p>将安装包与同名 .sha256 放在一起，执行 <code>sha256sum -c 文件名.sha256</code>。通过后，Debian、Ubuntu、Deepin、统信 UOS 等 DEB 系统使用 <code>sudo apt install ./文件名.deb</code>，CentOS Stream 等 RPM 系统使用 <code>sudo dnf install ./文件名.rpm</code>。银河麒麟按实际包管理器选择。</p>
-<p>需要图形桌面、GTK 3、WebKitGTK 4.1、兼容 glibc、托盘扩展和可解锁的 Secret Service 密钥环。老版本发行版可能缺少依赖，请勿强制忽略依赖。龙芯 LoongArch 和申威不在本次架构范围内。</p>
+<p>需要图形桌面、GTK 3、WebKitGTK 4.1、ALSA（libasound）、兼容 glibc、托盘扩展和可解锁的 Secret Service 密钥环。老版本发行版可能缺少依赖，请勿强制忽略依赖。龙芯 LoongArch 和申威不在本次架构范围内。</p>
+<h3>手台热点的串口权限</h3>
+<p>用数据线连接手台时，如提示无权使用串口，执行 <code>sudo usermod -aG dialout $USER</code>（Arch 系为 <code>uucp</code> 组），再注销并重新登录。详见<a href="https://github.com/StephenJose-Dai/WavePilot/blob/HEAD/docs/HANDHELD-HOTSPOT.md">手台热点说明</a>。</p>
 <h3>AppImage 免安装</h3>
 <p>先校验 SHA-256。以下文件名请替换成实际下载的文件名。</p>
 <pre><code>chmod +x WavePilot.AppImage
 ./WavePilot.AppImage</code></pre>
-<p>若系统不能使用 FUSE，改用 <code>./WavePilot.AppImage --appimage-extract-and-run</code>。此方式仍需系统提供 glibc 2.36+、GTK 3、WebKitGTK 4.1、libxdo、Ayatana AppIndicator 和密钥环服务。升级时先退出应用，再替换文件并重新赋予执行权限。</p>
+<p>若系统不能使用 FUSE，改用 <code>./WavePilot.AppImage --appimage-extract-and-run</code>。此方式仍需系统提供 glibc 2.36+、GTK 3、WebKitGTK 4.1、libasound、libxdo、Ayatana AppIndicator 和密钥环服务。升级时先退出应用，再替换文件并重新赋予执行权限。</p>
 <h3>玲珑安装</h3>
 <p>确保系统已有 ll-cli，能访问玲珑仓库并获取所需基础环境。下载匹配架构的 UAB 并校验，用实际文件名替换下方示例。首次启动时，沙盒内的账户和授权可能需要单独配置。</p>
 <pre><code>ll-cli install ./WavePilot.uab

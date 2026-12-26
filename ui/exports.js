@@ -104,15 +104,23 @@ async function saveReport(name,bytes){
     return '已保存 · '+receipt;
   }finally{await send('clear',0).catch(()=>{});}
 }
-async function exportReport(group){
+// Local time and callsigns make a single contact easy to find. ASCII only.
+function contactName(r,segment){
+  const d=new Date((segment||r).startAtMs||(segment||r).timestampMs||Date.now()),two=n=>String(n).padStart(2,'0');
+  const stamp=d.getFullYear()+two(d.getMonth()+1)+two(d.getDate())+'-'+two(d.getHours())+two(d.getMinutes())+two(d.getSeconds());
+  const calls=segment?[segment.direction,segment.callsign]:(r.participants||[]).map(p=>p.callsign);
+  const names=[...new Set(calls)].map(c=>String(c||'').toUpperCase().replace(/[^A-Z0-9-]/g,'')).filter(Boolean).slice(0,3);
+  return ('WavePilot-QSO-'+[stamp,...names].join('-')).slice(0,90);
+}
+async function exportReport(group,record=null,segment=null){
   if(exportReport.busy)return toast('请等待当前导出完成');
   const qso=group==='qso',result=$(group+'ExportResult'),format=$(group+'ExportFormat').value;
   const button=$(qso?'exportQso':'exportLogs');
   exportReport.busy=button.disabled=true;result.hidden=false;result.dataset.error='false';result.textContent='正在生成文件…';
   try{
-    const bytes=await reportBytes({rows:qso?qsoTable():logTable(format),format,title:qso?'通联记录':'系统日志'});
+    const bytes=await reportBytes({rows:qso?qsoTable(record,segment):logTable(format),format,title:qso?'通联记录':'系统日志'});
     result.textContent='正在保存文件…';
-    const message=await saveReport((qso?'WavePilot-QSO-and-Talkspurts':'WavePilot-system-logs')+'.'+format,bytes);
+    const message=await saveReport((record?contactName(record,segment):qso?'WavePilot-QSO-and-Talkspurts':'WavePilot-system-logs')+'.'+format,bytes);
     result.textContent=message||'已取消保存';
     if(message)toast(message);
   }catch(e){

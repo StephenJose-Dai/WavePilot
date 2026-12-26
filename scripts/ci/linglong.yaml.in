@@ -16,6 +16,8 @@ buildext:
       - libayatana-appindicator3-1
       - libxdo3
       - libsecret-1-0
+      # The library is libasound2 or libasound2t64 depending on the base. This name is stable.
+      - libasound2-dev
       - ca-certificates
 build: |
   set -eu

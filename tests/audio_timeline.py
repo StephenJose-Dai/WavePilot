@@ -46,10 +46,15 @@ def checks(b):
       $('locationBroadcastToggle').checked&&!$('txGps')&&txPosition()?.length===3"""),'100% and GPS sharing default')
     p.evaluate("$('locationBroadcastToggle').click()")
     check(p.evaluate("!$('locationBroadcastToggle').checked&&!txPosition()"),'single-click location opt out')
-    p.evaluate("$('locationBroadcastToggle').click();fixTimestamp=Date.now()-31000")
+    p.evaluate("$('locationBroadcastToggle').click();fixTimestamp=Date.now()-120000")
+    check(p.evaluate("txPosition()?.length===3"),'stationary desktop keeps sharing its last verified fix')
+    p.evaluate("fixTimestamp=Date.now()-601000")
     check(p.evaluate("$('locationBroadcastToggle').checked&&!txPosition()"),'stale fix excluded')
     p.evaluate("fixTimestamp=Date.now();fixProvider='Windows IP'")
-    check(p.evaluate("!txPosition()"),'Windows IP excluded')
+    check(p.evaluate("!txPosition()&&positionBlock().includes('大致位置')"),'Windows IP excluded by default, with a reason')
+    p.evaluate("$('shareCoarseToggle').click()")
+    check(p.evaluate("state.shareCoarse&&txPosition()?.[2]>500"),'explicit choice shares a coarse position as coarse')
+    p.evaluate("$('shareCoarseToggle').click()")
     p.evaluate("""async()=>{
       window.sends=[];window.writes=[];window.micOps=[];window.inputs=[];window.web=0;
       await storage.setItem('wp-mic-consent','1');

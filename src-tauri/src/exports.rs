@@ -4,6 +4,26 @@ use tauri::{AppHandle, Manager};
 #[cfg(desktop)]
 use tauri_plugin_opener::OpenerExt;
 
+// Fixed names for complete reports, `WavePilot-QSO-…` for one contact.
+fn valid_name(name: &str) -> bool {
+    let Some((stem, "csv" | "xls" | "xlsx" | "txt")) = name.rsplit_once('.') else {
+        return false;
+    };
+    stem == "WavePilot-system-logs"
+        || stem.strip_prefix("WavePilot-QSO-").is_some_and(|rest| {
+            (1..=80).contains(&rest.len())
+                && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+#[test]
+fn report_names() {
+    for good in ["WavePilot-QSO-and-Talkspurts.csv", "WavePilot-system-logs.txt", "WavePilot-QSO-20261225-101530-BD4RQ.xlsx"] {
+        assert!(valid_name(good), "{good}");
+    }
+    for bad in ["WavePilot-QSO-.csv", "WavePilot-QSO-../x.csv", "WavePilot-QSO-a.exe", "other.csv", "WavePilot-QSO-a/b.csv"] {
+        assert!(!valid_name(bad), "{bad}");
+    }
+}
 #[tauri::command]
 pub async fn export_chunk(
     app: AppHandle,
@@ -16,13 +36,7 @@ pub async fn export_chunk(
 ) -> Result<String, String> {
     if id.len() != 32
         || !id.bytes().all(|b| b.is_ascii_hexdigit())
-        || !matches!(
-            name.rsplit_once('.'),
-            Some((
-                "WavePilot-QSO-and-Talkspurts" | "WavePilot-system-logs",
-                "csv" | "xls" | "xlsx" | "txt"
-            ))
-        )
+        || !valid_name(&name)
         || !(1..=2147483647).contains(&size)
         || offset > size
         || content.len() > 131072

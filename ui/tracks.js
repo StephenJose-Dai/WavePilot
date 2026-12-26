@@ -99,7 +99,7 @@ function renameStation(prev,person){
 function clearStations(){
   for(const rec of recentStations.values()){clearTimeout(rec.area?.timer);rec.placeRequest?.finish(null);}
   callerCache.clear();placeCache.clear();geography.clearLive();
-  recentStations.clear();earlyReports.clear();stationRegions.clear();clearPastLookups();
+  recentStations.clear();lastFixes.clear();earlyReports.clear();stationRegions.clear();clearPastLookups();
   displayedStation=remoteLabel='';mapRemotePosition=null;
 }
 function expireStations(now=Date.now()){
@@ -110,6 +110,14 @@ function expireStations(now=Date.now()){
       if(now>=rec.checkDirectoryAt)void resolveCaller(rec.person.sourceId,linkToken);
       if(!rec.area&&now>=rec.retryAt)void showRegistered(rec.person);
       if(rec.area&&now>=rec.area.refreshAt){refreshStationArea(rec);renderStationMap();}
+    }else if(connected&&navigator.onLine&&now-rec.last<stationLifetime){
+      // A short call often ends before its lookup does. Finish stations that
+      // still lack a name or a place, a few times at most.
+      const incomplete=!rec.lastDirectory&&(!knownPlace(rec.person)||!rec.person.displayName);
+      if(incomplete&&!rec.area&&activeQsoSession?.mode==='DMR'&&(rec.retries||0)<4&&now>=(rec.checkDirectoryAt??0)){
+        rec.retries=(rec.retries||0)+1;void resolveCaller(rec.person.sourceId,linkToken);
+      }
+      if(!rec.point&&!rec.area&&now>=(rec.retryAt??0))void showRegistered(rec.person);
     }
     if(key!==speakerKey()&&now-rec.last>=stationLifetime){
       clearTimeout(rec.area?.timer);rec.placeRequest?.finish(null);recentStations.delete(key);changed=true;
@@ -135,11 +143,13 @@ function paintRoster(){
   for(const {person,point,placeState,report} of order){
     const tag=document.createElement('span'),current=person.key===speakerKey();
     tag.classList.toggle('speaking',current);
-    tag.textContent=(current?'正在发言 · ':'')+(person.callsign||person.key)+' · '+
-      (report?'上报地址':!point?(knownPlace(person)?(placeState||'登记地解析中'):'等待位置'):point.source==='登记地估算'?'登记地':'定位');
+    const name=person.callsign&&person.callsign!=='未知台'?person.callsign:'ID '+person.key;
+    const noPlace=recentStations.get(person.key)?.lastDirectory?'登记资料无地址':'正在查询位置';
+    tag.textContent=(current?'正在发言 · ':'')+name+' · '+
+      (report?'上报地址':!point?(knownPlace(person)?(placeState||'登记地解析中'):noPlace):point.broad?'仅省级位置':point.source==='登记地估算'?'登记地':'定位');
     if(!point&&(report||knownPlace(person)))tag.textContent+=' · '+(report||person.registeredRegion||person.registeredQth);
     if(point?.region)tag.textContent+=' · '+point.region.replace(/^登记地 · /,'');
-    const detail=point?.verifiedRegion?'在线行政区 · ':point?.preview?'正在联网核对 · ':point?.online?'在线解析 · ':point?.qth?'离线参考 · ':'';
+    const detail=point?.verifiedRegion?'在线行政区 · ':point?.broad?'没有具体城市，标记放在省会 · ':point?.preview?'正在联网核对 · ':point?.online?'在线解析 · ':point?.qth?'离线参考 · ':'';
     tag.title=detail+(point?.region||report||knownPlace(person)||'尚未收到定位或可解析的登记地');
     if(person.reportedQth)tag.title+=' · 原上报地址 '+person.reportedQth;
     if(person.registeredRegion)tag.title+=' · 原登记资料 '+person.registeredQth;
@@ -243,10 +253,37 @@ function newStationArea(point){
 function stationAreaActive(rec,area){
   return connected&&recentStations.get(rec.person.key)===rec&&rec.area===area&&area.provider===activeMap;
 }
+// Say what is happening instead of a permanent "waiting".
+function missingPlace(rec){
+  if(!rec)return tr('remoteWaiting');
+  if(rec.lastDirectory)return '登记资料无地址';
+  if(activeQsoSession?.mode!=='DMR'||!rec.person.sourceId)return '对方未提供位置';
+  return callerCache.get(rec.person.sourceId)?.failed?'登记地查询失败，稍后重试':'正在查询登记地…';
+}
+// Province only: a map hint. Never logged, reverse-geocoded or measured.
+function applyBroad(rec,qth,broad){
+  applyPlace(rec,qth,null,broad,true);
+  rec.point.broad=true;
+  if(!qth)rec.point.region=broad.label;
+  if(displayedStation===rec.person.key){
+    remoteLabel=rec.point.region;
+    if(activeQsoSegment?.direction!=='TX')updateStationCard(rec);
+    $('remoteWeatherPlace').textContent=rec.point.region;
+  }
+  renderStationMap();
+}
+// The last fix of each station outlives its map marker. Always say how old it is.
+const lastFixes=new Map();
+function gpsText(rec,region){
+  const last=lastFixes.get(rec.person.key),minutes=last?Math.floor((Date.now()-last.at)/60000):0;
+  if(rec.area||rec.report)return rec.area&&minutes>=2?region+'（'+minutes+' 分钟前上报）':region;
+  if(last&&minutes<60)return '上次上报 '+Math.max(1,minutes)+' 分钟前 · '+(last.point.region||coordinateLabel(last.point));
+  return '尚未收到对方 GPS';
+}
 function updateStationCard(rec){
   const region=rec.point?.region||rec.report||'';
-  $('remoteAddressDisplay').textContent=region||remoteLabel||'等待位置';
-  $('remoteGpsDisplay').textContent=rec.area||rec.report?region:'未收到实时位置';
+  $('remoteAddressDisplay').textContent=region||remoteLabel||missingPlace(rec);
+  $('remoteGpsDisplay').textContent=gpsText(rec,region);
 }
 // Reverse lookups are independent of the host and the currently selected speaker.
 function stationAreaResult(rec,area,parts){
@@ -397,6 +434,8 @@ function trackStation(person,meta,select){
     if(address)rec.area.raw=address;
     rec.reportRegion='';
     rec.point={...fix,stationKey:key,region:rec.area.region||geography.last(fix)||(rec.area.nearby??=nearbyPlace(fix))||rec.area.raw||coordinateLabel(fix),source:'对端协议 GPS'};
+    if(lastFixes.size>=256)lastFixes.delete(lastFixes.keys().next().value);
+    lastFixes.set(key,{at:Date.now(),point:rec.point});
     resolveStationArea(rec);
   }else if(address&&rec.area){
     // Keep an on-air string as evidence, never as an authority over a fix.
@@ -505,7 +544,7 @@ const registrationAreas=(()=>{
 
 function registrationLabel(rec){
   const qth=knownPlace(rec.person);
-  return rec.reportRegion||rec.report||(qth?'登记地 · '+(rec.person.registeredRegion||qth):'');
+  return rec.reportRegion||rec.report||(qth?'登记地 · '+(rec.person.registeredRegion||qth):rec.point?.broad?rec.point.region:'');
 }
 // Preserve the original text and earlier transmissions. A refresh updates
 // this station's summary and its most recent matching registration snapshot.
@@ -614,7 +653,12 @@ async function showRegistered(participant){
   const rec=recentStations.get(key)||(displayedStation===key&&connected&&touchStation(participant));
   if(!connected||!rec||rec.area)return;
   const report=rec.report||'',qth=report||knownPlace(participant);
-  if(!qth)return;
+  if(!qth){
+    // The callsign itself names the issuing province.
+    const broad=stationPlaces.byCallsign(participant.callsign);
+    if(broad&&!rec.point)applyBroad(rec,'',broad);
+    return;
+  }
   const remembered=report?null:registrationAreas.read(qth);
   const provider=activeMap,tdt=isTdt();
   const lookup=provider+(report?':report:':':directory:')+qth;
@@ -667,7 +711,10 @@ async function showRegistered(participant){
   if(!current())return;
   rec.retryAt=Date.now()+60000;
   if(!offline){
-    rec.placeState=ambiguous?'登记地重名':'登记地未能定位';
+    const abroad=parsed.world&&parsed.world.code!=='CN';
+    const broad=stationPlaces.province(qth)||!abroad&&stationPlaces.byCallsign(participant.callsign);
+    if(broad){applyBroad(rec,qth,broad);return;}
+    rec.placeState=ambiguous?'登记地重名，地图未标出':'登记地，地图未标出';
     paintRoster();return;
   }
   applyPlace(rec,qth,null,offline,false);

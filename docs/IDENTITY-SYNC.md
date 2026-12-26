@@ -19,10 +19,25 @@ The lookup is exact. If RadioID returns no exact match, WavePilot leaves the cur
 - Query: exact `callsign` or exact `id`, first page only, maximum 10 records requested.
 - Optional personal API token: `X-API-Token` request header.
 - User-Agent identifies WavePilot and its project contact URL.
-- No bulk database download, mirroring, public feed or local copy is implemented.
+- Identity lookups request single records only. See "Offline callsign books" below for the optional full download.
 - The token is stored in the credentials table of the encrypted configuration database. Public caller lookups do not use it.
 
 RadioID's current API policy permits normal lookup use, but commercial products, public-facing integrations, bulk use and redistribution may require approval. Do not ship a public or commercial integration until the applicable RadioID approval / arrangement is obtained. See <https://database.radioid.net/api/>.
+
+## Offline callsign books
+
+- Sources: `https://radioid.net/static/user.csv` (DMR, also used for P25) and `nxdn.csv`, with `database.radioid.net/static/` as the alternate address. The operator can enter another base URL that serves the same two files.
+- Nothing is downloaded until the operator presses an update button or turns on automatic updates under Server List → Database Update. The default is off. The interval is 1–720 hours or 1–90 days. The books are requested at most once a day, with ETag / Last-Modified when the server offers them, and automatic downloads are skipped on a cellular connection when the WebView reports the connection type.
+- The parsed book is stored in the `Callbook` folder of the local application data directory. It holds public registration data and is not encrypted. An invalid, truncated or much smaller download never replaces the current book.
+- DMR, P25 and NXDN are matched by ID. YSF, FCS, M17 and D-STAR carry the callsign on air and are matched by callsign. For DMR, RadioID is still queried to confirm the local record.
+- The app does not mirror or redistribute the books. RadioID's data policy applies. Confirm that this use is covered before a public or commercial release.
+- HarmonyOS NEXT supports the server list part only.
+
+## Access path of the current speaker
+
+- While connected to a BrandMeister master, and only while a station is talking (plus about 20 seconds), WavePilot reads the public last-heard stream at `wss://api.brandmeister.network/lh/`. It matches source ID and talkgroup and shows the repeater or hotspot ID. The public record at `/v2/device/{id}` adds callsign, hardware and firmware.
+- The stream covers the whole network and has no filter, so all matching happens locally. It is not opened when the WebView reports a cellular connection. The option is under Accounts and is on by default. No API key is sent.
+- Other servers only offer the gateway field of the DMR frame. If it contains the receiver's own ID, the source is shown as not provided. Radio models and IP addresses are not part of the DMR protocol.
 
 ## BrandMeister API
 

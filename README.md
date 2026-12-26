@@ -88,7 +88,7 @@
 | M17、YSF、P25、NXDN、REF、XRF、DCS | 部分控制或接收格式，覆盖程度因协议而异 |
 | FCS、IAX2 | 分别支持连接与注册 |
 
-更多说明见 [启动与操作](docs/STARTUP.md)、[通联日志](docs/QSO-SESSION-LOGGING.md)、[位置与地图](docs/LOCATION-AND-MAP.md) 和 [验证范围](docs/VERIFICATION.md)。
+更多说明见 [启动与操作](docs/STARTUP.md)、[手台热点](docs/HANDHELD-HOTSPOT.md)、[通联日志](docs/QSO-SESSION-LOGGING.md)、[位置与地图](docs/LOCATION-AND-MAP.md) 和 [验证范围](docs/VERIFICATION.md)。
 
 ## 编译
 

@@ -374,7 +374,7 @@ struct Index {
   }
 
   async report(a: Args): Promise<string> {
-    if (!/^[0-9a-f]{32}$/.test(a.id) || !/^WavePilot-(QSO-and-Talkspurts|system-logs)\.(csv|xls|xlsx|txt)$/.test(a.name)
+    if (!/^[0-9a-f]{32}$/.test(a.id) || !/^WavePilot-(QSO-[A-Za-z0-9-]{1,80}|system-logs)\.(csv|xls|xlsx|txt)$/.test(a.name)
       || a.size <= 0 || a.size > 2147483647 || a.content.length > 131072) throw Error('无效的导出请求');
     const path = this.ctx.cacheDir + '/WP-' + a.id + '.part';
     if (a.op === 'clear') {

@@ -1424,3 +1424,46 @@ html,body{touch-action:pan-x pan-y}
 .rx-link-info{font-size:.9em;overflow-wrap:anywhere;line-height:1.65;padding:.7em 0;color:var(--muted)}
 .rx-link-info button{margin-top:.4em;white-space:normal}
 .rx-link-info [hidden],.rx-link-info[hidden]{display:none!important}
+
+.database-card{margin-bottom:16px}
+.database-list{display:grid;gap:8px;margin-top:12px}
+.database-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--line);border-radius:12px}
+.database-row[hidden]{display:none}
+.database-row>div{min-width:0}
+.database-row b{display:block;font-size:.875rem}
+.database-row small{display:block;margin-top:3px;font-size:.75rem;line-height:1.5;color:var(--muted);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.database-row.failed small{color:var(--orange)}
+.database-row button,#dbUpdateAll{flex-shrink:0}
+.database-auto{display:flex;align-items:center;gap:10px 24px;flex-wrap:wrap;margin-top:12px}
+.database-auto .quick-toggle{flex:1 1 280px;border-top:0}
+.database-every{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--muted)}
+.database-every input,.database-every select{height:38px;border:1px solid var(--line2);border-radius:9px;background:var(--bg2);color:var(--text);padding:0 10px;font-size:.875rem}
+.database-every input{width:84px}
+.database-every :disabled{opacity:.55}
+.database-source,.rig-advanced{margin-top:10px;font-size:.8rem;color:var(--muted)}
+.database-source summary,.rig-advanced summary{cursor:pointer;padding:6px 0}
+.database-source .field,.rig-advanced .field{max-width:520px;margin-top:6px}
+.tx-position-state{color:var(--mint)}
+.tx-position-state[data-blocked="true"]{color:var(--orange)}
+.alias-settings{display:grid;gap:8px;margin-top:14px;max-width:520px}
+.alias-settings small{color:var(--muted);line-height:1.5}
+html[data-theme="light"] .tx-position-state[data-blocked="true"],html[data-theme="light"] .database-row.failed small{color:#9a5a00}
+
+.rig-card{margin-bottom:16px}
+.recording-master .rig-status{font-size:.8rem;margin-top:5px}
+.recording-master .rig-status[data-active="true"]{color:var(--mint)}
+.rig-help{margin:12px 0 14px;font-size:.8rem;line-height:1.7;color:var(--muted);max-width:78ch}
+.rig-meter{position:relative;overflow:visible;margin:8px 0 18px}
+#qsoDetailFormat{width:auto;height:34px;padding:0 10px;border:1px solid var(--line2);border-radius:10px;background:var(--panel3);color:var(--text);font-size:.75rem}
+.rig-meter em{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--orange)}
+.rig-meter em[hidden]{display:none}
+.rig-card .audio-slider{margin:0}
+.rig-console{display:flex;justify-content:space-between;gap:12px;width:100%;margin-top:12px;font-size:.75rem;color:var(--muted)}
+.rig-console[hidden]{display:none}
+.rig-console b{color:var(--text);text-align:right}
+.qso-row-actions{display:flex;gap:6px;flex-wrap:wrap}
+.qso-title-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.qso-title-actions select{height:36px}
+.qso-talk-item .talk-export{margin:6px 0 2px;justify-self:start}
+.rig-extra{margin-top:14px}
+.rig-advanced>.check-field{margin-top:12px}

@@ -287,6 +287,7 @@ async function launchAfterAccess(){
   else await autoSyncRadioIdentity();
   if(quitting||accessRefused||$('gpsGate').classList.contains('visible'))return;
   autoCheckPluginsOnStartup();
+  void modem.launch().then(()=>modem.running?rig.refresh():rig.launch());
   setTimeout(wavePilotUpdates.automatic,1500);
   refreshNetworkInfo();
   const mode=$('modeSelect').value;
@@ -326,7 +327,7 @@ async function connectLink(auto,recovery=null){
       if(token!==linkToken)return;
     }
     if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
-    await invoke('start_link',{config,password,token});
+    await invoke('start_link',{config:config.mode==='DMR'?{...config,alias:txAlias()}:config,password,token});
   }catch(e){failLink(errorText(e),token);}
 }
 async function failLink(reason,token){
@@ -359,7 +360,7 @@ function handleLink({token,event,data={}}){
   if(event==='offline'){failLink(data.message||'服务器已断开',token);return;}
   if(event==='online'&&connecting){
     clearTimeout(loginTimer);connecting=false;connected=true;sessionStart=Date.now();retries=0;
-    seenDmr.clear();lastHeardSnapshot=[];dmrReady=data.dmrAudio===true;
+    seenDmr.clear();lastHeardSnapshot=[];dmrReady=data.dmrAudio===true;relayReady=data.relay===true;
     try{resumeSpeaker();}catch{addSystem('系统音频输出暂不可用','WARN');}
     updateConnectionUI();showRadioFields(null);
     $('remoteCallsignDisplay').textContent='等待远端发言';$('remoteSpeakerState').textContent='监听中';
@@ -375,10 +376,26 @@ function handleLink({token,event,data={}}){
     const m=normalizeStationMeta(data);
     const seg=qsoSegments.find(s=>s.direction==='RX'&&s.sessionId===activeQsoSession?.id&&
       m.streamId&&s.streamId===m.streamId&&s.sourceId===m.sourceId);
+    // The alias names the station even if the directory cannot be reached.
+    const heard=/^\s*([A-Z0-9]{1,2}\d[A-Z]{1,4})\b/i.exec(m.talkerAlias||'')?.[1].toUpperCase();
+    if(seg&&heard&&qsoParticipantMap.get(seg.participantKey)?.callsign==='未知台')
+      updateParticipantMetadata({sourceId:m.sourceId,streamId:m.streamId,callsign:heard});
     if(seg&&m.talkerAlias&&seg.alias?.split(' · ')[0]!==m.talkerAlias){
       routeDetails(seg,m);
       if($('liveFields').dataset.segment===seg.id)displayRoute(seg);
       persistHistoryRecord('qso-segment',seg).catch(console.warn);refreshQsoViews();
+    }
+    return;
+  }
+  if(event==='tx-report'){
+    const seg=activeQsoSegment;
+    if(seg?.direction!=='TX')return;
+    if(data.position&&(!seg.positionSent||data.source&&seg.positionSource!==data.source)){seg.positionSent=true;seg.positionSource=data.source||'';showOwnReport(seg);}
+    const alias=String(data.talkerAlias||'').trim();
+    if(alias&&seg.alias!==alias){
+      seg.alias=alias;
+      if($('liveFields').dataset.segment===seg.id)displayRoute(seg);
+      refreshQsoViews();
     }
     return;
   }
@@ -403,17 +420,20 @@ function handleLink({token,event,data={}}){
     return;
   }
   if(event==='tx'){
-    if(capture){WavePilotRadioEvents.onTxStart({...data,callsign:state.callsign});hearDmr('tx',{...data,callsign:state.callsign});}
+    if(data.rf)modem.adopt(data);else rig.adopt();
+    // A handheld may carry another operator's ID.
+    const callsign=!data.rf?state.callsign:!data.sourceId?data.callsign||state.callsign:String(data.sourceId)===String(state.dmrid)?state.callsign:'ID '+data.sourceId;
+    if(capture){WavePilotRadioEvents.onTxStart({...data,callsign});hearDmr('tx',{...data,callsign});}
     return;
   }
-  if(event==='tx-end'){if(transmitting)stopTransmit();return;}
+  if(event==='tx-end'){if(capture?.rf)capture.closed=true;if(transmitting||capture?.rf)stopTransmit();return;}
   if(event==='rx')reception.incoming(data);
   if(['rx','frame','end'].includes(event))hearDmr(event,data);
   if(capture&&['rx','frame','end'].includes(event))return;
   const starts=event==='rx'||(event==='frame'&&!activeQsoSegment&&!transmitting);
   if(starts){
     beginRxTalkspurt(data);paintDmr();
-    if(data.sourceId&&$('modeSelect').value==='DMR')resolveCaller(data.sourceId,token);
+    identifyCaller(data,token);
   }
   if(event==='frame'){
     // Location metadata may omit the gateway/destination fields of a voice
@@ -446,11 +466,14 @@ function directoryEntry(key,force=false){
   if(callerCache.size>=250&&!old)callerCache.delete(callerCache.keys().next().value);
   const entry={pending:true,until:Infinity};
   callerCache.set(key,entry);
+  let missing=false;
   entry.promise=bounded(invoke('lookup_radioid_user',{query:key,useSaved:false}),12000)
-    .catch(()=>null).then(user=>{
+    .catch(e=>{missing=/没有返回|未找到/.test(errorText(e));return null;}).then(user=>{
       if(key!==String(user?.dmrId)&&key!==String(user?.callsign||'').toUpperCase())user=null;
       entry.pending=false;entry.failed=!user;
-      entry.until=Date.now()+(user?directoryLifetime:60000);
+      // A timeout is worth another try while the station is still talking.
+      entry.failures=user||missing?0:(old?.failures||0)+1;
+      entry.until=Date.now()+(user?directoryLifetime:[60000,5000,15000][entry.failures]||60000);
       return user;
     });
   return entry;
@@ -464,6 +487,10 @@ async function resolveCaller(id,token,force=false){
   const station=await entry.promise;
   if(!connected||token!==linkToken||recentStations.get(key)!==rec||callerCache.get(key)!==entry)return;
   rec.checkDirectoryAt=entry.until;
+  if(!station&&displayedStation===key){
+    if(activeQsoSegment?.direction!=='TX')updateStationCard(rec);
+    syncStationLegend();
+  }
   if(!station||String(station.dmrId)!==key||(!force&&rec.lastDirectory===entry))return;
   if(seenDmr.has(key))seenDmr.get(key).callsign=station.callsign;
   // A newer address delivered by the stream while lookup was pending wins.
@@ -487,7 +514,7 @@ async function disconnectLink(reason='已断开连接',log=true,keepBackground=f
   $('remoteCallsignDisplay').textContent='等待对方呼号';$('remoteSpeakerState').textContent='已结束';
   $('remoteAddressDisplay').textContent='等待接收';$('remoteGpsDisplay').textContent='等待对方上报';
   $('remoteIpDisplay').textContent='协议未提供';
-  clearStations();$('peerModel').textContent='未上报';mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
+  clearStations();$('peerModel').textContent='协议未提供';peerAccess.reset();mapRemotePosition=null;mapAutoFit=true;refreshWeatherSummary();renderStationMap();
   updateConnectionUI();renderTgActivity();renderSessionParticipants();
   if(log)addServerLog(reason);
   showLinkHint(reason);
@@ -533,7 +560,13 @@ function init(){
   window.addEventListener('focus',()=>{if(launchAttempted&&!quitting&&navigator.onLine)refreshPublicIp();});
   $('refreshPublicIp').onclick=()=>refreshPublicIp(true);
   window.addEventListener('online',()=>{if(launchAttempted)refreshPublicIp(true);});
-  initWave();initStationMap();
+  initWave();initStationMap();databases.init();rig.init();modem.init();
+  $('shareCoarseToggle').onchange=()=>{persist();paintTxPosition();};
+  $('accessToggle').onchange=persist;
+  $('aliasToggle').onchange=$('aliasText').onchange=()=>{
+    persist();paintAlias();
+    if(connected&&$('modeSelect').value==='DMR')toast('空中别名将在重新连接后生效');
+  };
   const cached=!!(state.callsign&&state.dmrid);
   if(cached){
     $('identityNameDisplay').textContent=state.identityName||state.callsign;
