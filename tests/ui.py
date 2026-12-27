@@ -525,7 +525,7 @@ def amap_credentials(b):
             check(child.evaluate("layerNames.join(',')==='sat,road'"),'AMap satellite and road labels')
             child.evaluate("""()=>{AMap.Geocoder=class{
               getLocation(query,cb){if(query==='测试路')cb('complete',{geocodes:[
-                {level:'道路',location:{getLng:()=>117.5,getLat:()=>28.9}}]})}
+                {level:'道路',location:{getLng:()=>117.5,getLat:()=>26.3}}]})}
               getAddress(xy,cb){const city=xy[0]<115?'甲市':'乙市';
               setTimeout(()=>cb('complete',{regeocode:{addressComponent:{province:'测试省',city}}}),city==='甲市'?90:10)}
             }}""")

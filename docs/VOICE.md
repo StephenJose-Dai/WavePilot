@@ -8,10 +8,11 @@ What separates a grown woman's voice from a man's was measured on recordings of 
 
 - **Pitch and melody:** 180 to 240 Hz, and seven to nine semitones between low and high notes.
 - **Resonances:** about 15 to 20 % higher. More than that sounds like a child.
-- **Kinds of sound:** each vowel and consonant changes in its own way. `ui/voice-table.js` (16 KB) lists the average change for 64 kinds of sound, measured on 44 sentences spoken by synthetic adult voices of Kokoro-82M-v1.1-zh (Apache-2.0). The program finds the nearest kinds and adds their change to the operator's own articulation. This is a lookup, the classic codebook method, not a trained network.
-- **Colour:** an average spectrum of 32 values for every voice. The operator's own average is taken out first, so microphone and original voice matter less.
+- **Colour:** an average spectrum of 32 values for every voice, measured on synthetic adult voices of Kokoro-82M-v1.1-zh (Apache-2.0). The operator's own average is learned while speaking. The difference is one fixed correction for the whole voice.
 - **Clean tone:** a woman's vowels are pure tone up to 3 kHz. The roughness of a man's voice shows as haze between the harmonics and is removed. Real hiss belongs to consonants and stays.
-- **Liveliness:** wider vowels, clearer gaps between syllables, more movement around 3 kHz.
+- **Steady pitch:** a leap of the pitch needs clear evidence. Wrong leaps are heard as a spring.
+
+An earlier version chose a correction for every single sound from a table. In rooms with echo or noise it chose wrongly many times a second. That rang like a spring and cost words after the DMR vocoder.
 
 御姐音 is set a little lower than a sample supplied by the maintainer, because the same pitch on another person's speech sounded too young. The sample is not part of the project. Its spectrum is that of the measured adult voice nearest to it, because a five second sample is coloured by its few words.
 

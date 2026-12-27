@@ -63,27 +63,25 @@ const voiceDsp=(()=>{
   // nasal   dB around 1.1 kHz             rough  uneven pulses
   // breath  0..1 air in the upper voice
   // shake   tremor of old age             tail   semitones where a syllable fades
-  // grown   how much smaller than a man's: 1.15 for a mature woman, 1.2 for a young one
-  // melody  semitones between low and high notes, whatever the speaker does
   // sway    slow drift, semitones         sharp  clearer or duller vowels
-  // voice names the entry of the voice model. Women's voices are those of grown
+  // colour names the average spectrum to reach. Women's voices are those of grown
   // women: a higher pitch with a man's resonances shrunk at will is a child.
   const presets={
     off:null,
-    loli:{label:'萝莉音',colour:'loli',f0:300,tract:1.2,sex:1,edge:1,tail:2,melody:10},
-    girl:{label:'少女音',colour:'girl',f0:240,tract:1.16,sex:1,edge:1,tail:1,melody:8.5},
-    youngyu:{label:'少御音',colour:'youngyu',f0:218,tract:1.14,sex:1,melody:7.5,grown:1.17},
-    yujie:{label:'御姐音',colour:'yujie',f0:200,tract:1.12,sex:1,tail:-2,melody:7,grown:1.15},
-    shaofu:{label:'少妇音',colour:'shaofu',f0:198,tract:1.12,sex:1,breath:0.2,edge:-1,body:2,tail:1.5,melody:7.5,grown:1.15},
-    yuma:{label:'御妈音',colour:'yuma',f0:180,tract:1.1,sex:1,body:4,edge:-1,melody:6.5,grown:1.14},
-    dama:{label:'大妈音',colour:'dama',f0:212,tract:1.1,sex:1,edge:2,body:-3,nasal:4,rough:0.08,melody:10,grown:1.15},
-    granny:{label:'老年音（女）',colour:'granny',f0:174,tract:1.08,sex:1,nasal:3,rough:.35,shake:.07,breath:.5,edge:-2,melody:8,grown:1.12},
-    queen:{label:'女王音',colour:'queen',f0:192,tract:1.14,sex:1,edge:2,body:2,tail:-4,sharp:1.15,melody:5.5,grown:1.15},
-    siren:{label:'妖孽音',colour:'siren',f0:238,tract:1.15,sex:1,sway:1.8,breath:0.25,tail:3,melody:11},
-    madam:{label:'老鸨音',colour:'madam',f0:246,tract:1.12,sex:1,edge:2,body:-4,nasal:4,tail:4,rough:0.05,melody:12},
-    greentea:{label:'绿茶音',colour:'greentea',f0:268,tract:1.16,sex:1,breath:0.25,edge:-1,tail:4,nasal:-3,melody:9.5},
+    loli:{label:'萝莉音',colour:'loli',f0:290,tract:1.21,sex:1,edge:1,tail:1,range:1.15},
+    girl:{label:'少女音',colour:'girl',f0:240,tract:1.19,sex:1,edge:1,tail:0.5,range:1.06},
+    youngyu:{label:'少御音',colour:'youngyu',f0:222,tract:1.17,sex:1,range:1},
+    yujie:{label:'御姐音',colour:'yujie',f0:210,tract:1.16,sex:1,tail:-1,range:0.97},
+    shaofu:{label:'少妇音',colour:'shaofu',f0:204,tract:1.15,sex:1,breath:0.12,edge:-1,body:2,tail:0.75,range:1},
+    yuma:{label:'御妈音',colour:'yuma',f0:186,tract:1.13,sex:1,body:4,edge:-1,range:0.94},
+    dama:{label:'大妈音',colour:'dama',f0:212,tract:1.13,sex:1,edge:2,body:-3,nasal:4,rough:0.08,range:1.15},
+    granny:{label:'老年音（女）',colour:'granny',f0:176,tract:1.1,sex:1,nasal:3,rough:.35,shake:.07,breath:0.3,edge:-2,range:1.03},
+    queen:{label:'女王音',colour:'queen',f0:198,tract:1.16,sex:1,edge:2,body:2,tail:-2,sharp:1.15,range:0.88},
+    siren:{label:'妖孽音',colour:'siren',f0:234,tract:1.18,sex:1,sway:1.8,breath:0.15,tail:1.5,range:1.21},
+    madam:{label:'老鸨音',colour:'madam',f0:244,tract:1.15,sex:1,edge:2,body:-4,nasal:4,tail:2,rough:0.05,range:1.25},
+    greentea:{label:'绿茶音',colour:'greentea',f0:262,tract:1.2,sex:1,breath:0.15,edge:-1,tail:2,nasal:-3,range:1.12},
     neutral:{label:'中性嗓',colour:'neutral',f0:160,tract:1.08,range:.9,sex:0},
-    smoky:{label:'烟嗓',colour:'smoky',f0:166,tract:1.1,range:.75,sex:1,rough:.45,breath:.8,edge:-2,body:3,grown:1.12},
+    smoky:{label:'烟嗓',colour:'smoky',f0:170,tract:1.12,range:.75,sex:1,rough:.45,breath:0.48,edge:-2,body:3},
     boy:{label:'正太音',colour:'boy',f0:236,tract:1.2,range:.95,sex:-.5,body:1,nasal:3},
     teen:{label:'少年音',colour:'teen',f0:154,tract:1.04,range:1.1,sex:-1,edge:3},
     youth:{label:'青年音',colour:'youth',f0:122,tract:.99,range:1,sex:-1,edge:1},
@@ -107,7 +105,7 @@ const voiceDsp=(()=>{
     const p=presets[name];
     if(!p)return null;
     const fx={...p,shift:own,size},wide=1+melody/100;
-    if(p.melody)fx.melody=p.melody*wide;else fx.range=(p.range??1)*wide;
+    fx.range=(p.range??1)*wide;
     if(bright)fx.edge=(p.edge||0)+bright;
     if(body)fx.body=(p.body||0)+body;
     if(air)fx.breath=Math.max(0,Math.min(1,(p.breath||0)+air/100));
@@ -142,7 +140,7 @@ const voiceDsp=(()=>{
   class Speaker{
     // Without earlier experience, a weak guess between a man and a woman.
     constructor(usual){
-      this.bins=new Float32Array(64);this.sum=0;this.usual=0;this.spread=6;
+      this.bins=new Float32Array(64);this.sum=0;this.usual=0;
       this.colour=new Float32Array(17);this.seen=0;this.tone=null;this.count=0;
       if(usual>=MIN&&usual<=MAX)this.add(usual,60);else this.add(54,6);
     }
@@ -152,8 +150,6 @@ const voiceDsp=(()=>{
       const at=Math.max(0,Math.min(63,Math.round(Math.log2(period/MIN)*24)));
       this.bins[at]+=weight;this.sum=this.sum*keep+weight;
       const at50=this.part(.5);
-      // Semitones between the usual low and high of this person's speech.
-      if(this.sum>60)this.spread=(this.part(.9)-this.part(.1))/2;
       return this.usual=MIN*2**(at50/24);
     }
     part(share){
@@ -214,8 +210,6 @@ const voiceDsp=(()=>{
     man:[24,24,24,23,21,20,18,16,12,8,4,2,0,-2,-5,-7,-8,-9,-10,-11,-13,-13,-12,-11,-10,-10,-10,-11,-12,-13,-15,-17],
     woman:[22,22,22,22,22,20,19,17,15,12,9,6,4,2,0,-3,-5,-8,-9,-10,-12,-14,-15,-15,-15,-16,-16,-16,-14,-13,-15,-17]
   };
-  // How much livelier than a man's each band of a woman's voice is.
-  const lively=[1.25,1.26,1.25,1.21,1.14,1.06,1.02,1.05,1.11,1.13,1.08,1.03,1.03,1.07,1.1,1.09,1.07,1.06,1.05,1.05,1.04,1.04,1.04,1.03,1.03,1.06,1.16,1.28,1.34,1.26,1.11,0.99];
   const B=32,mel=f=>1127*Math.log(1+f/700),inv=m=>700*(Math.exp(m/1127)-1);
   const mid=Array.from({length:B},(_,i)=>inv(mel(80)+(mel(3700)-mel(80))*i/(B-1))*N/8000);
   const cover=mid.map((c,i)=>{
@@ -236,88 +230,22 @@ const voiceDsp=(()=>{
     }
     return env;
   };
-  // Band i of a voice that is larger or smaller by the given factor.
-  const resize=(bands,i,factor)=>{
-    const c=mid[i]/factor;let k=0;
-    while(k<B-2&&mid[k+1]<c)k++;
-    const u=Math.max(0,Math.min(1,(c-mid[k])/(mid[k+1]-mid[k])));
-    return bands[k]+u*(bands[k+1]-bands[k]);
-  };
-  // Every kind of sound changes in its own way between men and women. The table
-  // holds the average change for some dozens of them. The kind is found from the
-  // sound itself and its surroundings, the change is added to what the operator
-  // says, so the words stay.
-  const LOOK=4; // frames of what follows
-  let table=null;
-  const kinds=()=>{
-    if(table||typeof voiceTable==='undefined')return table;
-    const raw=atob(voiceTable.data);let at=0;
-    const read=(rows,scale)=>{const c=scale.length,o=new Float32Array(rows*c);for(let i=0;i<o.length;i++)o[i]=(raw.charCodeAt(at++)<<24>>24)*scale[i%c];return o;};
-    const {scale:q,kinds:n,around}=voiceTable;
-    return table={n,around,axes:read(around.length*(B+2),q.axes),spots:read(n,q.spots),change:read(n,q.change),tone:read(n,q.tone)};
-  };
   class Changer{
     constructor(fx){
       this.fx=fx;this.x=new Float64Array(4096);this.n=4096; // absolute index of the next input
-      this.timbre=fx.colour&&colour[fx.colour]||null;
-      this.kinds=this.timbre&&fx.sex>0?kinds():null;this.shift=new Float32Array(B);this.air=[1,1,1,1];
-      const ready=READY+(this.kinds?LOOK*HOP:0);
+      const target=colour[fx.colour];
+      this.goal=target?toBins(target,new Float64Array(HALF+1)):null; // dB
+      const ready=READY;
       this.out=new Float64Array(2048);this.read=this.n-ready;this.next=this.read;
       this.frames=new Map();this.last=Math.floor((this.n-ready)/HOP)-3;this.done=this.last;
       this.dc=0;this.loud=0;this.floor=1e-4;this.open=1;this.noise=new Float64Array(HALF+1);this.fast=this.slow=-12;this.seed=1;this.count=0;this.makeup=1;
       this.voiced=false;this.period=64;this.re=new Float64Array(N);this.im=new Float64Array(N);this.nr=new Float64Array(N);this.ni=new Float64Array(N);
       this.prepare();
     }
-    // What a frame looks like, apart from microphone and level.
-    listen(j){
-      const f=this.frames.get(j),b=toBands(f.env);
-      if(!speaker.tone)speaker.guess(b);
-      const x=f.x=b.map((v,i)=>Math.max(-9,Math.min(6,v-speaker.tone[i])));
-      f.mean=x.reduce((a,v)=>a+v,0)/B;
-    }
-    // The average change for the kinds of sound that are nearest to frame j.
-    find(j){
-      const t=this.kinds,D=B,p=new Float32Array(D),here=this.frames.get(j);
-      t.around.forEach((d,c)=>{
-        const f=this.frames.get(j+d)?.x?this.frames.get(j+d):here,at=c*(B+2);
-        const add=(v,row)=>{for(let k=0;k<D;k++)p[k]+=v*t.axes[row*D+k];};
-        for(let i=0;i<B;i++)add(f.x[i]-f.mean,at+i);
-        add(f.mean*.5,at+B);if(f.period)add(1.5,at+B+1);
-      });
-      const near=[];
-      for(let n=0;n<t.n;n++){let e=0;for(let k=0;k<D;k++)e+=(p[k]-t.spots[n*D+k])**2;near.push([e,n]);}
-      near.sort((a,b)=>a[0]-b[0]);near.length=6;
-      let sum=0;const weights=near.map(([e])=>{const w=Math.exp((near[0][0]-e)/12);sum+=w;return w;});
-      const change=new Float32Array(B),tone=[0,0,0,0];
-      near.forEach(([,n],a)=>{const w=weights[a]/sum;for(let i=0;i<B;i++)change[i]+=w*t.change[n*B+i];for(let i=0;i<4;i++)tone[i]+=w*t.tone[n*4+i];});
-      // Mouths move, they do not jump.
-      for(let i=0;i<B;i++)this.shift[i]+=.6*(change[i]-this.shift[i]);
-      this.air=this.air.map((v,i)=>v+.6*(tone[i]-v));
-    }
-    // The operator's own articulation, moved to the size, colour and liveliness of
-    // the chosen voice. Relative to what is usual for the operator, so that
-    // microphones and levels do not matter.
-    recolour(j){
-      const f=this.frames.get(j);
-      if(!f.x)this.listen(j);
-      const own=speaker.tone,x=f.x,turn=Math.max(0,this.turn),byKind=this.kinds&&turn>0;
-      if(byKind)this.find(j);
-      const out=x.map((_,i)=>byKind?resize(x,i,(this.fx.grown||1.2)**turn)+1.35*turn*this.shift[i]:resize(x,i,this.reach));
-      let avg=0;for(const v of out)avg+=v/B;
-      const level=own.reduce((a,v)=>a+v,0)/B;
-      for(let i=0;i<B;i++)out[i]=this.goal[i]+level+avg+(out[i]-avg)*(byKind?1:lively[i]**this.turn*(1+.2*this.turn));
-      f.new=toBins(out,new Float64Array(HALF+1));
-      // Loud and soft follow the operator.
-      let was=0,is=0;for(let k=2;k<=HALF;k++){was+=Math.exp(f.env[k]);is+=Math.exp(f.new[k]);}
-      // Women set syllables apart more clearly than men, who let them run together.
-      const now=Math.log(f.power+1e-9);this.beat=Math.max(now,(this.beat??now)-.035);
-      const off=Math.log(was/is)+Math.max(-1.6,(now-this.beat+.4)*(byKind?0:.5)*this.turn*(now<this.beat-.4?1:0));
-      for(let k=0;k<=HALF;k++)f.new[k]+=off;
-      // A woman's vowels are pure tone up to the top, a man's are rough. The haze
-      // between the harmonics is what gives him away. Real hiss, where little tone
-      // is left at all, stays: it is a consonant.
-      if(f.period&&byKind)f.pulse=f.pulse.map((v,i)=>v+((i?Math.min(1,this.air[i]+(i<2?.1:0)):1)-v)*turn);
-      else if(f.period&&this.turn>0)f.pulse=f.pulse.map((v,i)=>{
+    // A woman's vowels are pure tone up to the top, a man's are rough. The haze
+    // between the harmonics goes, real hiss belongs to consonants and stays.
+    clean(f){
+      if(f.period&&this.turn>0)f.pulse=f.pulse.map((v,i)=>{
         const u=Math.max(0,Math.min(1,(v-.03)/(i<2?.12:.18))),pure=u*u*(3-2*u)*(i<3?1:.95);
         return v+(Math.max(v,pure)-v)*this.turn;
       });
@@ -339,13 +267,25 @@ const voiceDsp=(()=>{
         score[k]=c/Math.sqrt(a*b+1e-12);
         if(score[k]>best){best=score[k];lag=k;}
       }
+      // A voice glides. A peak close to the last pitch wins over a slightly
+      // better one an octave or a third away: such leaps are heard as a spring.
+      let kept=false;
+      if(this.last3&&lag&&Math.abs(Math.log2(lag/this.last3))>.12){
+        let near=0,at=0;
+        for(let k=Math.max(MIN,Math.floor(this.last3/1.1));k<=Math.min(MAX,this.last3*1.1);k++)if(score[k]>near&&score[k]>=score[k-1]&&score[k]>=score[k+1]){near=score[k];at=k;}
+        if(at&&near>best-.18&&near>.45){lag=at;kept=true;}
+      }
       // The shortest lag that is nearly as good avoids dropping an octave.
-      for(let k=MIN;k<lag*.75;k++)if(score[k]>best*.9&&score[k]>=score[k-1]&&score[k]>=score[k+1]){lag=k;break;}
+      for(let k=MIN;!kept&&k<lag*.75;k++)if(score[k]>best*.9&&score[k]>=score[k-1]&&score[k]>=score[k+1]){lag=k;break;}
       const clear=lag?score[lag]:0; // nothing repeats at all
-      this.voiced=clear>(this.voiced?.5:.62);
+      // A leap needs a clear new pitch. Otherwise it is the noise between two sounds.
+      const leap=this.last3&&Math.abs(Math.log2(lag/this.last3))>.2;
+      this.voiced=clear>(this.voiced&&!leap?.48:.62);
+      if(!this.voiced&&(this.pause=(this.pause||0)+1)>3)this.last3=0;
       if(!this.voiced)return {power,period:0,clear};
       const a=score[lag-1]??0,b=score[lag],c=score[lag+1]??0,d=a-2*b+c;
       const period=Math.max(MIN,Math.min(MAX,lag+(d<0?Math.max(-.5,Math.min(.5,(a-c)/2/d)):0)));
+      this.last3=period;this.pause=0;
       // Loud, clear sounds tell how this person speaks.
       if(clear>.7)speaker.add(period,power/(power+.02*this.loud)*power/(power+1e-4));
       return {power,period,clear};
@@ -355,7 +295,11 @@ const voiceDsp=(()=>{
       const f=this.frames.get(j),near=[-2,-1,0,1,2].map(d=>this.frames.get(j+d)?.raw||0),on=near.filter(Boolean);
       f.period=f.raw;
       if(f.raw&&on.length<3&&!(near[1]&&near[3]))f.period=0;
-      if(!f.raw&&near[1]&&near[3])f.period=Math.sqrt(near[1]*near[3]);
+      // Up to 20 ms without a clear pitch inside a vowel. A stop is quieter.
+      if(!f.raw){
+        const a=near[1]||near[0],b=near[3]||near[4],g=this.frames.get(j-1),h=this.frames.get(j+1);
+        if(a&&b&&Math.abs(Math.log(a/b))<.25&&(near[1]&&near[3]||f.clear>.25)&&f.power>.12*Math.min(g?.power||0,h?.power||0))f.period=Math.sqrt(a*b);
+      }
       if(f.period&&on.length>2){const m=on.sort((a,b)=>a-b)[on.length>>1];if(Math.abs(Math.log(f.period/m))>.2)f.period=m;
         // The small tremble from pulse to pulse belongs to the operator's own cords.
         let sum=0,all=0;
@@ -395,7 +339,7 @@ const voiceDsp=(()=>{
       f.env=new Float64Array(HALF+1);
       for(let k=0;k<=HALF;k++)f.env[k]=re[k]/N;
       f.pulse=f.period?this.purity(c,T):null;
-      if(f.period&&f.clear>.75&&f.power>this.loud*.02){speaker.paint(f.env);if(this.timbre)speaker.learn(toBands(f.env));}
+      if(f.period&&f.clear>.75&&f.power>this.loud*.02){speaker.paint(f.env);if(this.goal)speaker.learn(toBands(f.env));}
     }
     // Share of tone against air in each kilohertz.
     purity(c,T){
@@ -419,36 +363,32 @@ const voiceDsp=(()=>{
       // the original colour is replaced.
       // 1 from a man to a woman, -1 back, 0 between voices of a kind.
       this.turn=(fx.sex>0?1:fx.sex<0?0:.5)-high;
-      this.reach=(fx.reach||1.2)**this.turn;
-      this.goal=this.timbre?.map(v=>v/4.3429);
-      this.size=fx.tract&&!this.timbre?fx.size*fx.tract/natural:fx.size;
+      this.size=fx.tract?fx.size*fx.tract/natural:fx.size;
       this.shape=new Float64Array(HALF+1);this.from=new Float64Array(HALF+1);
-      // dB at a few frequencies, straight lines between them.
-      const tint=this.timbre&&fx.sex>0&&!this.kinds?[-1,0,-3,-1,1,5]:null,marks=[200,500,950,1500,2200,3000];
-      const hue=hz=>{
-        if(!tint)return 0;
-        let i=0;while(i<4&&marks[i+1]<hz)i++;
-        const u=Math.max(0,Math.min(1,(hz-marks[i])/(marks[i+1]-marks[i])));
-        return tint[i]+u*(tint[i+1]-tint[i]);
-      };
       const trust=speaker.seen/(speaker.seen+40),sex=fx.sex||0,strength=.45+.35*Math.abs(sex-2*high+1)/2;
       const curve=(c,v)=>{v=Math.max(0,Math.min(15.99,v));const i=Math.floor(v);return c[i]+(v-i)*(c[i+1]-c[i]);};
+      // The whole voice is moved from the operator's own average spectrum to that
+      // of the chosen one. The correction stands still while speaking. Choosing
+      // it anew for every sound follows rooms and noise and rings like a spring.
+      let mine=null;
+      if(this.goal&&speaker.tone){const mean=speaker.tone.reduce((a,v)=>a+v,0)/B;mine=toBins(Array.from(speaker.tone,v=>(v-mean)*4.3429),new Float64Array(HALF+1));}
       for(let k=0;k<=HALF;k++){
         const hz=bandOf(k);
         // The lowest resonance moves less than the others between men and women.
-        const bend=1+(this.size-1)*(.75+.25*Math.min(1,hz/1500));
+        const bend=1+(this.size-1)*(.75+(fx.sex>0?.5:.25)*Math.min(1,hz/1500));
         // Up to 2.2 kHz the resonances move. Above, they are drawn together, so that
         // the hiss that tells s from f is not pushed out of the radio channel.
         const knee=2200,end=3800;
         this.from[k]=(hz<knee?k/bend:hz>end?k:(knee/bend+(hz-knee)*(end-knee/bend)/(end-knee))*N/8000);
         let dB=0;
-        if(fx.tract&&!this.timbre){
+        if(mine)dB=Math.max(-14,Math.min(14,.9*(this.goal[k]-mine[Math.min(HALF,Math.round(this.from[k]))])));
+        else if(fx.tract){
           const want=curve(man,k/16)*(1-sex)/2+curve(woman,k/16)*(1+sex)/2;
           const have=trust*curve(speaker.colour,this.from[k]/16)+(1-trust)*(high*curve(woman,this.from[k]/16)+(1-high)*curve(man,this.from[k]/16));
           dB=Math.max(-12,Math.min(12,strength*(want-have)));
         }
         if(fx.tract){
-          dB+=(fx.edge||0)*Math.max(0,Math.min(1,(hz-1300)/900))+(fx.body||0)*Math.max(0,Math.min(1,(800-hz)/400))+hue(hz)+(fx.nasal||0)*Math.exp(-(((hz-1150)/350)**2));
+          dB+=(fx.edge||0)*Math.max(0,Math.min(1,(hz-1300)/900))+(fx.body||0)*Math.max(0,Math.min(1,(800-hz)/400))+(fx.nasal||0)*Math.exp(-(((hz-1150)/350)**2));
         }
         if(fx.metal)dB+=fx.metal*Math.cos(2*Math.PI*hz/520);
         if(hz<70)dB-=20;
@@ -461,9 +401,9 @@ const voiceDsp=(()=>{
     }
     // Pulse distance for this moment, in the melody of the chosen voice.
     step(f,at,period=f.period){
-      const {f0,shift,melody,rough=0,shake=0,tail=0,sway=0}=this.fx,usual=speaker.usual;
+      const {f0,shift,rough=0,shake=0,tail=0,sway=0}=this.fx,usual=speaker.usual;
       // Women's speech moves through twice as many notes as most men's.
-      const range=melody?Math.max(.4,Math.min(1.9,melody/Math.max(4,speaker.spread))):this.fx.range??1;
+      const range=this.fx.range??1;
       // Creaky ends of phrases and octave mistakes stay inside a natural melody.
       const bend=Math.max(-7,Math.min(7,12*Math.log2(usual/period)));
       const fade=Math.max(0,Math.min(1,(this.slow-this.fast-.3)/1.6));
@@ -528,10 +468,7 @@ const voiceDsp=(()=>{
           const block=Math.floor(j/fx.hold);
           if(block!==this.block){this.block=block;env.set(g.env);}
         }else{
-          // Vowels move smoothly. What flickers from frame to frame is not speech.
-          const a=g.new||g.env,b=h.new||h.env,calm=f.period&&this.timbre?.35:1;
-          for(let k=0;k<=HALF;k++){const v=a[k]+p*(b[k]-a[k]);env[k]=calm<1&&this.held?env[k]+calm*(v-env[k]):v;}
-          this.held=!!f.period;
+          for(let k=0;k<=HALF;k++)env[k]=g.env[k]+p*(h.env[k]-g.env[k]);
         }
         if(fx.hold){ // and has no breath: consonants buzz as well
           const T=8000/fx.f0/fx.shift,talk=g.open>.6&&g.power>this.loud*.002;
@@ -540,7 +477,7 @@ const voiceDsp=(()=>{
           this.next+=T;continue;
         }
         if(f.period){
-          const a=g.smooth||g.period,b=h.smooth||h.period,T=this.step(f,at,a&&b&&Math.abs(Math.log(a/b))<.2?a*(b/a)**p:f.smooth||f.period),air=fx.breath||0,tone=f.pulse.map((t,b)=>Math.min(1,t+(this.timbre?.12:.45))*(1-air*[0,.35,.8,1][b]));
+          const a=g.smooth||g.period,b=h.smooth||h.period,T=this.step(f,at,a&&b&&Math.abs(Math.log(a/b))<.2?a*(b/a)**p:f.smooth||f.period),air=fx.breath||0,tone=f.pulse.map((t,b)=>Math.min(1,t+.45)*(1-air*[0,.35,.8,1][b]));
           this.emit(at,T,tone,env);this.next+=T;
         }else{this.glide=undefined;this.consonant(at,env,Math.max(g.open,h.open),f.env);this.next+=40;}
       }
@@ -551,7 +488,7 @@ const voiceDsp=(()=>{
         const j=++this.last,d=this.detect(j*HOP);
         this.open+=((d.period||d.power>this.floor*5?1:.25)-this.open)*(d.period||d.power>this.floor*5?.7:.12);
         this.frames.set(j,{open:this.open,raw:d.period,power:d.power,clear:d.clear,period:0});
-        if(this.frames.has(j-2)){this.settle(j-2);this.analyse(j-2);this.done=j-2;if(this.kinds){this.listen(j-2);if(this.frames.get(j-2-LOOK)?.x)this.recolour(j-2-LOOK);this.done=j-2-LOOK;}else if(this.timbre)this.recolour(j-2);}
+        if(this.frames.has(j-2)){this.settle(j-2);this.analyse(j-2);this.done=j-2;this.clean(this.frames.get(j-2));}
         this.frames.delete(j-20);
       }
       this.prepare();

@@ -185,7 +185,7 @@ def speaking_card(b,shots):
     wait_ui(p,"$('remoteAddressDisplay').textContent.includes('江苏省')")
     check('未能定位' not in p.evaluate("$('stationRoster').textContent"),'unresolvable registration still names the province')
     p.evaluate("()=>{mode='down';qsoSegments.push({id:'old',direction:'RX',sessionId:'before',sourceId:'4600013',callsign:'BH1TYG',displayName:'Li',registeredQth:'Beijing · Beijing · China'});rx(4600013,'c')}")
-    check(card()[0]=='BH1TYG Li' and 'Beijing' in card()[1],'a station from the log is named immediately')
+    check(card()[0]=='BH1TYG Li' and '北京市' in card()[1],'a station from the log is named immediately')
     got=p.evaluate("""()=>Object.fromEntries(['BG5WLW','BD3GEC','BH2XRI','BD4RQ','BA4VZY','BR8AA','BG7YA','BD0GA','BG9MAA/7','BV2AB','BM2ABC','W1ABC','BG4Y','BT0ABC'].map(c=>[c,stationPlaces.byCallsign(c)?.label.replace('（按呼号归属）','')||'']))""")
     check(got=={'BG5WLW':'福建省','BD3GEC':'内蒙古自治区','BH2XRI':'辽宁省','BD4RQ':'江苏省','BA4VZY':'江苏省','BR8AA':'四川省','BG7YA':'海南省','BD0GA':'西藏自治区','BG9MAA/7':'宁夏回族自治区','BV2AB':'','BM2ABC':'','W1ABC':'','BG4Y':'','BT0ABC':''},'callsign areas')
     p.close()

@@ -37,8 +37,8 @@ def world_qth(b):
         }""",[i,qth])
         wait_ui(p,"mapRemotePosition?.callsign==='QTH"+str(i)+"'&&mapRemotePosition.source==='登记地估算'")
         region=p.evaluate("mapRemotePosition.region")
-        assert label in region and qth in region,region
-    check(True,'radio roster and map keep original QTH alongside the estimated point')
+        assert label in region and qth not in region and qth in p.evaluate("$('stationRoster').firstElementChild.title"),region
+    check(True,'radio roster and map name the place, the original entry is in the tooltip')
     check(True,'countries, multilingual aliases, administrative pairs, abbreviations, homonyms and unknown QTH')
     p.close()
 
@@ -54,9 +54,10 @@ def general_places(b):
             enCounty+' District, '+enCity+' City, '+province+', China',enCity+' '+enCounty+' · China'].entries()){
           stats.checked++;
           const q=registeredQuery(query);
-          if(q.offline?.label===label&&q.offline.lon===lon&&q.offline.lat===lat)stats.resolved++;
-          else if(q.address===label.replace(/ · /g,''))stats.duplicate++;
-          else if(n>=2&&q.ambiguous)stats.ambiguous++;
+          if(q.offline?.label.startsWith(province)&&q.offline.label.endsWith(county)&&q.offline.lon===lon&&q.offline.lat===lat)stats.resolved++;
+          else if(q.address?.startsWith(province)&&q.address.endsWith(county))stats.duplicate++;
+          // Two counties of one city that are written alike: the city is certain.
+          else if(n>=2&&(q.ambiguous||q.offline?.label.startsWith(province)&&adminAreas.filter(r=>r[1]===city&&r[4].replace(/[^a-z]/ig,'').toLowerCase()===enCounty.replace(/[^a-z]/ig,'').toLowerCase()).length>1))stats.ambiguous++;
           else if(stats.errors.length<10)stats.errors.push([query,q]);
         }
       }
@@ -75,8 +76,8 @@ def general_places(b):
         ['Tianjin · Tianjin Hebei Shanxi · China','天津市'],['Fuzhou · Fujian · Zhejiang Fujian Jiangxi · China','福州市'],
         ['Paris · France','Paris'],['London · England · United Kingdom','London']
       ].every(([s,part])=>registeredQuery(s).offline?.label.includes(part))&&
-      registeredQuery('Gulou · Jiangsu · China').ambiguous&&
-      !registeredQuery('Shenzhen Nanshan · Heilongjiang · China').offline&&
+      !registeredQuery('Gulou · Jiangsu · China').offline&&
+      (q=>q.corrected&&q.offline.label.includes('南山区'))(registeredQuery('Shenzhen Nanshan · Heilongjiang · China'))&&
       !registeredQuery('Unknown · Guangdong · China').address&&
       registeredQuery('Shenzhen Nanshan Tech Park · Guangdong · China').offline?.label.includes('南山')"""),
       'multiple provinces, district order, traditional names, accents, international names and ambiguity')
@@ -236,7 +237,7 @@ def station_reports(b):
         p.evaluate('dir.shift().done(null)')
         wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
         check(p.evaluate("""mapRemotePosition?.source==='登记地估算'&&
-          $('mapRemoteRegion').textContent.includes('Beijing · Beijing · China')&&
+          $('mapRemoteRegion').textContent.includes('北京市')&&
           $('remoteGpsDisplay').textContent==='尚未收到对方 GPS'&&pending.length===1&&
           pending[0].a.lon===amapPosition(mapRemotePosition)[0]"""),
           'no valid report preserves complete registered address')
@@ -248,8 +249,8 @@ def station_reports(b):
         }""")
         check(p.evaluate("""pending.length===1&&pending[0].a.lon===amapPosition(mapRemotePosition)[0]&&
           pending[0].a.lon!==121.5&&['mapRemoteRegion','stationRoster','remoteGpsDisplay','stationMapMarkers'].every(id=>
-          $(id).textContent.includes('上海市')&&$(id).textContent.includes('附近')&&!$(id).textContent.includes('对方 DMR 定位'))"""),
-          'one AMap GCJ query per stable report, display nearby area until exact reply')
+          $(id).textContent.includes('正在用地图解析')&&!/上海市|经度/.test($(id).textContent)&&!$(id).textContent.includes('对方 DMR 定位'))"""),
+          'one AMap GCJ query per stable report, neither numbers nor a guess until its reply')
         p.evaluate("""()=>{
           send('end',{sourceId:801,streamId:'a'});
           send('rx',{sourceId:802,callsign:'B',streamId:'b',registeredQth:'测试街 · Macao · China'});
@@ -496,7 +497,7 @@ def host_only(b):
     wait_ui(p,"mapRemotePosition?.source==='登记地估算'")
     check(p.evaluate("""!mapOwnPosition&&mapRemotePosition.lat>45&&mapRemotePosition.lat<46&&
         $('mapRemoteRegion').textContent.includes('哈尔滨')&&
-        $('mapRemoteRegion').textContent.includes('Harbin Heilongjiang · Heilongjiang Jilin Liaoning · China')&&
+        $('mapRemoteRegion').textContent.includes('哈尔滨市')&&
         !$('stationRoster').textContent.includes('估算')&&!$('stationMapMarkers').textContent.includes('城市估算')&&$('remoteGpsDisplay').textContent==='尚未收到对方 GPS'&&
         $('stationMapMarkers').childElementCount===1&&qsoSegments[0].remoteFix.includes('WGS84')"""),
           'Harbin registered after RX end appears with no host fix and no GPS mislabelling')
@@ -593,10 +594,56 @@ def measure_output(b,origin):
     p.close()
 
 
+def mirrored_and_registered(b):
+    p=client(b)
+    p.evaluate("()=>{endRxTalkspurt({});window.send=(event,data)=>handleLink({token:linkToken,event,data})}")
+    p.evaluate("""()=>{
+      send('rx',{sourceId:4609001,callsign:'BG9JFQ',streamId:'h1'});
+      send('position',{sourceId:4609001,streamId:'h1',lat:-36.08459,lon:103.4532});
+    }""")
+    check(p.evaluate("""mapRemotePosition.lat===36.08459&&mapRemotePosition.lon===103.4532&&/甘肃省.*兰州/.test(stationPlaces.nearby(mapRemotePosition))&&
+      $('stationRoster').textContent.includes('已纠正南北纬')&&activeQsoSegment.remoteFix.includes('纬度 36.084590°')"""),
+      'a mirrored latitude of a Chinese station is put right and marked')
+    p.evaluate("""()=>{
+      send('position',{sourceId:4609002,streamId:'h2',lat:-36.08459,lon:103.4532});
+      send('rx',{sourceId:4609002,callsign:'BG9JFR',streamId:'h2'});
+    }""")
+    check(p.evaluate("mapRemotePosition.stationKey==='4609002'&&mapRemotePosition.lat===36.08459&&mapRemotePosition.corrected==='南北纬'"),'also when it precedes the voice')
+    check(p.evaluate("""()=>{
+      const h=(lat,lon,call,id)=>stationPlaces.hemisphere({lat,lon},call,id);
+      return h(-36.08,103.45,'VK2ABC','5052001')===null&&      // not a Chinese station
+        h(-33.87,151.21,'BG5ABC','4605001')===null&&           // Sydney
+        h(-31.95,115.86,'BG1ABC','4601001')===null&&           // Perth, by a Beijing station
+        h(-31.25,121.5,'BG4ABC','4604001')?.lat===31.25&&      // inland Australia mirrors Shanghai, its own province
+        h(36.08,-103.45,'BG9JFQ','4609001')?.lon===103.45&&
+        h(36.08,103.45,'BG9JFQ','4609001')===null&&h(-36.08,103.45,'','4609001')?.lat===36.08;
+    }"""),'stations that really are in the south stay there')
+    check(p.evaluate("""()=>{const q=s=>registeredQuery(s,'BG9SYY'),t='Qing Hai · Shaanxi Ningxia Gansu Qinghai · China';
+      return !q(t).offline&&!q(t).world&&stationPlaces.province(t).label==='青海省（仅省级）'&&
+        q('Beijing · Beijing · China').offline.label.includes('北京')}"""),'a province is not taken for a town')
+    check(p.evaluate("""()=>[
+        ['neimengguchifengshihongshanqu · Inner Mongolia · China','BG3LBO','内蒙古自治区 · 赤峰市 · 红山区'],
+        ['Shandong Weihai · Beijing · China','BI4IPW','山东省 · 威海市'],['Zhongshan · Hunan Guangdong Guangxi Hainan · China','BD7NUS','广东省 · 中山市'],
+        ['datong · Shaanxi Ningxia Gansu Qinghai · China','BI3THH','山西省 · 大同市'],['Chaoyang · Beijing · China','BG1AAA','北京市 · 朝阳区'],
+        ['Baotou · Inner Mongolia · China','BG3HAF','内蒙古自治区 · 包头市'],['Urumqi · Xinjiang · China','BG0EET','新疆维吾尔自治区 · 乌鲁木齐市'],
+        ['Fuzhou · China','BG5SLZ','福建省 · 福州市'],['Fuzhou · China','BG5IAA','江西省 · 抚州市'],['Xiameng · Zhejiang Fujian Jiangxi · China','BG5WIC','福建省 · 厦门市'],
+        ['dg · Hunan Guangdong Guangxi Hainan · China','BD7IHG','广东省 · 东莞市'],['Shaanxi XiAn · China','BI9CQB','陕西省 · 西安市']
+      ].every(([q,call,label])=>registeredQuery(q,call).offline?.label===label)"""),'pinyin joined, split, misspelt, abbreviated or under the wrong province')
+    check(p.evaluate("""()=>[['Xinjiang · China','BG0FRZ','新疆'],['Si Chuan Sheng · China','BH8EFZ','四川省'],['Shanghai Shandong Jiangsu · China','BI4JYT','山东省']]
+      .every(([q,call,name])=>!registeredQuery(q,call).offline&&stationPlaces.province(q,call).label.startsWith(name))"""),'a bare province never becomes a county')
+    check(p.evaluate("""async()=>{
+      const at=async q=>(await geography.local(registeredQuery(q))).offline?.label||'';
+      return (await at('Kimswerd · Friesland · Netherlands')).includes('荷兰')&&(await at('Seoul · Seoul · Korea Republic Of')).includes('韩国')&&
+        !(await at('Petersburg · Nebraska · United States')).includes('Virginia')&&!(await at('Krzeczow · lodzkie · Poland')).includes('Lesser')&&
+        (await at('Waipu · North Island 1 · New Zealand')).includes('Waipu');
+    }"""),'country and state spellings of the public user list')
+    p.close()
+
+
 if __name__=='__main__':
     with sync_playwright() as pw:
         browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
-        for test in (world_qth,general_places,address_and_route,stations,station_reports,animation,permission,windows_quality,host_only,playback):
+        for test in (world_qth,general_places,address_and_route,stations,station_reports,animation,permission,windows_quality,host_only,mirrored_and_registered,playback):
             test(browser)
         assert not issues,issues
         browser.close()

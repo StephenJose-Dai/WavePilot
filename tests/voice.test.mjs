@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const read=name=>readFileSync(new URL('../ui/'+name,import.meta.url),'utf8');
-const dsp=vm.runInNewContext(read('voice-table.js')+read('voice.js')+';voiceDsp',{atob});
+const dsp=vm.runInNewContext(read('voice.js')+';voiceDsp');
 const rms=x=>Math.sqrt(x.reduce((a,v)=>a+v*v,0)/x.length);
 const tone=(f,rate,n=rate)=>Float32Array.from({length:n},(_,i)=>.5*Math.sin(2*Math.PI*f*i/rate));
 // A vowel: pulses through two resonances.
@@ -98,7 +98,7 @@ test('voice effects move pitch as named and keep the level usable',()=>{
   const named=Object.entries(dsp.presets).filter(([,p])=>p&&p.colour);
   assert.equal(named.length,23);for(const [name,p] of named)assert.equal(p.colour,name);
   // Grown women: the first resonance rises by a sixth, not by half as for a child.
-  for(const name of ['yujie','shaofu','yuma'])assert.ok(dsp.presets[name].tract<=1.14);
+  for(const name of ['yujie','shaofu','yuma'])assert.ok(dsp.presets[name].tract<=1.16);
   // A loud start after a quiet room must not burst out: the limiter would then
   // turn down what follows. It once reached fifty times the normal level.
   for(const [name,p] of Object.entries(dsp.presets)){
@@ -128,11 +128,23 @@ test('voice effects move pitch as named and keep the level usable',()=>{
 
 test('adjustments made by ear reach the voice',()=>{
   const base=dsp.effect('yujie'),fx=dsp.effect('yujie',{melody:50,bright:4,body:-3,air:200});
-  assert.equal(fx.melody,base.melody*1.5);assert.equal(fx.edge,(base.edge||0)+4);assert.equal(fx.body,(base.body||0)-3);assert.equal(fx.breath,1);
+  assert.equal(fx.range,base.range*1.5);assert.equal(fx.edge,(base.edge||0)+4);assert.equal(fx.body,(base.body||0)-3);assert.equal(fx.breath,1);
   assert.deepEqual(dsp.effect('yujie',{pitch:0,air:0}),base);
   for(const name of Object.keys(dsp.presets))for(const end of [-1,1]){
     dsp.forget();
     const out=run(dsp.effect(name,{pitch:12*end,tone:end<0?-30:40,melody:end<0?-60:100,bright:12*end,body:12*end,air:end<0?-60:100}),vowel(120));
     assert.ok(out.every(v=>Number.isFinite(v)&&Math.abs(v)<=1),name+end);
   }
+});
+
+test('the voice stands still while speaking and voices stay apart',()=>{
+  const keys=Object.keys(dsp.presets).filter(k=>dsp.presets[k]?.colour);
+  assert.equal(new Set(keys.map(k=>[dsp.presets[k].f0,dsp.presets[k].tract].join())).size,keys.length);
+  // The same vowel in a steady noise: the spectrum of the result must not wander.
+  dsp.forget();let q=1;const hiss=()=>{q=q*48271%2147483647;return (q/1073741823.5-1)*.01;};
+  const c=new dsp.Changer(dsp.effect('yujie')),x=vowel(120,40000).map(v=>v+hiss());
+  for(let i=0;i<24000;i+=480)c.process(x.slice(i,i+480));
+  const before=Array.from(c.shape);
+  for(let i=24000;i<33600;i+=480)c.process(x.slice(i,i+480));
+  assert.ok(Math.max(...before.map((v,k)=>k>8?Math.abs(v-c.shape[k]):0))*4.343<1.5,'correction moved');
 });

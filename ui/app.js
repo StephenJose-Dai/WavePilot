@@ -355,8 +355,13 @@ function normalizeStationMeta(input={}){
     m.callsign=m.callsign||state.callsign;m.displayName=m.displayName||state.identityName;
   }
   m.registeredQth=read('registeredQth','registered_qth','qth','registeredLocation');
-  const fix=reportedCoords(m);
+  let fix=reportedCoords(m);
   m.liveQth=reportAddress(m);
+  if(fix&&(fix.lat<0||fix.lon<0)){
+    const call=m.callsign||m.sourceId&&[...recentStations.values()].find(r=>r.person.sourceId===m.sourceId)?.person.callsign;
+    fix=stationPlaces.hemisphere(fix,call,m.sourceId)||fix;
+    if(fix.corrected)m.corrected=fix.corrected;
+  }
   m.lat=fix?.lat;m.lon=fix?.lon;
   if(fix)m.accuracy=fix.accuracy;
   return m;

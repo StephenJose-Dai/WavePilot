@@ -106,7 +106,7 @@ def fallbacks(b):
     wait_ui(p,"hasArea('New Country · New State · New City · New District')")
     check(p.evaluate("activeQsoSegment.registeredQth.includes('Springfield')"),'country through district retained overseas')
     p.evaluate("""()=>{
-      reference=[10.75,59.91];
+      reference=[10.75,59.91];mapPatience=300;
       updateParticipantMetadata({sourceId:920,registeredQth:'Oslo · Norway'});
     }""")
     wait_ui(p,"reverse.length===3")
@@ -114,6 +114,8 @@ def fallbacks(b):
       updateParticipantMetadata({sourceId:920,streamId:'county',lat:26,lon:121,liveQth:'Radio address'});
       reverse[2].resolve(['Late area']);
     }""")
+    check(p.evaluate("mapRemotePosition.pending&&mapRemotePosition.region.includes('正在用地图解析')&&!/经度|Radio/.test($('remoteAddressDisplay').textContent)&&activeQsoSegment.liveQth!==mapRemotePosition.region"),
+          'a fix waits for the map, the log never stores the waiting text')
     wait_ui(p,"mapRemotePosition?.region==='Radio address'")
     check(p.evaluate("""mapRemotePosition.lon===121&&stationQth(activeQsoSegment)==='Radio address'&&
         !storage.getItem('wp-registration-areas-v1').includes('Late area')"""),
@@ -164,7 +166,7 @@ def periodic_and_switch(b):
     wait_ui(p,'replies.length===3')
     p.evaluate("selectProvider('tianditu')")
     wait_ui(p,"replies.length===4")
-    check(p.evaluate("replies[3].cmd==='tdt_region'&&!mapRemotePosition.region.includes('新区')"),'provider caches are isolated')
+    check(p.evaluate("replies[3].cmd==='tdt_region'&&!mapRemotePosition?.region.includes('新区')"),'provider caches are isolated')
     p.evaluate("()=>{replies[3].done(['天地图市','南区']);replies[2].done(['过期结果'])}")
     wait_ui(p,"mapRemotePosition.region.includes('南区')")
     check(p.evaluate("stationQth(activeQsoSegment)==='天地图市 · 南区'&&!storage.getItem('wp-registration-areas-v1').includes('过期结果')"),

@@ -30,9 +30,24 @@ const geography=(()=>{
     const street=world&&/(?:路|街|巷|弄|大道|号|號)$|\b(?:road|avenue|street|boulevard|lane)\b/i.test(world.city);
     if(world&&!street&&(!parsed.offline||world.state)){
       const hit=await worldPlaces.search(world);
-      if(hit)return hit;
+      if(hit&&world.code==='CN'){
+        const offline=hit.offline&&stationPlaces.domestic(hit.offline,world.fit);
+        if(offline)return {offline};
+      }else if(hit)return hit;
     }
     return parsed;
+  }
+  // Map services answer almost anything with some point: a foreign town with one
+  // in China, a misspelt one with a street of that name. The local tables know
+  // roughly where it must be. They judge the answer, they do not replace it.
+  async function plausible(parsed,xy){
+    const point=placePoint(xy),code=parsed.world?.code||'CN';
+    const reference=parsed.offline||(code==='CN'?null:(await local(parsed)).offline);
+    if(reference)return haversineMeters(reference.lat,reference.lon,point.lat,point.lon)<300000;
+    const around=stationPlaces.provincesAt(point);
+    if(code!=='CN')return !around.size;
+    const fit=parsed.world?.fit;
+    return around.size>0&&(!fit?.length||fit.some(v=>around.has(v)));
   }
   async function forward(parsed,current,rec){
     const address=onlineAddress(parsed),token=stationServiceKey();
@@ -41,11 +56,12 @@ const geography=(()=>{
       const entry=servicePlace(activeMap+':'+address,isTdt(),token,address);
       const xy=await entry.promise;
       if(!current())return null;
-      if(xy)return {xy,until:entry.until};
+      if(xy&&await plausible(parsed,xy)&&current())return {xy,until:entry.until};
+      if(!current())return null;
     }
     if(!canSdk())return null;
     const xy=await requestSdkPlace(rec,address);
-    return current()&&validPlace(xy)?{xy,until:Date.now()+placeLifetime}:null;
+    return current()&&validPlace(xy)&&await plausible(parsed,xy)&&current()?{xy,until:Date.now()+placeLifetime}:null;
   }
   // Former names can still resolve via a known reference or an unambiguous
   // gazetteer entry. A text-only report is never persisted as registration.

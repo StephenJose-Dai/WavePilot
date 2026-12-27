@@ -24,12 +24,12 @@ def online_directory(b):
     check(p.evaluate("""forward[0].name==='amap_registered'&&forward[0].args.address.includes('乌鲁木齐市')&&
          !/9876543|T3STQ/.test(JSON.stringify(forward[0].args))&&!station().point"""),
          'online query precedes local match and contains no radio ID or callsign')
-    wait_ui(p,'station().point?.preview')
-    check(p.evaluate('!activeQsoSegment.remoteFix'),'temporary point stays out of history')
+    check(p.evaluate("$('stationRoster').textContent.includes('正在用地图解析')&&!/wulumuqi|乌鲁木齐/.test($('stationRoster').textContent+$('remoteAddressDisplay').textContent)"),
+          'neither the raw entry nor a local guess is shown while the map is asked')
     p.evaluate('forward[0].resolve([87.61,43.82])')
     wait_ui(p,"station().point?.online&&mapRemotePosition.xy[0]===87.61")
-    check(p.evaluate("activeQsoSegment.remoteFix.includes('87.610000')&&mapRemotePosition.region.includes('wulumuqi')"),
-          'online coordinates supersede preview and retain the registration text')
+    check(p.evaluate("activeQsoSegment.remoteFix.includes('87.610000')&&mapRemotePosition.region.includes('乌鲁木齐市')&&!mapRemotePosition.region.includes('wulumuqi')"),
+          'point and Chinese name appear together')
     p.evaluate("speak('two')")
     check(p.evaluate('directory.length===1&&forward.length===1'),'frequent transmissions share fresh data')
     p.evaluate("""()=>{
@@ -118,6 +118,17 @@ def provider_and_report(b):
     p.evaluate("calls[3].resolve([139.75,35.69])")
     wait_ui(p,"mapRemotePosition?.lon===139.75")
     check(p.evaluate("recentStations.get('503').point.lon===139.69"),'a busy speaker can refresh without moving another station')
+    p.evaluate("()=>{mapPatience=200;beginRxTalkspurt({sourceId:505,streamId:'slow',registeredQth:'Chengdu · Sichuan · China'})}")
+    wait_ui(p,"recentStations.get('505').point?.preview")
+    check(p.evaluate("!activeQsoSegment.remoteFix&&recentStations.get('505').point.region.includes('成都市')&&$('stationRoster').textContent.includes('成都市')"),'a slow map: local reference, kept out of history')
+    p.evaluate("calls[4].resolve([2.35,48.85])") # an answer in another country
+    wait_ui(p,"recentStations.get('505').point&&!recentStations.get('505').point.preview")
+    check(p.evaluate("!recentStations.get('505').point.online&&recentStations.get('505').point.lon>100"),'an absurd answer of the map is not accepted')
+    p.evaluate("()=>{beginRxTalkspurt({sourceId:506,streamId:'far',registeredQth:'Springfield · IL · USA'})}")
+    wait_ui(p,"calls.length===6")
+    p.evaluate("calls[5].resolve([113.2,23.1])")
+    wait_ui(p,"recentStations.get('506').point&&!recentStations.get('506').placePending")
+    check(p.evaluate("recentStations.get('506').point.lon<0"),'a foreign town is never put into China')
     p.evaluate("disconnectLink()")
     check(p.evaluate('!callerCache.size&&!placeCache.size&&!recentStations.size'),'disconnect clears live directory and geocoding caches')
     p.close()

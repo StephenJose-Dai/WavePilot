@@ -200,6 +200,7 @@
     }
     const data=JSON.parse(raw);
     if(!tdt&&data.status!=='1')throw Error('service');
+    if(cmd==='tdt_registered'&&['国家','省'].includes(data.location?.level))throw Error('ambiguous');
     if(cmd==='tdt_registered')return xy(data.location?.lon,data.location?.lat);
     if(cmd==='amap_registered'){
       const point=data.geocodes?.[0];

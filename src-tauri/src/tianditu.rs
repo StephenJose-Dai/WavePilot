@@ -132,6 +132,10 @@ pub async fn tdt_registered(key: String, address: String) -> Result<[f64; 2], St
         return Err("address".into());
     }
     let data = lookup(&key, &[("ds", json!({"keyWord":address}).to_string())]).await?;
+    // Only a province or country is not a place.
+    if matches!(data["location"]["level"].as_str(), Some("国家" | "省")) {
+        return Err("ambiguous".into());
+    }
     let coord = |field: &str| {
         let v = &data["location"][field];
         v.as_f64()
