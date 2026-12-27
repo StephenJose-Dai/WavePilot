@@ -8,7 +8,7 @@ function receiver(sampleRate=48000){
   vm.runInNewContext(source,{
     sampleRate,
     AudioWorkletProcessor:class{port={}},
-    registerProcessor(name,Processor){assert.equal(name,'wp-dmr-rx');node=new Processor();}
+    registerProcessor(name,Processor){if(name==='wp-dmr-rx')node=new Processor();else assert.equal(name,'wp-mic');}
   });
   const send=data=>node.port.onmessage({data});
   const push=v=>send(new Float32Array(480).fill(v));

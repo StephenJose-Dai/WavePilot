@@ -259,6 +259,10 @@ function playDmr(data){
   rxMeter=measureLevel(dest);rxTime=performance.now();wakeWave();
   enqueueRx(dest);
 }
+async function finishTx(args,rest){
+  try{for(const pcm of rest)await bounded(invoke('dmr_pcm',{...args,pcm}),1500);}catch{}
+  invoke('dmr_pcm',{...args,pcm:[]}).catch(()=>{});
+}
 function endCapture(){
   const c=capture;capture=null;txMeter=0;wakeWave();
   if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
@@ -267,12 +271,14 @@ function endCapture(){
   if(c.rf&&c.closed){paintDmr();return;}
   if(c.modem)invoke('modem_interrupt').catch(()=>{});
   else if(c.rf)invoke('rig_action',{op:'interrupt'}).catch(()=>{});
-  if(c.frames)c.frames.length=0;
-  if(c.proc){c.proc.onaudioprocess=null;c.proc.disconnect();}
+  const rest=c.frames?.splice(0)||[];
+  // The voice changer answers a tenth of a second late. Let it finish the word.
+  if(c.frames&&c.chain?.changer)for(let i=0;i<2;i++)rest.push(c.chain.process(new Float32Array(480)));
+  closeTap(c.proc);
   c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
   if(c.nativeId)winInput('stop',c).catch(()=>{});
   c.context?.close().catch(()=>{});
-  invoke('dmr_pcm',{...c.args,pcm:[]}).catch(()=>{});
+  void finishTx(c.args,rest);
   paintDmr();
 }
 function closeDmr(){
@@ -342,7 +348,7 @@ function paintAlias(){
 // frames together, even though the server and the selected CC are fine.
 function sendTx(c,pcm){
   if(c!==capture||document.hidden||linkToken!==c.args.token){if(c===capture)stopTransmit();return;}
-  if(c.frames.length>=5){
+  if(c.frames.length>=16){
     c.frames.shift();
     if(!c.lastDrop||Date.now()-c.lastDrop>5000){
       c.lastDrop=Date.now();
@@ -368,17 +374,34 @@ async function drainTx(c){
   }finally{c.sending=false;}
 }
 // Delivers 60 ms frames at 8 kHz, and the untouched input for the level meter.
-function tapMic(context,source,receive){
-  const proc=context.createScriptProcessor(1024,1,1),decimator=new voiceDsp.Decimator(context.sampleRate);
-  let pcm=[];
-  proc.onaudioprocess=e=>{
-    const raw=e.inputBuffer.getChannelData(0);
+async function tapMic(context,source,receive){
+  const decimator=new voiceDsp.Decimator(context.sampleRate);
+  let pcm=[],node=null;
+  const take=raw=>{
     receive(null,raw);
     pcm=pcm.concat(decimator.push(raw));
     while(pcm.length>=480)receive(pcm.splice(0,480),null);
   };
-  source.connect(proc);proc.connect(context.destination);
-  return proc;
+  if(context.audioWorklet&&window.AudioWorkletNode)try{
+    await bounded(context.audioWorklet.addModule('rx-worklet.js'),1000);
+    if(context.state==='closed')return null;
+    node=new AudioWorkletNode(context,'wp-mic',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit'});
+    node.port.onmessage=e=>take(e.data);
+  }catch{node=null;}
+  if(context.state==='closed')return null;
+  if(!node){
+    // Runs in the window itself, for systems without audio worklets.
+    node=context.createScriptProcessor(1024,1,1);
+    node.onaudioprocess=e=>take(e.inputBuffer.getChannelData(0));
+  }
+  source.connect(node);node.connect(context.destination);
+  return node;
+}
+// Ends the capture nodes. Later messages go nowhere.
+function closeTap(node){
+  if(!node)return;
+  node.onaudioprocess=null;if(node.port)node.port.onmessage=null;
+  node.disconnect();
 }
 async function captureNative(c,device){
   c.nativeId=makeHistoryId('mic');c.device=device;
@@ -467,11 +490,12 @@ async function toggleDmr(){
     paintDmr();
     stream.getAudioTracks()[0].onended=()=>{if(c===capture)stopTransmit();};
     c.source=c.context.createMediaStreamSource(stream);
-    c.proc=tapMic(c.context,c.source,(frame,raw)=>{
+    const tap=await tapMic(c.context,c.source,(frame,raw)=>{
       if(c!==capture)return;
       if(raw){txMeter=measureLevel(raw);wakeWave();}
       if(frame)sendTx(c,c.chain.process(frame,Number($('micGain').value)/50));
     });
+    if(c===capture)c.proc=tap;else closeTap(tap);
   }catch(e){
     if(c!==capture)return;
     endCapture();
@@ -564,7 +588,7 @@ function paintVoice(){
 function stopPreview(){
   const p=preview;preview=null;
   if(p){
-    if(p.proc){p.proc.onaudioprocess=null;p.proc.disconnect();}
+    closeTap(p.proc);
     p.stream?.getTracks().forEach(t=>t.stop());
     if(p.nativeId)winInput('stop',p).catch(()=>{});
     p.context?.close().catch(()=>{});
@@ -618,15 +642,15 @@ async function recordPreview(){
       if(p!==preview){stream.getTracks().forEach(t=>t.stop());return;}
       p.stream=stream;p.context=new (window.AudioContext||window.webkitAudioContext)();
       await p.context.resume();
-      await bounded(new Promise(done=>{
-        p.proc=tapMic(p.context,p.context.createMediaStreamSource(stream),frame=>{
+      await bounded(new Promise((done,fail)=>{
+        tapMic(p.context,p.context.createMediaStreamSource(stream),frame=>{
           if(!frame||samples.length>=wanted)return;
           samples.push(...frame);
           if(samples.length>=wanted)done();
-        });
+        }).then(tap=>{if(p===preview&&samples.length<wanted)p.proc=tap;else closeTap(tap);},fail);
       }),9000);
       if(p!==preview)return;
-      p.proc.onaudioprocess=null;p.proc.disconnect();stream.getTracks().forEach(t=>t.stop());
+      closeTap(p.proc);p.proc=null;stream.getTracks().forEach(t=>t.stop());
     }
     previewSample=samples;p.recording=false;
     await replayPreview(p);

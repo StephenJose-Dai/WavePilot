@@ -13,7 +13,7 @@ const nativeApp=Boolean(window.__TAURI__?.core?.invoke);
 const invoke=(command,params={})=>window.__TAURI__.core.invoke(command,params);
 const mobileDevice=/Android|iPhone|iPad|iPod|Mobile|OpenHarmony|HarmonyOS/i.test(navigator.userAgent)||
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-let shell={desktop:!mobileDevice,tray:false,maximized:false};
+let shell={desktop:!mobileDevice,tray:false,maximized:false,fullscreen:false};
 let bootReady,launchAttempted=false,quitting=false,credentialScope='',linkToken='',loginTimer,retryTimer;
 let automatic=false,retries=0,stopping=false;
 let pendingRecovery=null,linkGeneration=0,linkProfile='',recovering=false;
@@ -132,12 +132,66 @@ function applySize(full){
   $('winMax').title=full?'还原':'最大化';
   $('winMax').setAttribute('aria-label',$('winMax').title);
   $('winMax').querySelector('path').setAttribute('d',full?
-    'M3 7h10v10H3z M7 5V3h10v10h-2':'M3.5 8V4h4.6M12 4h4.5v4M16.5 12v4H12M8 16H3.5v-4');
+    'M3 7h10v10H3z M7 5V3h10v10h-2':'M4.5 4.5h11v11h-11z');
   document.body.classList.remove('expanded');
 }
+function paintFull(){
+  const app=!!shell.fullscreen,map=mapFull.on;
+  $('winFull').setAttribute('aria-pressed',String(app));
+  $('winFull').title=app?'退出全屏（Esc 或 F11）':'全屏（F11）';
+  $('winFull').setAttribute('aria-label',app?'退出全屏':'全屏');
+  $('winFull').querySelector('path').setAttribute('d',app?'M8 3.5V8H3.5M12 3.5V8h4.5M16.5 12H12v4.5M8 16.5V12H3.5':'M3.5 8V4h4.6M12 4h4.5v4M16.5 12v4H12M8 16H3.5v-4');
+  document.documentElement.classList.toggle('map-full',map);
+  $('mapFull').setAttribute('aria-pressed',String(map));
+  $('mapFull').textContent=map?'✕ 退出全屏':'⛶ 全屏观看';
+}
+// The map has its own full screen. It borrows the window's only when the window was not full screen already,
+// and gives back exactly that.
+const mapFull={on:false,borrowed:false};
+let fullTask=Promise.resolve();
+function setAppFull(on){
+  return fullTask=fullTask.then(async()=>{
+    if(!shell.desktop||!nativeApp||!!shell.fullscreen===on)return;
+    try{shell.fullscreen=!!await invoke('shell_action',{action:on?'fullscreen':'windowed'});}
+    catch(e){toast('无法切换全屏 · '+errorText(e),'error');}
+    paintFull();
+  });
+}
+function toggleAppFull(){
+  mapFull.borrowed=false; // the operator's own choice now
+  return setAppFull(!shell.fullscreen);
+}
+function setMapFull(on){
+  if(mapFull.on===on)return fullTask;
+  mapFull.on=on;
+  const back=!on&&mapFull.borrowed;
+  mapFull.borrowed=on&&shell.desktop&&nativeApp&&!shell.fullscreen;
+  paintFull();
+  return mapFull.borrowed?setAppFull(true):back?setAppFull(false):fullTask;
+}
+function fullKey(key){
+  if(key==='F11'){if(shell.desktop&&nativeApp)toggleAppFull();}
+  else if(key==='Escape'){
+    if(mapFull.on)setMapFull(false);
+    else if(shell.fullscreen)setAppFull(false);
+  }
+}
+// F11 arrives from viewport.js, which holds back all function keys.
+window.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!e.repeat&&!e.isComposing&&!document.querySelector('dialog[open]')&&!$('gpsGate').classList.contains('visible'))fullKey('Escape');
+});
 async function windowAction(action){
   try{
-    if(action==='hide'||action==='minimize')stopTransmit();
+    if(action==='hide'||action==='minimize'){
+      stopTransmit();
+      // macOS neither hides nor minimizes a full screen window before its animation has ended.
+      if(shell.os==='macos'&&shell.fullscreen){
+        mapFull.on=mapFull.borrowed=false;await setAppFull(false);
+        await new Promise(done=>setTimeout(done,900));
+      }
+    }
+    if(action==='toggle'&&shell.fullscreen){mapFull.borrowed=false;return void await setAppFull(false);}
+    if(action==='drag'&&shell.fullscreen)return;
     if(shell.desktop&&nativeApp){
       const result=await invoke('shell_action',{action});
       if(action==='toggle'||action==='maximized')applySize(result);
@@ -179,6 +233,8 @@ function paintStartup(){
 async function bindShell(){
   $('winMin').onclick=()=>windowAction('minimize');
   $('winMax').onclick=()=>windowAction('toggle');
+  $('winFull').onclick=toggleAppFull;
+  $('mapFull').onclick=()=>setMapFull(!mapFull.on);
   $('winClose').onclick=askToClose;
   $('dragSurface').ondblclick=()=>{if(shell.desktop)windowAction('toggle');};
   $('dragSurface').onmousedown=e=>{
@@ -215,7 +271,7 @@ async function bindShell(){
     try{
       shell=await invoke('shell_state');
       reception.init();
-      applySize(shell.maximized);syncCredentialVisibility();
+      applySize(shell.maximized);paintFull();syncCredentialVisibility();
       await window.__TAURI__.event.listen('shell-close',askToClose);
       await window.__TAURI__.event.listen('shell-quit',quitApp);
       await window.__TAURI__.event.listen('radio-link',e=>handleLink(e.payload));
@@ -225,7 +281,12 @@ async function bindShell(){
       });
       let resizeTimer;
       if(shell.desktop)window.addEventListener('resize',()=>{
-        clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>windowAction('maximized'),100);
+        clearTimeout(resizeTimer);resizeTimer=setTimeout(async()=>{
+          await fullTask;
+          const full=await invoke('shell_action',{action:'is-fullscreen'}).catch(()=>shell.fullscreen);
+          if(!!full!==!!shell.fullscreen){shell.fullscreen=!!full;if(!full)mapFull.borrowed=false;paintFull();}
+          if(!full)windowAction('maximized');
+        },100);
       });
     }catch(e){addError('窗口或事件初始化失败 · '+errorText(e));}
   }

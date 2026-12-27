@@ -29,6 +29,7 @@ function blockWindowShortcuts(){
       }
       return;
     }
+    if(e.key==='F11'&&!e.repeat&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey)window.fullKey?.('F11');
     if(e.altKey||e.metaKey||e.ctrlKey||/^F([1-9]|1[0-9]|2[0-4])$/.test(e.key)||
        ['ContextMenu','BrowserBack','BrowserForward','BrowserRefresh','BrowserHome'].includes(e.key)||
        (e.shiftKey&&['Insert','Delete'].includes(e.key)))cancel(e);

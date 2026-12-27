@@ -282,9 +282,22 @@ fn ack(mode: &str, b: &[u8]) -> bool {
 }
 
 fn send(s: &UdpSocket, b: &[u8]) -> Result<(), String> {
-    s.send(b).map_err(|e| format!("发送控制帧失败：{e}"))?;
-    Ok(())
+    let mut tries = 0;
+    loop {
+        match s.send(b) {
+            // Only possible while the socket is polled, and over in a moment.
+            Err(e) if e.kind() == ErrorKind::WouldBlock && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => return Err(format!("发送控制帧失败：{e}")),
+            Ok(_) => return Ok(()),
+        }
+    }
 }
+/// Windows may round a short receive timeout up by far more than one voice
+/// packet. There the loop polls and sleeps by itself, to keep the beat of 60 ms.
+const POLLED: bool = cfg!(windows) || cfg!(test);
 fn receive(s: &UdpSocket, buf: &mut [u8]) -> Result<usize, String> {
     read_datagram(s, buf).map_err(|e| format!("接收失败：{e}"))
 }
@@ -744,8 +757,12 @@ pub fn run_audio(
     let live = c.mode == "DMR" && input.is_some();
     let relayed = dmr_audio::relay::modes::supported(&c.mode) && input.is_some();
     if live || relayed {
-        s.set_read_timeout(Some(Duration::from_millis(10)))
-            .map_err(|e| e.to_string())?;
+        if POLLED {
+            s.set_nonblocking(true)
+        } else {
+            s.set_read_timeout(Some(Duration::from_millis(10)))
+        }
+        .map_err(|e| e.to_string())?;
     }
     let mut audio = dmr_audio::Audio::new();
     let mut gps = dmr_audio::GpsReader::default();
@@ -831,6 +848,9 @@ pub fn run_audio(
                 emit("end", active.take().unwrap());
             }
             if n == 0 {
+                if POLLED && (live || relayed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
                 continue;
             }
             if b.starts_with(b"MSTCL")

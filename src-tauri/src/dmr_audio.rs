@@ -67,21 +67,42 @@ pub struct Input {
     pub slot: u8,
     pub private: bool,
     last: Option<Instant>,
+    /// Frames at the end of the queue that have not been reported for recording.
+    fresh: usize,
+    /// The key was released. What is queued is still spoken.
+    closing: bool,
+    /// Keyed again before that was over.
+    again: bool,
 }
 impl Input {
+    fn clear(&mut self) {
+        self.queue.clear();
+        self.last = None;
+        self.fresh = 0;
+        self.closing = false;
+    }
     pub fn push(&mut self, pcm: Vec<i16>, slot: u8, private: bool) -> Result<(), String> {
         if pcm.is_empty() {
-            self.queue.clear();
-            self.last = None;
+            if self.queue.is_empty() {
+                self.clear();
+            } else {
+                self.closing = true;
+            }
             return Ok(());
         }
         if pcm.len() != 480 || !(1..=2).contains(&slot) {
             return Err("语音帧格式无效".into());
         }
-        if self.queue.len() >= 4 {
+        if self.closing {
+            self.clear();
+            self.again = true;
+        }
+        // Frames come late and then all at once when the computer is busy.
+        if self.queue.len() >= 16 {
             self.queue.pop_front();
         }
         self.queue.push_back(pcm);
+        self.fresh = (self.fresh + 1).min(self.queue.len());
         self.slot = slot;
         self.private = private;
         self.last = Some(Instant::now());
@@ -600,9 +621,16 @@ impl Stream {
         Ok(self.packet(if n == 0 { 16 } else { n as u8 }, bytes(&data)))
     }
 }
+fn quiet(pcm: &[i16]) -> bool {
+    pcm.iter().map(|&v| (v as i64).pow(2)).sum::<i64>() < 200 * 200 * pcm.len() as i64
+}
 pub struct Audio {
     tx: Option<Stream>,
     next: Instant,
+    /// Frames to collect before speech starts, so that a stall is not heard.
+    cushion: usize,
+    /// When to start at the latest. None once speech is on the air.
+    lead: Option<Instant>,
     rx: Option<(u32, Vocoder, u8)>,
     up: relay::Uplink,
     other: relay::modes::Uplink,
@@ -612,6 +640,8 @@ impl Audio {
         Self {
             tx: None,
             next: Instant::now(),
+            cushion: 3,
+            lead: None,
             rx: None,
             up: Default::default(),
             other: Default::default(),
@@ -719,16 +749,16 @@ impl Audio {
     ) -> Result<(), String> {
         let mut guard = input.lock().map_err(|_| "音频队列异常")?;
         if self.up.active() {
-            guard.queue.clear();
-            guard.last = None;
+            guard.clear();
             return Ok(());
         }
-        if !guard
-            .last
-            .is_some_and(|t| t.elapsed() < Duration::from_millis(650))
-        {
-            guard.queue.clear();
-            guard.last = None;
+        let now = Instant::now();
+        let again = std::mem::take(&mut guard.again) && self.tx.is_some();
+        let over = guard.last.is_none_or(|t| t.elapsed() >= Duration::from_millis(1200));
+        if over || again || (guard.closing && guard.queue.is_empty() && now >= self.next) {
+            if !again {
+                guard.clear();
+            }
             drop(guard);
             if self.tx.is_some() {
                 self.stop(s)?;
@@ -739,18 +769,36 @@ impl Audio {
         // Encoding, network I/O and frontend events can block. Producers
         // need the queue lock only for handing over one frame.
         let (slot, private, position) = (guard.slot, guard.private, guard.position);
-        let pcm = if self.tx.is_some() && Instant::now() >= self.next {
-            guard.queue.pop_front()
-        } else {
-            None
-        };
+        let (mut pcm, mut taken) = (None, vec![]);
+        if self.tx.is_some() {
+            // Recorded as it is spoken, not when it leaves.
+            let from = guard.queue.len() - guard.fresh.min(guard.queue.len());
+            taken.extend(guard.queue.range(from..).cloned());
+            guard.fresh = 0;
+            if self.lead.is_some_and(|t| guard.queue.len() >= self.cushion || guard.closing || now >= t) {
+                self.lead = None;
+            }
+            if self.lead.is_none() && now >= self.next {
+                // Make up for an earlier stall where nobody notices, in a pause.
+                while guard.queue.len() > self.cushion + 1 && guard.queue.front().is_some_and(|f| quiet(f)) {
+                    guard.queue.pop_front();
+                }
+                // Without speech the call goes on in silence. A missing packet
+                // would make the other radios lose the signal.
+                pcm = Some(guard.queue.pop_front().unwrap_or_else(|| vec![0; 480]));
+            }
+        }
         drop(guard);
+        for samples in taken {
+            emit("tx-pcm", json!({"samples":samples}));
+        }
         if self.tx.is_none() {
             let mut tx = Stream::new(c, slot, private);
             let h = tx.boundary(false);
             send(s, &h)?;
             self.tx = Some(tx);
-            self.next = Instant::now() + Duration::from_millis(60);
+            self.next = now + Duration::from_millis(60);
+            self.lead = Some(now + Duration::from_millis(300));
             emit("tx", voice("DMR", &h).unwrap().0);
         } else if let Some(pcm) = pcm {
             let tx = self.tx.as_mut().unwrap();
@@ -771,9 +819,8 @@ impl Audio {
                     _ => {}
                 }
             }
-            emit("tx-pcm",json!({"samples":pcm}));
-            self.next = (self.next + Duration::from_millis(60))
-                .max(Instant::now() + Duration::from_millis(45));
+            // A steady beat of 60 ms, whenever the frames came in.
+            self.next = (self.next + Duration::from_millis(60)).max(now + Duration::from_millis(20));
         }
         Ok(())
     }
@@ -921,6 +968,7 @@ mod tests {
         socket.connect(server.local_addr().unwrap()).unwrap();
         let mic = Mutex::new(Input::default());
         let mut tx = Audio::new();
+        tx.cushion = 1;
         let mut reports = vec![];
         let mut run = |frames: usize, position: Option<[f64; 3]>| {
             reports.clear();
@@ -1147,6 +1195,60 @@ mod tests {
         a.join().unwrap();
         b.join().unwrap();
     }
+    // The microphone delivers 60 ms frames, and now and then the window stalls.
+    // What counts is the longest silence between two packets at the receiver.
+    fn on_air(stalls: &[(usize, u64)], frames: usize) -> (Vec<Duration>, usize) {
+        use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+        let (server, c) = super::super::tests::setup("DMR");
+        server.set_read_timeout(Some(Duration::from_millis(1500))).unwrap();
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.connect(server.local_addr().unwrap()).unwrap();
+        let mic = Arc::new(Mutex::new(Input::default()));
+        let done = Arc::new(AtomicBool::new(false));
+        let (from, over) = (mic.clone(), done.clone());
+        let stalls = stalls.to_vec();
+        let source = std::thread::spawn(move || {
+            let start = Instant::now();
+            let mut held = Duration::ZERO;
+            for n in 0..frames {
+                let due = start + Duration::from_millis(60 * n as u64);
+                if let Some((_, ms)) = stalls.iter().find(|(at, _)| *at == n) { held = due + Duration::from_millis(*ms) - start; }
+                std::thread::sleep(due.max(start + held).saturating_duration_since(Instant::now()));
+                let pcm = (0..480).map(|i| (((i + 480 * n) as f32 * 0.35).sin() * 8000.) as i16).collect();
+                from.lock().unwrap().push(pcm, 2, false).unwrap();
+            }
+            from.lock().unwrap().push(vec![], 2, false).unwrap();
+            std::thread::sleep(Duration::from_millis(900));
+            over.store(true, Ordering::Release);
+        });
+        let sender = std::thread::spawn(move || {
+            let mut tx = Audio::new();
+            while !done.load(Ordering::Acquire) {
+                tx.pump(&socket, &c, &mic, &mut |_, _| {}).unwrap();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let (mut gaps, mut speech, mut last) = (vec![], 0, None::<Instant>);
+        let mut b = [0; 64];
+        while server.recv(&mut b).is_ok() {
+            let now = Instant::now();
+            if b[15] & 0x20 == 0 || b[15] & 15 == 0 { speech += 1; if let Some(t) = last { gaps.push(now - t); } last = Some(now); }
+            if b[15] & 0x2f == 0x22 { break; }
+        }
+        source.join().unwrap();
+        sender.join().unwrap();
+        (gaps, speech)
+    }
+    #[test]
+    fn a_busy_computer_leaves_no_hole_on_the_air() {
+        for stall in [90, 150, 400] {
+            let (gaps, speech) = on_air(&[(12, stall), (30, stall)], 45);
+            let worst = gaps.iter().max().unwrap();
+            println!("stall {stall} ms: longest gap {worst:?}, {speech} of 45 frames");
+            assert!(*worst < Duration::from_millis(95), "{worst:?}");
+            assert!(speech >= 45, "{speech}");
+        }
+    }
     #[test]
     fn voice_loopback() {
         let (server, c) = super::super::tests::setup("DMR");
@@ -1154,6 +1256,7 @@ mod tests {
         socket.connect(server.local_addr().unwrap()).unwrap();
         let mic = Mutex::new(Input::default());
         let mut tx = Audio::new();
+        tx.cushion = 1;
         let mut rx = Audio::new();
         let mut emit = |_: &str, _: Value| {};
         let mut b = [0; 64];

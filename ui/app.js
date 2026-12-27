@@ -755,7 +755,7 @@ function addSystem(message,level='INFO'){addLog('system',level,message);}
 function addServerLog(message,level='INFO'){addLog('server',level,message);}
 function addPluginLog(message,level='INFO'){addLog('plugin',level,message);$('pluginLog').textContent=`[${level}] ${message}\n`+$('pluginLog').textContent;}
 function addError(message){addLog('error','ERROR',message);}
-function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;currentPage=page;wakeWave();if(page==='radio')renderTgActivity();$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='permissions')refreshAccess();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
+function navigate(page){const dict=PAGE_TITLES_BY_LANG[getLang()]||PAGE_TITLES_BY_LANG['zh-CN'];if(!dict[page])return;window.setMapFull?.(false);currentPage=page;wakeWave();if(page==='radio')renderTgActivity();$all('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${page}`));$all('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.page===page));updatePageHeading(page);if(page==='servers'){renderServers();checkDirectory(directoryMode());}if(page==='status')refreshPublicIp();if(page==='permissions')refreshAccess();if(page==='qso')renderQso();if(page==='logs')renderLogs();if(page==='accounts')syncCredentialVisibility();if(page==='location'||page==='radio')showStationMapPage(page);window.scrollTo({top:0,behavior:'smooth'});}
 function selectedHost(){const mode=$('modeSelect').value;return allHosts(mode).find(h=>h.name===$('radioHost').value)||null;}
 const builtins=Object.fromEntries(MODES.map(mode=>[mode,(window.WAVEPILOT_HOSTS?.[mode]||[]).map(
   ([name,address,port])=>({name,address,port,network:'内置目录'}))]));
@@ -1803,6 +1803,8 @@ async function serviceRegion(id,key){
   mapMessage({...response,id,service:true});
 }
 function mapMessage(data){
+  // The map frame has the keyboard after a click on it.
+  if(data.type==='key'){if(['Escape','F11'].includes(data.key))window.fullKey?.(data.key);return;}
   if(data.type==='station-place'){
     const aux=pastLookups.get(data.id);
     if(!isTdt()&&aux?.point.address){aux.finish(data.xy);return;}

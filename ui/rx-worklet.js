@@ -8,6 +8,23 @@ const HALF=8,STEPS=64,KERNEL=Array.from({length:STEPS+1},(_,p)=>{
   }),sum=k.reduce((a,b)=>a+b,0);
   return k.map(v=>v/sum);
 });
+// Collects the microphone on the audio thread. While the window is busy, the
+// blocks wait in the message queue and nothing that was said is lost.
+class MicTap extends AudioWorkletProcessor {
+  constructor(){super();this.block=new Float32Array(1024);this.at=0;}
+  process(inputs){
+    const input=inputs[0]?.[0];
+    if(input)for(let i=0;i<input.length;i++){
+      this.block[this.at++]=input[i];
+      if(this.at===1024){
+        this.port.postMessage(this.block,[this.block.buffer]);
+        this.block=new Float32Array(1024);this.at=0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('wp-mic',MicTap);
 class DmrReceiver extends AudioWorkletProcessor {
   constructor(){
     super();

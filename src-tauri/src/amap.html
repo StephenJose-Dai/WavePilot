@@ -21,6 +21,7 @@ function blockWindowShortcuts(){
   window.addEventListener('contextmenu',cancel,true);
   window.addEventListener('keydown',e=>{
     if(e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&['c','v'].includes(e.key.toLowerCase()))return;
+    if(['Escape','F11'].includes(e.key)&&!e.repeat&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey)port?.postMessage({type:'key',key:e.key});
     if(e.altKey||e.metaKey||e.ctrlKey||/^F([1-9]|1[0-9]|2[0-4])$/.test(e.key)||
        ['ContextMenu','BrowserBack','BrowserForward','BrowserRefresh','BrowserHome'].includes(e.key)||
        (e.shiftKey&&['Insert','Delete'].includes(e.key)))cancel(e);

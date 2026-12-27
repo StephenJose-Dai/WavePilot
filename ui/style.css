@@ -1484,3 +1484,17 @@ html[data-theme="light"] .tx-position-state[data-blocked="true"],html[data-theme
 @media (prefers-reduced-motion:reduce){.database-progress.unknown i{animation:none;width:100%;opacity:.4}}
 .database-row>div:first-child{flex:1;min-width:0}
 .database-row small{font-variant-numeric:tabular-nums}
+
+/* The map over the whole window. The card stays where it is in the document, because moving it reloads the map. */
+html.map-full,html.map-full body{overflow:hidden}
+html.map-full .page.active{animation:none}
+html.map-full .app-shell{position:relative;z-index:2500}
+html.map-full #consoleStationMapCard{position:fixed;inset:0;z-index:2500;display:flex;flex-direction:column;gap:8px;margin:0;border:0;border-radius:0;box-shadow:none;background:var(--bg2);
+  padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+html.map-full #consoleStationMapCard>*{flex:none;margin:0}
+html.map-full #consoleStationMapCard .console-map-heading{display:none}
+html.map-full #consoleStationMapCard .station-map{flex:1 1 0;height:auto;min-height:0;max-height:none}
+html.map-full #consoleStationMapCard .station-map-legend{padding-top:0}
+html.map-full #stationRoster{max-height:22vh;overflow-y:auto}
+html.map-full #mapFull{background:var(--mint)!important;color:var(--bg2)!important;border-color:var(--mint)!important}
+html.map-full .toast-region{z-index:2600}

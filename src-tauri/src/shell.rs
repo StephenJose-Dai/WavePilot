@@ -144,7 +144,8 @@ pub fn shell_state(app: AppHandle) -> serde_json::Value {
         "autostart": app.autolaunch().is_enabled().ok(),
         "login": std::env::args_os().any(|a| a == "--autostart"),
         "pinned": app.get_webview_window("main").and_then(|w|w.is_always_on_top().ok()),
-        "maximized": app.get_webview_window("main").and_then(|w|w.is_maximized().ok()).unwrap_or(false)
+        "maximized": app.get_webview_window("main").and_then(|w|w.is_maximized().ok()).unwrap_or(false),
+        "fullscreen": app.get_webview_window("main").and_then(|w|w.is_fullscreen().ok()).unwrap_or(false)
     });
     #[cfg(mobile)]
     {
@@ -237,6 +238,13 @@ pub async fn shell_action(app: AppHandle, action: String) -> Result<bool, String
         }
         match action.as_str() {
             "minimize" => w.minimize(),
+            // The system may still be animating, so answer with what was asked for.
+            "fullscreen" | "windowed" => {
+                let on = action == "fullscreen";
+                w.set_fullscreen(on).map_err(|e| e.to_string())?;
+                return Ok(on);
+            }
+            "is-fullscreen" => return w.is_fullscreen().map_err(|e| e.to_string()),
             "toggle" if w.is_maximized().unwrap_or(false) => w.unmaximize(),
             "toggle" => w.maximize(),
             "drag" => w.start_dragging(),

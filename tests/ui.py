@@ -243,13 +243,43 @@ def fields_and_history(b):
     check(p.evaluate("!connected&&!linkToken"),'exit closes session')
     p.close()
 
+def full_screen(b):
+    p=client(b)
+    full="!!window.testFull&&shell.fullscreen";plain="!window.testFull&&!shell.fullscreen"
+    covers="""()=>{const r=$('consoleStationMapCard').getBoundingClientRect(),m=$('stationMap').getBoundingClientRect();
+      const own=(x,y)=>!!document.elementFromPoint(x,y)?.closest('#consoleStationMapCard');
+      return r.x===0&&r.y===0&&r.width===innerWidth&&r.height===innerHeight&&m.height>innerHeight*.6&&
+        own(5,5)&&own(innerWidth-5,5)&&own(5,innerHeight/2)&&own(innerWidth/2,innerHeight-5)&&document.documentElement.scrollWidth<=innerWidth+1}"""
+    p.click('#winFull');wait_ui(p,full);check(p.locator('#winFull').get_attribute('aria-pressed')=='true','window goes full screen')
+    p.keyboard.press('Escape');wait_ui(p,plain);p.keyboard.press('F11');wait_ui(p,full);p.keyboard.press('F11');wait_ui(p,plain)
+    check(True,'Esc and F11')
+    p.click('#winFull');wait_ui(p,full);p.click('#winMax');wait_ui(p,plain);check(not p.evaluate('!!window.testMax'),'restore button leaves full screen')
+    for page in ['location','radio']:
+        p.evaluate("p=>navigate(p)",page);p.click('#mapFull');wait_ui(p,full)
+        check(p.evaluate(covers),'map covers the whole screen from '+page)
+        if page=='location' and os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/mapfull.png')
+        p.click('#mapFull');wait_ui(p,plain);check(p.evaluate("!mapFull.on&&$('stationMap').clientHeight<innerHeight*.6"),'window returns to its size')
+    p.click('#winFull');wait_ui(p,full);p.click('#mapFull');check(p.evaluate(covers),'map full screen inside a full screen window')
+    p.keyboard.press('Escape');p.wait_for_timeout(150);check(p.evaluate("!mapFull.on&&"+full),'leaving the map keeps the window full screen')
+    p.click('#mapFull');p.keyboard.press('F11');wait_ui(p,plain);check(p.evaluate(covers),'leaving the window full screen keeps the map')
+    p.keyboard.press('F11');wait_ui(p,full);p.evaluate("mapMessage({type:'key',key:'Escape'})");p.wait_for_timeout(150)
+    check(p.evaluate("!mapFull.on&&"+full),'Esc inside the map frame')
+    p.keyboard.press('Escape');wait_ui(p,plain)
+    p.click('#mapFull');wait_ui(p,full);p.evaluate("navigate('logs')");wait_ui(p,plain);check(p.evaluate('!mapFull.on'),'changing the page closes the map')
+    p.evaluate("navigate('radio')");p.evaluate("()=>{setMapFull(true);setMapFull(false);setMapFull(true);return setMapFull(false)}");wait_ui(p,plain)
+    check(True,'rapid switching ends as asked')
+    p.close()
+    p=client(b,360,780,False);p.evaluate("navigate('location')");p.click('#mapFull');check(p.evaluate(covers.replace('.6','.5')),'map fills a phone')
+    if os.getenv('SHOTS'):p.screenshot(path=os.environ['SHOTS']+'/mapphone.png')
+    p.click('#mapFull');check(p.evaluate("!mapFull.on"),'and closes');p.close()
+
 def multi(b):
     sizes={'windows':(1440,960),'macos':(1366,900),'iphone':(393,852),'ipad-landscape':(1194,834),
            'ipad-portrait':(834,1194),'android-tablet':(1024,768),'android-phone':(360,800)}
     for platform,(width,height) in sizes.items():
         f=client(b,width,height,platform in ['windows','macos'])
         check(f.locator('#winPin').is_visible()==(platform in ['windows','macos']),'desktop-only pin on '+platform)
-        check(all(f.locator('#'+btn).is_visible()==(platform in ['windows','macos']) for btn in ['winMin','winMax','winClose','windowBar']),'window controls only on desktop '+platform)
+        check(all(f.locator('#'+btn).is_visible()==(platform in ['windows','macos']) for btn in ['winMin','winMax','winFull','winClose','windowBar']),'window controls only on desktop '+platform)
         check(f.evaluate("""()=>['remoteIdDisplay','remoteDestId','remoteGwId','remoteInfo'].every(id=>{
           const el=document.getElementById(id),r=el.getBoundingClientRect();
           return r.width>0&&r.right<=innerWidth+1&&r.left>=0&&el.scrollWidth<=el.clientWidth+1
@@ -386,7 +416,7 @@ stub="""({ready,login,auto,desktop=true})=>{
     if(name==='lookup_radioid_user')return {callsign:'T3STE',dmrId:'1234567'};
     if(name==='lookup_brandmeister_profile')return {accountFound:false};
     if(name==='set_autostart'){localStorage.setItem('test.os.start',p.enabled?'1':'0');return p.enabled;}
-    if(name==='shell_action'){if(p.action==='toggle')window.testMax=!window.testMax;return !!window.testMax;}
+    if(name==='shell_action'){if(['fullscreen','windowed'].includes(p.action))window.testFull=p.action==='fullscreen';if(/full|windowed/.test(p.action))return !!window.testFull;if(p.action==='toggle')window.testMax=!window.testMax;return !!window.testMax;}
     return {};
   }}};
   Object.defineProperty(navigator,'geolocation',{value:{getCurrentPosition:ok=>ok({coords:{latitude:25,longitude:118,accuracy:20}}),watchPosition:()=>1,clearWatch:()=>{}}});
@@ -1144,7 +1174,7 @@ if __name__=="__main__":
   with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=os.getenv('CHROMIUM') or None)
     try:
-        check_access_and_maps(browser);primary_layers(browser);permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);render_budget(browser);updates(browser);mobile_native(browser)
+        check_access_and_maps(browser);full_screen(browser);primary_layers(browser);permission_routes(browser);map_policy(browser);single_key_map(browser);tray_panel(browser);storage_upgrade_and_clear(browser);client_fixes(browser);storage_and_about(browser);permissions(browser);fields_and_history(browser);multi(browser);map_and_ip(browser);amap_credentials(browser);pinning(browser);native(browser);render_budget(browser);updates(browser);mobile_native(browser)
         assert not issues,issues
         print('PASS no uncaught errors')
     finally:

@@ -574,6 +574,22 @@ def measure_output(b,origin):
         }
         return false;
     }"""),'AudioWorklet produces nonzero PCM at the output of the real browser audio graph')
+    kept=p.evaluate('''async()=>{
+        const run=async worklet=>{
+          const ctx=new AudioContext(),osc=ctx.createOscillator();await ctx.resume();osc.frequency.value=440;osc.start();
+          if(!worklet)Object.defineProperty(ctx,'audioWorklet',{value:null});
+          const got=[];const tap=await tapMic(ctx,osc,f=>{if(f)got.push(...f);});
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          await pause(200);got.length=0;const start=ctx.currentTime;
+          for(let i=0;i<5;i++){const t=performance.now();while(performance.now()-t<300);await pause(120);}
+          const want=(ctx.currentTime-start)*8000;await pause(80);closeTap(tap);await ctx.close();
+          let jumps=0;for(let i=2;i<got.length;i++)if(Math.abs(got[i]-2*Math.cos(2*Math.PI*440/8000)*got[i-1]+got[i-2])>.05)jumps++;
+          return {part:got.length/want,jumps};
+        };
+        return {worklet:await run(true),window:await run(false)};
+    }''')
+    print(kept)
+    check(kept['worklet']['part']>.93 and kept['worklet']['jumps']==0,'microphone loses nothing while the window is busy')
     p.close()
 
 
