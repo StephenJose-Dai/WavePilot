@@ -1,0 +1,25 @@
+{
+  "model": "whisper-small-bigvgan",
+  "sr": 22050,
+  "hop_length": 256,
+  "n_fft": 1024,
+  "win_length": 1024,
+  "n_mels": 80,
+  "fmin": 0,
+  "fmax": "None",
+  "content_encoder": "whisper",
+  "whisper_name": "openai/whisper-small",
+  "whisper_sr": 16000,
+  "whisper_hop_length": 160,
+  "whisper_n_fft": 400,
+  "whisper_n_frames": 3000,
+  "vocoder": "bigvgan",
+  "dit_extra_tokens": 0,
+  "precision": {
+    "whisper_encoder": "fp16",
+    "dit_step": "fp16",
+    "length_regulator": "fp32",
+    "campplus": "fp32",
+    "vocoder": "fp32"
+  }
+}
