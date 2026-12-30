@@ -65,10 +65,13 @@ def fetch(url,item,path):
 
 def newest(upstream):
     """The newest model tag of the other project, models-v1, models-v2 and so on."""
-    out=subprocess.run(['git','ls-remote','--tags',upstream,'models-v*'],check=True,capture_output=True,text=True).stdout
+    out=subprocess.run(['git','ls-remote','--tags',upstream,'models-v*'],check=True,capture_output=True,text=True,
+        env=dict(os.environ,GIT_TERMINAL_PROMPT='0')).stdout # a deleted project asks for a password
     tags=re.findall(r'refs/tags/(models-v(\d+))$',out,re.M)
-    if not tags:raise SystemExit('No model was found upstream')
+    if not tags:raise LookupError('no model is offered any more')
     return max(tags,key=lambda t:int(t[1]))[0]
+def number(tag):
+    return int(tag.rsplit('v',1)[1])
 def offered(upstream,tag):
     with urllib.request.urlopen(f'{upstream}/releases/download/{tag}/manifest.json',timeout=60) as r:m=json.loads(r.read(1<<20))
     for item in [*({**f,'name':f['path']} for f in m['files']),*m['chunks']]:
@@ -115,11 +118,16 @@ def update():
         STORE.mkdir(parents=True,exist_ok=True)
         fetch(here['runtime']['url'],here['runtime'],STORE/here['runtime']['name'])
         changed=True
-    try:tag=newest(upstream);there=offered(upstream,tag)
-    except (OSError,subprocess.CalledProcessError) as e:
+    try:
+        tag=newest(upstream)
+        if number(tag)<number(here['tag']):raise LookupError(f"{here['tag']} was withdrawn")
+        there=offered(upstream,tag)
+        gone={f['path'] for f in here['files']}-{f['path'] for f in there['files']}
+        if gone:raise LookupError(f"{', '.join(sorted(gone))} was withdrawn")
+    except (OSError,LookupError,ValueError,subprocess.CalledProcessError) as e:
         # Gone or out of reach. Nothing is lost, everything needed is here.
-        if not all(stored(f) for f in here['files']):raise SystemExit(f'The model is not here and upstream does not answer: {e}')
-        print('::warning::VoxShift does not answer. The model in this repository stays in use.')
+        if not all(stored(f) for f in here['files']):raise SystemExit(f'The model is not here and upstream has none: {e}')
+        print(f'::warning::VoxShift offers no usable model ({e}). The one in this repository stays in use.')
         return changed,here['tag'],[]
     files=[{k:f[k] for k in ('path','size','sha256')} for f in there['files']]
     wanted=[f for f in files if not stored(f)]
@@ -178,7 +186,7 @@ def models(folder):
 
 def prepare():
     here=listing()
-    if not all((STORE/n).is_file() for f in here['files'] for n in pieces(f)) or not (STORE/here['runtime']['name']).is_file():
+    if not all(stored(f) for f in here['files']) or not good(STORE/here['runtime']['name'],here['runtime']):
         print('::warning::The AI model is not in this repository yet. Run the workflow "AI Voice Model" once. Downloading it for this build.')
         update()
     shutil.rmtree(DIST,ignore_errors=True)

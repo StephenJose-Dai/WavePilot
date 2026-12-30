@@ -44,7 +44,17 @@ class VoiceTests(unittest.TestCase):
             files['c.json']=b'config 3';tag='models-v3';offer(tag);up['models-v3/p0']=b'evil'
             with self.assertRaises(SystemExit):voice.update()
             self.assertEqual((voice.listing()['tag'],(store/'c.json').read_bytes()),('models-v2',b'config two'))
-            # The other project is deleted: the model here goes on.
+            # Withdrawn upstream, in whole or in part: the model here goes on.
+            before={p.name:p.read_bytes() for p in store.iterdir()}
+            def kept():
+                self.assertEqual(voice.update(),(False,'models-v2',[]))
+                self.assertEqual({p.name:p.read_bytes() for p in store.iterdir()},before)
+            tag='models-v1';kept()
+            tag='models-v4';whole=dict(files);files.clear();files['c.json']=b'only this';offer(tag);kept();files.update(whole)
+            tag='models-v5';up['models-v5/manifest.json']=b'<html>';kept()
+            with patch.object(voice,'newest',side_effect=LookupError('none')):kept()
+            with patch.object(voice,'newest',side_effect=voice.subprocess.CalledProcessError(128,'git')):kept()
+            # The other project is deleted.
             up.clear();self.assertEqual(voice.update(),(False,'models-v2',[]))
             (store/'a.onnx.02').unlink()
             with self.assertRaises(SystemExit):voice.update()

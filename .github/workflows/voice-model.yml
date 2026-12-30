@@ -7,7 +7,13 @@ run-name: AI 变声模型 · 检查 VoxShift 更新
 on:
   workflow_dispatch:
   schedule:
-    - cron: '23 3 * * 1'
+    - cron: '23 */3 * * *' # every three hours
+  # Brings the model in by itself after the first push of the source without it.
+  push:
+    branches: [main, master]
+    paths:
+      - .github/workflows/voice-model.yml
+      - src-tauri/voice/model.json
 
 permissions:
   contents: write
@@ -40,11 +46,7 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -A src-tauri/voice/model src-tauri/voice/model.json
-          if git diff --cached --quiet; then echo 'Nothing to commit'; exit 0; fi
-          git commit -q -m "更新 AI 变声模型 · VoxShift $TAG"
-          git pull --rebase -q
-          git push
+          bash scripts/ci/commit-model.sh "更新 AI 变声模型 · VoxShift $TAG"
       - name: Report changes of the algorithm
         if: steps.model.outputs.ported != ''
         env:

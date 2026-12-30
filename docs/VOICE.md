@@ -48,14 +48,14 @@ Preview with 「模拟 DMR 压缩后」 to hear what remains after the DMR vocod
 
 ### 跟进上游更新
 
-「AI Voice Model」工作流每周一自动运行，也可以在 Actions 页面手动运行：
+「AI Voice Model」工作流每 3 小时自动运行，也可以在 Actions 页面手动运行：
 
 1. 查找 VoxShift 最新的 `models-v*` 发布，与仓库中的模型比较。
 2. 有新模型就下载、核对校验值，再用一段真实语音试转。
 3. 通过后自动提交到仓库。只有变化的文件会增加仓库体积。
 4. 任何一步失败都不改动仓库，GitHub 会按你的通知设置发邮件。上游删除项目时继续使用仓库里的模型。
 
-自动更新的是模型。如果上游改了变声算法，工作流会新建一个 Issue，代码需要人工同步。仓库里缺少模型时，运行一次该工作流也能补齐。
+自动更新的是模型。如果上游改了变声算法，工作流会新建一个 Issue，代码需要人工同步。仓库里缺少模型时，推送源码后该工作流会自动运行并补齐，也可以手动运行。推送 850 MB 容易被 GitHub 以 HTTP 408 中断，所以可以只推源码，模型由该工作流在 GitHub 上分批提交。
 
 工作流需要写入权限：仓库 Settings → Actions → General → Workflow permissions 选择「Read and write permissions」。GitHub 会停用长期没有活动的公开仓库的定时任务，届时到 Actions 页面重新启用。
 
