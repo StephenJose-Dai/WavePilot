@@ -595,6 +595,7 @@ async function startAccessCheck(){
   };
   $('refreshInputs').hidden=shell.os!=='windows'&&!androidDevice();
   $('restoreFolder').hidden=!shell.desktop;
+  void findAi();
   $('recordPath').readOnly=!shell.desktop;
   if(!shell.desktop)$('recordPath').value='Recordings/';
   const fresh=!approvedDevice();

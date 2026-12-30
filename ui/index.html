@@ -474,7 +474,15 @@
       </div>
       <div class="card rig-card" id="voiceCard">
         <div class="section-title"><div><span class="eyebrow">VOICE EFFECT</span><h3>变声</h3></div></div>
-        <div class="settings-grid three-col">
+        <div id="voiceAiBox" hidden>
+          <div class="settings-grid three-col">
+            <label class="field"><span>AI 音色（<span id="voiceAiCard"></span>）</span><select id="voiceAi"></select></label>
+          </div>
+          <div class="inline-actions"><button class="secondary-button" type="button" id="voiceAiImport">导入参考录音</button><button class="secondary-button" type="button" id="voiceAiRemove" hidden>删除此音色</button><span class="inline-status" id="voiceAiState" role="status"></span></div>
+          <input id="voiceAiFile" type="file" accept="audio/*" hidden>
+          <p class="rig-help">由显卡在本机实时转换，不联网，声音比内置音色更像真人，但会晚约一秒发出。松开发射后会先把最后一句送完再结束。导入一段 3 秒以上、没有背景音乐的清晰人声，就能说出那个声音。请只导入本人或已同意的人的声音。</p>
+        </div>
+        <div class="settings-grid three-col" id="voiceBuiltin">
           <label class="field"><span>效果</span><select id="voiceEffect"><option value="off">关闭（原声）</option><optgroup label="女声"><option value="loli">萝莉音</option><option value="girl">少女音</option><option value="youngyu">少御音</option><option value="yujie">御姐音</option><option value="shaofu">少妇音</option><option value="yuma">御妈音</option><option value="queen">女王音</option><option value="siren">妖孽音</option><option value="greentea">绿茶音</option><option value="madam">老鸨音</option><option value="dama">大妈音</option><option value="granny">老年音（女）</option><option value="neutral">中性嗓</option><option value="smoky">烟嗓</option></optgroup><optgroup label="男声"><option value="boy">正太音</option><option value="teen">少年音</option><option value="puppy">奶狗音</option><option value="noble">公子音</option><option value="youth">青年音</option><option value="younguncle">青叔音</option><option value="uncle">大叔音</option><option value="emperor">帝王音</option><option value="grandpa">老年音（男）</option></optgroup><optgroup label="特效"><option value="hacker">黑客蒙面</option><option value="robot">机器人</option><option value="custom">自定义</option></optgroup></select></label>
         </div>
         <div id="voiceCustom" hidden>
@@ -488,7 +496,8 @@
         </div>
         <label class="quick-toggle voice-codec"><span><b>模拟 DMR 压缩后</b><small>试听时加上 DMR 声码器的压缩，更接近对方听到的声音。只影响试听。</small></span><input id="voiceCodec" type="checkbox" checked><i></i></label>
         <div class="inline-actions"><button class="secondary-button" type="button" id="voiceTest">● 录 4 秒试听</button><button class="secondary-button" type="button" id="voiceReplay" disabled>▶ 用刚才的录音重听</button></div>
-        <p class="rig-help">会根据你平时的音高自动换算，男声女声都能直接选用。软件已内置，无需安装模型或插件，也不联网处理。只作用于本机麦克风的 DMR 发射，手台热点不变声。录一次后拖动滑块会自动重放，每个音色各自记住调整。试听录音不保存。变声不会隐藏身份，对方仍能看到你的呼号和 DMR ID，请照常报出呼号。</p>
+        <p class="rig-help" id="voiceHelp">会根据你平时的音高自动换算，男声女声都能直接选用。录一次后拖动滑块会自动重放，每个音色各自记住调整。</p>
+        <p class="rig-help">软件已内置，不联网处理，也不需要虚拟声卡。只作用于本机麦克风的 DMR 发射，手台热点不变声。试听录音不保存。变声不会隐藏身份，对方仍能看到你的呼号和 DMR ID，请照常报出呼号。</p>
       </div>
       <div class="card rig-card" id="modemCard">
         <div class="section-title"><div><span class="eyebrow">DMR HANDHELD</span><h3>数字手台热点（USB 数据线）</h3></div></div>
@@ -845,6 +854,7 @@
 <script src="geography.js"></script>
 <script src="geo-data.js"></script>
 <script src="dmr.js"></script>
+<script src="voice-ai.js"></script>
 <script src="proxy.js"></script>
 <script src="databases.js"></script>
 <script src="peer-access.js"></script>

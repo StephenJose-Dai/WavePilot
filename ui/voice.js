@@ -4,11 +4,11 @@ const voiceDsp=(()=>{
   const gcd=(a,b)=>b?gcd(b,a%b):a;
   // Windowed-sinc low-pass. Averaging alone folds sibilants back into the voice band.
   class Decimator{
-    constructor(rate){
+    constructor(rate,to=8000){
       rate=Math.round(rate);
-      const g=gcd(rate,8000);
-      this.up=8000/g;this.down=rate/g;this.phase=0;
-      const ratio=rate/8000,half=Math.ceil(12*Math.max(1,ratio)),cut=3650/rate*2;
+      const g=gcd(rate,to);
+      this.up=to/g;this.down=rate/g;this.phase=0;
+      const ratio=rate/to,half=Math.ceil(12*Math.max(1,ratio)),cut=.9125*Math.min(1,to/rate);
       this.taps=2*half;this.kernels=[];
       for(let p=0;p<this.up;p++){
         const k=new Float32Array(this.taps);let sum=0;
@@ -238,14 +238,16 @@ const voiceDsp=(()=>{
       const ready=READY;
       this.out=new Float64Array(2048);this.read=this.n-ready;this.next=this.read;
       this.frames=new Map();this.last=Math.floor((this.n-ready)/HOP)-3;this.done=this.last;
-      this.dc=0;this.loud=0;this.floor=1e-4;this.open=1;this.noise=new Float64Array(HALF+1);this.fast=this.slow=-12;this.seed=1;this.count=0;this.makeup=1;
-      this.voiced=false;this.period=64;this.re=new Float64Array(N);this.im=new Float64Array(N);this.nr=new Float64Array(N);this.ni=new Float64Array(N);
+      this.dc=0;this.loud=0;this.sung=0;this.low=false;this.kept=0;this.last3=0;this.floor=1e-4;this.open=1;this.noise=new Float64Array(HALF+1);this.fast=this.slow=-12;this.seed=1;this.count=0;this.makeup=1;
+      this.voiced=false;this.period=64;this.fried=false;this.since=99;this.re=new Float64Array(N);this.im=new Float64Array(N);this.nr=new Float64Array(N);this.ni=new Float64Array(N);
       this.prepare();
     }
     // A woman's vowels are pure tone up to the top, a man's are rough. The haze
     // between the harmonics goes, real hiss belongs to consonants and stays.
     clean(f){
-      if(f.period&&this.turn>0)f.pulse=f.pulse.map((v,i)=>{
+      // Haze from uneven cords would come out as hiss over every vowel.
+      const sure=f.creak?.7:Math.max(0,Math.min(1,(f.clear-.45)/.35));
+      if(f.period&&this.turn>0)f.pulse=f.pulse.map((v,i)=>{v=Math.max(v,this.turn*sure*[1,.98,.88,.75][i]);
         const u=Math.max(0,Math.min(1,(v-.03)/(i<2?.12:.18))),pure=u*u*(3-2*u)*(i<3?1:.95);
         return v+(Math.max(v,pure)-v)*this.turn;
       });
@@ -254,13 +256,13 @@ const voiceDsp=(()=>{
     at(i){return this.x[i&4095];}
     detect(center){
       const from=center-120,len=240,score=[];
-      let best=0,lag=0,energy=0;
-      for(let i=0;i<len;i++)energy+=this.at(from+i)**2;
+      let best=0,lag=0,energy=0,slope=0;
+      for(let i=0;i<len;i++){const v=this.at(from+i);energy+=v*v;slope+=v*this.at(from+i-1);}
       const power=energy/len;
       this.loud=Math.max(power,this.loud*.9993);
       if(center>=4096+120)this.floor=Math.min(power+1e-8,this.floor*1.006);
       // Background noise stays noise. Turning it into a tone is what warbles.
-      if(power<1e-6||power<this.loud*.0008||power<this.floor*2){this.voiced=false;return {power,period:0,clear:0};}
+      if(power<1e-6||power<this.loud*.0008||power<this.floor*2){this.voiced=false;this.sung=0;return {power,period:0,clear:0};}
       for(let k=MIN-1;k<=MAX+1;k++){
         let c=0,a=0,b=0;
         for(let i=0;i<len;i++){const p=this.at(from+i-(k>>1)),q=this.at(from+i+k-(k>>1));c+=p*q;a+=p*p;b+=q*q;}
@@ -269,26 +271,38 @@ const voiceDsp=(()=>{
       }
       // A voice glides. A peak close to the last pitch wins over a slightly
       // better one an octave or a third away: such leaps are heard as a spring.
+      // Once it is known how this person speaks, twice that pitch is unlikely.
+      const floor=speaker.sum>30?speaker.usual*.66:0;
       let kept=false;
-      if(this.last3&&lag&&Math.abs(Math.log2(lag/this.last3))>.12){
+      if(this.last3>floor*.94&&lag&&Math.abs(Math.log2(lag/this.last3))>.12){
         let near=0,at=0;
         for(let k=Math.max(MIN,Math.floor(this.last3/1.1));k<=Math.min(MAX,this.last3*1.1);k++)if(score[k]>near&&score[k]>=score[k-1]&&score[k]>=score[k+1]){near=score[k];at=k;}
         if(at&&near>best-.18&&near>.45){lag=at;kept=true;}
       }
       // The shortest lag that is nearly as good avoids dropping an octave.
-      for(let k=MIN;!kept&&k<lag*.75;k++)if(score[k]>best*.9&&score[k]>=score[k-1]&&score[k]>=score[k+1]){lag=k;break;}
+      for(let k=MIN;!kept&&k<lag*.75;k++)if(score[k]>best*(this.last3&&Math.abs(Math.log2(lag/this.last3))<.15||k<floor?.985:.9)&&score[k]>=score[k-1]&&score[k]>=score[k+1]){lag=k;break;}
       const clear=lag?score[lag]:0; // nothing repeats at all
       // A leap needs a clear new pitch. Otherwise it is the noise between two sounds.
       const leap=this.last3&&Math.abs(Math.log2(lag/this.last3))>.2;
       this.voiced=clear>(this.voiced&&!leap?.48:.62);
       if(!this.voiced&&(this.pause=(this.pause||0)+1)>3)this.last3=0;
-      if(!this.voiced)return {power,period:0,clear};
+      // Low, creaky speech has no regular pitch, and still it is a vowel: loud
+      // and dark, where s, f and sh are bright. Taken for a consonant it would go
+      // through as it is, a piece of the operator's own voice inside the other.
+      const dark=slope/(energy+1e-12);
+      // It mostly follows a vowel whose pitch has already sunk. People with a low
+      // voice also start words with it and speak whole vowels so. For them every
+      // loud dark sound is a vowel, once it is certain that this is speech.
+      const deep=speaker.usual>70&&(this.talked||power>3e-4)&&dark>.45&&power>this.loud*.08&&power>this.floor*6;
+      const vowel=deep||dark>.85&&power>this.loud*.12&&clear>.25&&power>this.floor*6||this.low&&dark>.75&&power>this.sung*.4&&power>this.loud*.01;
+      this.sung=this.voiced||vowel?power:0;if(!this.sung)this.low=false;else if(!this.voiced)this.low=true;
+      if(!this.voiced)return {power,period:0,clear,vowel,fry:deep};
       const a=score[lag-1]??0,b=score[lag],c=score[lag+1]??0,d=a-2*b+c;
       const period=Math.max(MIN,Math.min(MAX,lag+(d<0?Math.max(-.5,Math.min(.5,(a-c)/2/d)):0)));
-      this.last3=period;this.pause=0;
+      this.last3=period;this.pause=0;this.talked=true;this.low=period>speaker.usual*1.06;
       // Loud, clear sounds tell how this person speaks.
       if(clear>.7)speaker.add(period,power/(power+.02*this.loud)*power/(power+1e-4));
-      return {power,period,clear};
+      return {power,period,clear,vowel:true};
     }
     // Isolated wrong decisions are taken back with the help of both neighbours.
     settle(j){
@@ -300,6 +314,21 @@ const voiceDsp=(()=>{
         const a=near[1]||near[0],b=near[3]||near[4],g=this.frames.get(j-1),h=this.frames.get(j+1);
         if(a&&b&&Math.abs(Math.log(a/b))<.25&&(near[1]&&near[3]||f.clear>.25)&&f.power>.12*Math.min(g?.power||0,h?.power||0))f.period=Math.sqrt(a*b);
       }
+      // Vocal fry, a few dozen uneven beats a second. Women have it too: it keeps
+      // its beats and gets the resonances of the chosen voice.
+      // Passing between the two every few milliseconds rings like a spring. A short
+      // patch inside a vowel is spoken on, a single beat inside the fry stays fry.
+      if(f.period&&this.fried&&!(near[3]&&near[4]))f.period=0;
+      if(f.period){this.since=0;this.fried=false;}
+      else if(f.fry&&!(this.low&&f.clear>.45)&&(this.fried||++this.since>8)){this.fried=true;this.kept=0;return;}
+      else if(!f.vowel){this.fried=false;this.since=8;}
+      if(!f.period&&f.vowel&&[-2,-1,0,1,2].filter(d=>this.frames.get(j+d)?.vowel).length>2){
+        const low=speaker.usual*1.3;f.period=this.kept||near[1]||(near[3]?Math.max(near[3],low):low);f.creak=true;
+        // The melody goes on where it was and sinks back to the middle.
+        this.kept=f.smooth=f.period*(low/f.period)**.12;
+        return;
+      }
+      this.kept=f.period||(f.vowel?this.kept:0);
       if(f.period&&on.length>2){const m=on.sort((a,b)=>a-b)[on.length>>1];if(Math.abs(Math.log(f.period/m))>.2)f.period=m;
         // The small tremble from pulse to pulse belongs to the operator's own cords.
         let sum=0,all=0;
@@ -309,7 +338,7 @@ const voiceDsp=(()=>{
     }
     // Resonance without the ripple of the pitch (after Morise, CheapTrick).
     analyse(j){
-      const f=this.frames.get(j),{re,im}=this,c=j*HOP,T=f.period||54,w=f.period?Math.round(1.5*T):80;
+      const f=this.frames.get(j),{re,im}=this,c=j*HOP,T=f.period||54,w=f.creak?120:f.period?Math.round(1.5*T):80;
       re.fill(0);im.fill(0);
       let sum=0,area=0,mean=0;
       for(let i=-w;i<=w;i++){const h=.5+.5*Math.cos(Math.PI*i/(w+1));area+=h;sum+=h*h;mean+=this.at(c+i)*h;}
@@ -332,6 +361,9 @@ const voiceDsp=(()=>{
       for(let q=0;q<=HALF;q++){
         const u=Math.PI*q/T;let lift=f.period?(q?Math.sin(u)/u:1)*(1.18+2*-.09*Math.cos(2*u)):q<40?1:0;
         if(q>=T&&f.period)lift=0;
+        // What is left of a low voice's own ripple would make the wider spaced
+        // tones of a higher voice loud and soft in turn, and blur the words.
+        if(f.period&&this.turn>0&&q>18){const u=Math.min(1,(q-18)/16);lift*=.5+.5*Math.cos(Math.PI*u);}
         if(q>4&&q<60)lift*=sharp;
         re[q]*=lift;if(q&&q<HALF)re[N-q]=re[q];
       }
@@ -381,7 +413,7 @@ const voiceDsp=(()=>{
         const knee=2200,end=3800;
         this.from[k]=(hz<knee?k/bend:hz>end?k:(knee/bend+(hz-knee)*(end-knee/bend)/(end-knee))*N/8000);
         let dB=0;
-        if(mine)dB=Math.max(-14,Math.min(14,.9*(this.goal[k]-mine[Math.min(HALF,Math.round(this.from[k]))])));
+        if(mine)dB=Math.max(-10,Math.min(10,.6*(this.goal[k]-mine[Math.min(HALF,Math.round(this.from[k]))])));
         else if(fx.tract){
           const want=curve(man,k/16)*(1-sex)/2+curve(woman,k/16)*(1+sex)/2;
           const have=trust*curve(speaker.colour,this.from[k]/16)+(1-trust)*(high*curve(woman,this.from[k]/16)+(1-high)*curve(man,this.from[k]/16));
@@ -443,14 +475,14 @@ const voiceDsp=(()=>{
     }
     // Consonants keep their own sound, only their colour follows the voice.
     // Building them from noise would smear the short bursts that tell d from t.
-    consonant(at,env,share,own=env){
+    consonant(at,env,share,own=env,fry=false){
       const {re,im}=this,c=Math.round(at);
       re.fill(0);im.fill(0);
       for(let i=-40;i<40;i++)re[256+i]=this.at(c+i)*(.5+.5*Math.cos(Math.PI*i/40))*share;
       fft(re,im);
       for(let k=0;k<=HALF;k++){
-        const v=k+(this.from[k]-k)*.5,i=Math.min(HALF-1,Math.floor(v));
-        const g=Math.exp(Math.max(-1.6,Math.min(1.6,(env[i]+(v-i)*(env[i+1]-env[i])-own[k]+this.shape[k])/2)));
+        const v=k+(this.from[k]-k)*(fry?.8:.5),i=Math.min(HALF-1,Math.floor(v));
+        const g=Math.exp(Math.max(fry?-1.8:-1.6,Math.min(fry?1.8:1.6,(env[i]+(v-i)*(env[i+1]-env[i])-own[k]+this.shape[k])/2)));
         re[k]*=g;im[k]*=-g;if(k&&k<HALF){re[N-k]=re[k];im[N-k]=-im[k];}
       }
       im[0]=im[HALF]=0;fft(re,im);
@@ -479,7 +511,7 @@ const voiceDsp=(()=>{
         if(f.period){
           const a=g.smooth||g.period,b=h.smooth||h.period,T=this.step(f,at,a&&b&&Math.abs(Math.log(a/b))<.2?a*(b/a)**p:f.smooth||f.period),air=fx.breath||0,tone=f.pulse.map((t,b)=>Math.min(1,t+.45)*(1-air*[0,.35,.8,1][b]));
           this.emit(at,T,tone,env);this.next+=T;
-        }else{this.glide=undefined;this.consonant(at,env,Math.max(g.open,h.open),f.env);this.next+=40;}
+        }else{this.glide=undefined;this.consonant(at,env,Math.max(g.open,h.open),f.env,!!f.fry);this.next+=40;}
       }
     }
     process(input){
@@ -487,7 +519,7 @@ const voiceDsp=(()=>{
       for(;(this.last+1)*HOP+178<this.n;){
         const j=++this.last,d=this.detect(j*HOP);
         this.open+=((d.period||d.power>this.floor*5?1:.25)-this.open)*(d.period||d.power>this.floor*5?.7:.12);
-        this.frames.set(j,{open:this.open,raw:d.period,power:d.power,clear:d.clear,period:0});
+        this.frames.set(j,{open:this.open,raw:d.period,power:d.power,clear:d.clear,vowel:d.vowel,fry:d.fry,period:0});
         if(this.frames.has(j-2)){this.settle(j-2);this.analyse(j-2);this.done=j-2;this.clean(this.frames.get(j-2));}
         this.frames.delete(j-20);
       }

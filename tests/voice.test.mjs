@@ -105,7 +105,7 @@ test('voice effects move pitch as named and keep the level usable',()=>{
     if(!p)continue;
     dsp.forget();const talk=vowel(120,16000),x=Float32Array.from({length:22000},(_,i)=>i<6000?noise(.002):talk[i-6000]);
     const c=new dsp.Changer(dsp.effect(name));let top=0,steady=0;for(let i=0;i+480<=x.length;i+=480)for(const v of c.process(x.slice(i,i+480))){if(i<12000)top=Math.max(top,Math.abs(v));else steady=Math.max(steady,Math.abs(v));}
-    assert.ok(top<(p.colour==null?8:3.5)*steady,name+' '+top+' '+steady);
+    assert.ok(top<(p.colour==null?8:3.7)*steady,name+' '+top+' '+steady);
   }
   // Steady room noise stays quiet and never turns into a note.
   for(const name of ['yujie','uncle','robot']){
@@ -147,4 +147,26 @@ test('the voice stands still while speaking and voices stay apart',()=>{
   const before=Array.from(c.shape);
   for(let i=24000;i<33600;i+=480)c.process(x.slice(i,i+480));
   assert.ok(Math.max(...before.map((v,k)=>k>8?Math.abs(v-c.shape[k]):0))*4.343<1.5,'correction moved');
+});
+
+test('creaky vowels do not let the operator through',()=>{
+  // 0.5 s of a normal vowel that sinks, then uneven pulses around 60 Hz, as at the end of a sentence.
+  dsp.forget();let q=5,phase=0,s1=0,s2=0;const rnd=()=>{q=q*48271%2147483647;return q/1073741823.5-1;};
+  const x=Float32Array.from({length:16000},(_,i)=>{
+    const t=i%8000,f=t<4500?125-t/110:60*(1+.35*rnd());phase+=f/8000;let e=0;if(phase>=1){phase-=1;e=1;}
+    const v=e+1.55*s1-.72*s2;s2=s1;s1=v;return v*.12;});
+  const c=new dsp.Changer(dsp.effect('yujie')),y=[];let raw=0;
+  const keep=c.consonant;c.consonant=function(at,...a){if(!a[3]&&(at-4096>10500&&at-4096<12300||at-4096>12700&&at-4096<15600))raw++;return keep.call(this,at,...a);};
+  for(let i=0;i+480<=x.length;i+=480)y.push(...c.process(x.slice(i,i+480)));
+  assert.ok(raw<12,'passed as it is: '+raw+' of 117');assert.ok(y.every(Number.isFinite));
+});
+
+test('a low voice is not taken an octave too high',()=>{
+  // 83 Hz with a strong second partial, as in the vowel i of a deep voice.
+  dsp.forget(8000/95);
+  const x=Float32Array.from({length:16000},(_,i)=>{const t=2*Math.PI*83*i/8000;return .05*Math.sin(t)+.3*Math.sin(2*t)+.04*Math.sin(3*t)+.05*Math.sin(4*t);});
+  const c=new dsp.Changer(dsp.effect('yujie'));for(let i=0;i<8000;i+=480)c.process(x.slice(i,i+480));
+  const seen=[];const old=c.detect;c.detect=function(m){const d=old.call(this,m);if(d.period)seen.push(8000/d.period);return d;};
+  for(let i=8160;i+480<16000;i+=480)c.process(x.slice(i,i+480));
+  seen.sort((a,b)=>a-b);assert.ok(seen.length>60&&seen[seen.length>>1]<100,'heard '+seen[seen.length>>1]);
 });

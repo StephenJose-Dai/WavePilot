@@ -14,3 +14,9 @@ LangString WPDone 2052 "WavePilot 已安装"
 LangString WPDone 1033 "WavePilot is ready"
 LangString WPFinish 2052 "首次使用时，请在「账户与身份」中设置电台资料，再选择服务器。$\r$\n$\r$\n关闭主窗口后，可以从系统托盘重新打开。"
 LangString WPFinish 1033 "On first launch, set up your station identity and select a server.$\r$\n$\r$\nYou can reopen a hidden window from the system tray."
+; The program asks Windows to prefer the discrete graphics card, see src/gpu.rs.
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "Software\Microsoft\DirectX\UserGpuPreferences" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${EndIf}
+!macroend

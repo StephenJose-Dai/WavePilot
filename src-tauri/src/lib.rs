@@ -3,6 +3,8 @@ mod awake;
 mod android_audio;
 mod export_paths;
 mod exports;
+mod gpu;
+mod voice_ai;
 #[cfg(windows)]
 mod access_windows;
 #[cfg(windows)]
@@ -531,6 +533,7 @@ mod protocol;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    voice_ai::serve(); // the second process ends in there
     // Serve only the isolated map document on this scheme. Never serve app assets or credentials.
     let builder = tauri::Builder::default();
     #[cfg(wp_amap)]
@@ -570,6 +573,7 @@ pub fn run() {
     builder.plugin(tauri_plugin_opener::init())
         .manage(updates::Updates::default())
         .manage(link::Session::default())
+        .manage(voice_ai::Engine::default())
         .invoke_handler(tauri::generate_handler![
             storage::vault_open, storage::vault_finish_import, storage::vault_setting,
             storage::vault_credential, storage::vault_history_list, storage::vault_history_write, storage::vault_prune,
@@ -583,7 +587,7 @@ pub fn run() {
             callbook::callbook_status, callbook::callbook_update, callbook::callbook_cancel, callbook::callbook_lookup,
             lookup_radioid_user, lookup_brandmeister_profile,
             shell::tray_status, shell::shell_state, shell::set_autostart, shell::shell_action, shell::set_window_pinned,
-            plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::codec_preview,link::start_link, link::stop_link, link::store_secret
+            plugins::plugin_backup,link::windows_input,link::dmr_pcm,link::has_secret,link::codec_check,link::codec_preview,voice_ai::voice_ai,link::start_link, link::stop_link, link::store_secret
         ])
         .run(tauri::generate_context!()).expect("启动失败");
 }

@@ -132,7 +132,7 @@ def portable(root,label):
     with ZipFile(OUT/filename,'w',ZIP_DEFLATED) as z:
         for f in sorted(root.rglob('*')):
             rel=f.relative_to(root)
-            if f.is_file() and (rel.parts[0] in ('Help','Licenses') or
+            if f.is_file() and (rel.parts[0] in ('Help','Licenses','voice-ai') or
                     len(rel.parts)==1 and (f.name=='wavepilot.exe' or f.suffix.lower()=='.dll')):
                 z.write(f,rel.as_posix())
         z.writestr('portable.flag','WavePilot\n')
@@ -167,6 +167,9 @@ def check_windows_installer(installer, label):
     with TemporaryDirectory(prefix='wp-installer-') as directory:
         sp.run([tool,'x','-y','-bd','-bso0','-o'+directory,str(installer.resolve())],check=True)
         check_windows_files(Path(directory), label)
+        if label=='Windows-x64':
+            import voice
+            voice.check(Path(directory))
         portable(Path(directory),label)
     print(f'{label}: verified EXE, VC++ runtime DLLs, help and licenses')
 

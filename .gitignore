@@ -32,3 +32,6 @@ keystore.properties
 *.cer
 *.hap
 .hvigor/
+
+# Put together by scripts/ci/voice.py for one package
+src-tauri/voice/dist/

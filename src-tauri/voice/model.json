@@ -1,0 +1,52 @@
+{
+ "upstream": "https://github.com/Metrix187/voxshift",
+ "tag": "models-v1",
+ "files": [
+  {
+   "path": "campplus.onnx",
+   "size": 28799648,
+   "sha256": "2a09017defc360615ad7fbbc7c921d5a65184bb4c111a46b69f4a1f2705c4a4f"
+  },
+  {
+   "path": "config.json",
+   "size": 566,
+   "sha256": "86dd821b31e45f9a5503d506bfd41357a496f061707b1b84d518f5e32d00a733"
+  },
+  {
+   "path": "dit_step.onnx",
+   "size": 191172723,
+   "sha256": "4769ee2eeced9100fa781976aebe4ba6fdeaf56c74fb524b28a8ade3cf25ad83"
+  },
+  {
+   "path": "features.npz",
+   "size": 458084,
+   "sha256": "449424db1fa4461506276029b5de58279bf47d6293c45ea18a340b0b372c83c3"
+  },
+  {
+   "path": "length_regulator.onnx",
+   "size": 15243961,
+   "sha256": "a4ada1e232107216c5058772ce8be369419bd91c4f4e10d74571da41cd64d6f7"
+  },
+  {
+   "path": "vocoder.onnx",
+   "size": 450523813,
+   "sha256": "99c3f80d416e8cb59c371b4444a167534bae9ce24a3b1a0f0f03db7ee908d64c"
+  },
+  {
+   "path": "whisper_encoder.onnx",
+   "size": 176455035,
+   "sha256": "09510a11a3b99bdde2a627f6f8d45d575c1ae400d1d433aad4987999d76a4418"
+  }
+ ],
+ "runtime": {
+  "name": "onnxruntime_directml-1.24.4-cp312-cp312-win_amd64.whl",
+  "url": "https://files.pythonhosted.org/packages/88/ea/33814eb0ec96775eda4c1d30b0d86e91d7d2cd0d84c66d3915aef0e06fa3/onnxruntime_directml-1.24.4-cp312-cp312-win_amd64.whl",
+  "sha256": "f2ecb68b7b7b259d2ef3112ae760149f9b5a1e7c0fbb73d539da6250a648a614",
+  "size": 25111930
+ },
+ "ported": {
+  "voxshift/ai/onnx_backend.py": "d7987ce67eb7696e0a73da706b1828b41cc5c6c61e3996430f335f93e3070574",
+  "voxshift/ai/features.py": "190949c54ab0b1cd8e3ec7f80066374d5d066d6edb16a99f6b0b9cd5efbc9f22",
+  "voxshift/ai/seedvc.py": "e26c76765a587acc5622c2ed066fc3e67fbd2b2a39a7af9ccb8f7a98699247d5"
+ }
+}

@@ -1,0 +1,12 @@
+# AI voices. Ported from VoxShift, GPL-3.0-only. See README.md.
+[package]
+name = "wavepilot-voice"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Real-time AI voice conversion, ported from VoxShift"
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml"] }
+rustfft = "6"
+zip = { version = "2", default-features = false, features = ["deflate"] }

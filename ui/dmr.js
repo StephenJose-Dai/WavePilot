@@ -154,7 +154,8 @@ function paintDmr(){
   b.disabled=!active&&!enabled;
   b.querySelector('b').textContent=active?'结束发射':enabled?'开始发射':'暂未启用发射';
   b.querySelector('small').textContent=active?'STOP TX':enabled?'CLICK TO TRANSMIT':'PTT';
-  $('txReady').textContent=transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':inputProblem?'检查输入':'可以发射';
+  if(capture?.tail)b.querySelector('b').textContent='正在送出最后一句';
+  $('txReady').textContent=capture?.tail?'即将结束':transmitting?'发射中':capture?'准备中':!connected?'待机':b.disabled?'监听中':inputProblem?'检查输入':'可以发射';
   $('pttInstructionStart').textContent=active?'再次点击结束发射':!connected?'请先连接 DMR 节点':!dmrReady?'此协议仅支持监听':!enabled?'请打开高级参数中的 SWTX':'点击开始发射';
   $('pttInstructionStop').textContent=capture?.rf?'手台正在讲话':active?'收起窗口将停止发射':ready?(inputProblem||'使用所选麦克风和内置声码器'):'';
   if(ready){
@@ -265,13 +266,14 @@ async function finishTx(args,rest){
 }
 function endCapture(){
   const c=capture;capture=null;txMeter=0;wakeWave();
+  c?.ai?.close();
   if(shell.os==='ios'&&navigator.audioSession)try{navigator.audioSession.type='playback';}catch{}
   if(!c)return;
   if(c.chain?.changer)rememberVoice();
   if(c.rf&&c.closed){paintDmr();return;}
   if(c.modem)invoke('modem_interrupt').catch(()=>{});
   else if(c.rf)invoke('rig_action',{op:'interrupt'}).catch(()=>{});
-  const rest=c.frames?.splice(0)||[];
+  const rest=c.ai?[]:c.frames?.splice(0)||[];
   // The voice changer answers a tenth of a second late. Let it finish the word.
   if(c.frames&&c.chain?.changer)for(let i=0;i<2;i++)rest.push(c.chain.process(new Float32Array(480)));
   closeTap(c.proc);
@@ -348,7 +350,7 @@ function paintAlias(){
 // frames together, even though the server and the selected CC are fine.
 function sendTx(c,pcm){
   if(c!==capture||document.hidden||linkToken!==c.args.token){if(c===capture)stopTransmit();return;}
-  if(c.frames.length>=16){
+  if(c.frames.length>=(c.ai?120:16)){
     c.frames.shift();
     if(!c.lastDrop||Date.now()-c.lastDrop>5000){
       c.lastDrop=Date.now();
@@ -363,6 +365,12 @@ async function drainTx(c){
   try{
     while(c===capture&&c.args.token===linkToken&&c.frames.length){
       if(document.hidden){stopTransmit();return;}
+      if(c.ai){
+        // Converted sound comes half a second at a time. It is passed on evenly.
+        const at=performance.now(),early=(c.clock=Math.max(c.clock||0,at))-at-420;
+        if(early>0){await pause(early);continue;}
+        c.clock+=60;
+      }
       await bounded(invoke('dmr_pcm',{...c.args,pcm:c.frames.shift(),position:txPosition()}),1500);
     }
   }catch(e){
@@ -373,14 +381,14 @@ async function drainTx(c){
     }
   }finally{c.sending=false;}
 }
-// Delivers 60 ms frames at 8 kHz, and the untouched input for the level meter.
-async function tapMic(context,source,receive){
-  const decimator=new voiceDsp.Decimator(context.sampleRate);
+// Delivers 60 ms frames at 8 kHz or `rate`, and the untouched input for the level meter.
+async function tapMic(context,source,receive,rate=8000){
+  const decimator=new voiceDsp.Decimator(context.sampleRate,rate),size=rate*.06;
   let pcm=[],node=null;
   const take=raw=>{
     receive(null,raw);
     pcm=pcm.concat(decimator.push(raw));
-    while(pcm.length>=480)receive(pcm.splice(0,480),null);
+    while(pcm.length>=size)receive(pcm.splice(0,size),null);
   };
   if(context.audioWorklet&&window.AudioWorkletNode)try{
     await bounded(context.audioWorklet.addModule('rx-worklet.js'),1000);
@@ -408,22 +416,45 @@ async function captureNative(c,device){
   let op='start';
   while(c===capture){
     const samples=await winInput(op,c);
-    if(c!==capture){winInput('stop',c).catch(()=>{});return;}
+    if(c!==capture||c.tail){winInput('stop',c).catch(()=>{});return;}
     if(!Array.isArray(samples)||samples.length!==480)throw Error('主机输入设备未返回有效音频');
     if(op==='start'){c.nativeLive=true;paintDmr();op='read';}
     txMeter=measureLevel(samples,1/32768);wakeWave();
     const gain=Number($('micGain').value)/50;
-    sendTx(c,c.chain.process(samples,gain/32768));
+    if(c.ai)c.ai.push((c.up??=new voiceDsp.Decimator(8000,16000)).push(samples),gain/32768);
+    else sendTx(c,c.chain.process(samples,gain/32768));
   }
 }
+// The microphone stops at once, the transmission after the last converted word.
+async function finishAi(c){
+  c.tail=true;c.ai.end();
+  closeTap(c.proc);c.proc=null;c.source?.disconnect();c.stream?.getTracks().forEach(t=>t.stop());
+  txMeter=0;paintDmr();
+  try{
+    await c.ai.finished;
+    while(c===capture&&(c.frames.length||c.sending))await pause(20);
+  }catch{return;} // reported where the line was opened
+  if(c===capture)stopTransmit();
+}
 async function toggleDmr(){
+  if(capture?.ai&&!capture.tail){finishAi(capture);return;}
   if(capture||transmitting){stopTransmit();return;}
   if(document.hidden||$('gpsGate').classList.contains('visible')||!connected||!dmrReady||!$('swtxToggle').checked)return;
+  // Never the operator's own voice instead of the chosen one.
+  if(aiName()&&!aiReady()){toast('AI 音色还没有准备好 · '+$('voiceAiState').textContent,'warn');return;}
   let c;
   try{
     stopPreview();
-    c={frames:[],sending:false,chain:new voiceDsp.Chain(currentEffect()),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
+    c={frames:[],sending:false,chain:new voiceDsp.Chain(aiName()?null:currentEffect()),args:{token:linkToken,slot:+$('slotSelect').value,private:$('privateCall').checked}};
     resetPlayback();capture=c;paintDmr();freshenFix();
+    if(aiName()){
+      c.ai=new AiVoice(pcm=>sendTx(c,pcm));
+      c.ai.finished.catch(e=>{
+        if(c!==capture)return;
+        const msg='AI 变声中断，发射已停止 · '+errorText(e);
+        stopTransmit();addSystem(msg,'WARN');toast(msg,'error');void checkAi();
+      });
+    }
     if(androidDevice()){
       const status=await readMicrophoneStatus();
       if(c!==capture)return;
@@ -493,8 +524,9 @@ async function toggleDmr(){
     const tap=await tapMic(c.context,c.source,(frame,raw)=>{
       if(c!==capture)return;
       if(raw){txMeter=measureLevel(raw);wakeWave();}
-      if(frame)sendTx(c,c.chain.process(frame,Number($('micGain').value)/50));
-    });
+      const gain=Number($('micGain').value)/50;
+      if(frame&&c.ai)c.ai.push(frame,gain);else if(frame)sendTx(c,c.chain.process(frame,gain));
+    },c.ai?16000:8000);
     if(c===capture)c.proc=tap;else closeTap(tap);
   }catch(e){
     if(c!==capture)return;
@@ -566,7 +598,8 @@ function restoreVoice(){
   }
   showTweaks();paintVoice();
 }
-let preview=null,previewSample=null;
+let preview=null,previewSample=null,previewRate=8000;
+const previewAt=rate=>rate===previewRate?previewSample:Float32Array.from(new voiceDsp.Decimator(previewRate,rate).push(previewSample));
 // The usual pitch of the operator, so that the next transmission is right at once.
 function rememberVoice(){
   const usual=Math.round(voiceDsp.usual*10)/10;
@@ -577,13 +610,15 @@ function rememberVoice(){
 }
 function paintVoice(){
   const name=$('voiceEffect').value;
-  $('voiceCustom').hidden=name==='off';
+  const machine=aiName();
+  paintAi();
+  $('voiceBuiltin').hidden=$('voiceHelp').hidden=!!machine;$('voiceCustom').hidden=!!machine||name==='off';
   for(const [id,unit] of Object.values(voiceTweaks))$(id+'Value').textContent=(+$(id).value>0?'+':'')+$(id).value+unit;
   for(const row of $all('[data-voice-fine]'))row.hidden=!voiceDsp.presets[name]?.colour;
   $('voiceHint').textContent=previewSample?'松开滑块自动重放':'先录 4 秒，再拖动滑块边听边调';
-  $('voiceConsole').hidden=name==='off';$('voiceConsoleText').textContent=voiceDsp.presets[name]?.label||'自定义';
-  $('voiceTest').textContent=preview?.recording?'正在录音，请讲话…':preview?'■ 停止':'● 录 4 秒试听';
-  $('voiceReplay').disabled=!previewSample||!!preview;
+  $('voiceConsole').hidden=!machine&&name==='off';$('voiceConsoleText').textContent=machine?'AI · '+aiLabel():voiceDsp.presets[name]?.label||'自定义';
+  $('voiceTest').textContent=preview?.recording?'正在录音，请讲话…':preview?.working?'正在转换…':preview?'■ 停止':'● 录 4 秒试听';
+  $('voiceReplay').disabled=!previewSample||!!preview||!!machine&&!aiReady();
 }
 function stopPreview(){
   const p=preview;preview=null;
@@ -601,14 +636,13 @@ async function replayPreview(p=preview={}){
   await p.context.resume();
   if(p!==preview)return;
   const gain=Number($('micGain').value)/50,fx=currentEffect();let out;
-  // The first pass learns the usual pitch from the whole recording. It starts
-  // afresh, so that another person can try as well.
-  voiceDsp.forget();
-  for(let pass=fx?0:1;pass<2;pass++){
-    const chain=new voiceDsp.Chain(fx);out=[];
-    for(let i=0;i<previewSample.length;i+=480)out.push(...chain.process(previewSample.slice(i,i+480),gain));
-  }
-  if(fx)rememberVoice();else voiceDsp.forget(state.voiceUsual,state.voiceColour);
+  if(aiName()){
+    if(!aiReady())throw Error('AI 音色还没有准备好');
+    p.working=true;paintVoice();
+    out=await aiConvert(previewAt(16000),gain);
+    if(p!==preview)return;
+    p.working=false;paintVoice();
+  }else out=previewChain(fx,gain);
   if($('voiceCodec').checked){
     out=await bounded(invoke('codec_preview',{pcm:out}),15000);
     if(p!==preview)return;
@@ -620,10 +654,23 @@ async function replayPreview(p=preview={}){
   src.onended=()=>{if(p===preview)stopPreview();};
   src.start();
 }
+function previewChain(fx,gain){
+  const sample=previewAt(8000);let out;
+  // The first pass learns the usual pitch from the whole recording. It starts
+  // afresh, so that another person can try as well.
+  voiceDsp.forget();
+  for(let pass=fx?0:1;pass<2;pass++){
+    const chain=new voiceDsp.Chain(fx);out=[];
+    for(let i=0;i<sample.length;i+=480)out.push(...chain.process(sample.slice(i,i+480),gain));
+  }
+  if(fx)rememberVoice();else voiceDsp.forget(state.voiceUsual,state.voiceColour);
+  return out;
+}
 async function recordPreview(){
   if(preview){stopPreview();return;}
   if(capture||transmitting){toast('请先结束发射','warn');return;}
-  const p=preview={recording:true,args:{token:linkToken}},samples=[],wanted=32160;
+  const p=preview={recording:true,args:{token:linkToken}},samples=[];
+  let rate=8000,wanted=32160;
   paintVoice();
   try{
     let id=$('captureDevice').value;
@@ -640,6 +687,7 @@ async function recordPreview(){
       const stream=await navigator.mediaDevices.getUserMedia({audio:{...(id?{deviceId:{exact:id}}:{}),channelCount:1,autoGainControl:$('agcToggle').checked,
         noiseSuppression:$('noiseSuppression').checked,echoCancellation:$('echoCancellation').checked}});
       if(p!==preview){stream.getTracks().forEach(t=>t.stop());return;}
+      if(aiName()){rate=16000;wanted*=2;} // the engine hears more than the radio
       p.stream=stream;p.context=new (window.AudioContext||window.webkitAudioContext)();
       await p.context.resume();
       await bounded(new Promise((done,fail)=>{
@@ -647,12 +695,12 @@ async function recordPreview(){
           if(!frame||samples.length>=wanted)return;
           samples.push(...frame);
           if(samples.length>=wanted)done();
-        }).then(tap=>{if(p===preview&&samples.length<wanted)p.proc=tap;else closeTap(tap);},fail);
+        },rate).then(tap=>{if(p===preview&&samples.length<wanted)p.proc=tap;else closeTap(tap);},fail);
       }),9000);
       if(p!==preview)return;
       closeTap(p.proc);p.proc=null;stream.getTracks().forEach(t=>t.stop());
     }
-    previewSample=samples;p.recording=false;
+    previewSample=samples;previewRate=rate;p.recording=false;
     await replayPreview(p);
   }catch(e){
     if(p!==preview)return;
@@ -660,7 +708,7 @@ async function recordPreview(){
   }
 }
 const replayAgain=()=>{
-  if(!previewSample||capture||transmitting||preview?.recording||$('voiceEffect').value==='off')return;
+  if(!previewSample||capture||transmitting||preview?.recording||aiName()||$('voiceEffect').value==='off')return;
   stopPreview();
   replayPreview().catch(e=>{stopPreview();toast('无法试听 · '+errorText(e),'error');});
 };
@@ -675,4 +723,3 @@ $('voiceCodec').onchange=()=>{persist();replayAgain();};
 $('voiceTest').onclick=recordPreview;
 $('voiceReplay').onclick=()=>replayPreview().catch(e=>{stopPreview();toast('无法试听 · '+errorText(e),'error');});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopPreview();});
-paintVoice();

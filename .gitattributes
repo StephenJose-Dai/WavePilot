@@ -1,0 +1,3 @@
+# Checked by SHA-256. Git must not touch a byte, not even line ends on Windows.
+src-tauri/voice/model/** -text -diff
+*.wav binary

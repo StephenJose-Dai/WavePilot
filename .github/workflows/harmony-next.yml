@@ -39,6 +39,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - name: Install verified Huawei DevEco command-line tools for Linux x64
         env:
           SDK_URL: ${{ vars.HARMONY_CLI_URL }}

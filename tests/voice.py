@@ -19,6 +19,102 @@ MIC="""()=>{
     return 8000/lag;};
   linkToken='voice';connected=true;dmrReady=true;$('swtxToggle').checked=true;paintDmr();
 }"""
+# Stands for the native engine: half-second blocks, a fifth of a second to convert each.
+ENGINE="""(own)=>{
+  const e=window.engine={card:'NVIDIA GeForce RTX 4060',voice:'',ready:null,parts:0,error:'',own,lines:{},ops:[],live:true,slow:200};
+  const status=()=>({show:!e.none,preferred:e.preferred,card:e.card,index:1,parts:e.parts,ready:e.ready,voice:e.voice,error:e.error,own:e.own});
+  const release=(l,n)=>{const pcm=l.in.splice(0,n);l.at=Math.max(l.at,performance.now())+e.slow;const at=l.at;setTimeout(()=>l.out.push(...pcm),at-performance.now());};
+  const base=window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke=async(name,a={})=>{
+    if(name!=='voice_ai')return base(name,a);
+    e.ops.push(a.op+(a.name?' '+a.name+(a.own?' own':''):''));
+    if(a.op==='status')return status();
+    if(a.op==='off'){Object.assign(e,{voice:'',ready:null,parts:0,error:''});return status();}
+    if(a.op==='voice'){e.voice='';e.parts=2;setTimeout(()=>{e.parts=5;e.ready={block:500,ms:e.slow,steps:6,live:e.live};e.voice=a.name;},300);return status();}
+    if(a.op==='import'){e.saved=a;e.own=[...new Set([...e.own,a.name])];return status();}
+    if(a.op==='remove'){e.own=e.own.filter(n=>n!==a.name);return status();}
+    if(e.dead)throw 'AI 变声引擎意外退出';
+    if(a.op==='begin'){if(!e.voice)throw '还没有准备好';e.lines[a.id]={in:[],out:[],at:0,total:0};return status();}
+    const l=e.lines[a.id];
+    if(a.op==='sound'){l.total+=a.pcm.length;l.in.push(...a.pcm);while(l.in.length>=8000)release(l,8000);}
+    if(a.op==='end'){l.in.push(...Array(1120).fill(0));release(l,1e9);l.closing=true;}
+    const pcm=l.out.splice(0);
+    return {pcm,done:!!l.closing&&performance.now()>l.at+20&&!l.out.length};
+  };
+}"""
+def voice_ai(b,shots):
+    p=client(b);p.evaluate(MIC)
+    p.evaluate("navigate('audio')")
+    check(p.evaluate("$('voiceAiBox').hidden&&$('voiceBuiltin').offsetHeight>0"),'no NVIDIA card: no AI entry, built-in voices as before')
+    p.evaluate(ENGINE,['阿姨 1'])
+    for system in ('android','ios','macos','linux','harmony'):
+        p.evaluate("os=>{window.wasOs??=shell.os;shell.os=os;return findAi()}",system)
+        assert p.evaluate("$('voiceAiBox').hidden&&!engine.ops.length"),system
+    check(True,'phones, tablets, macOS and Linux are not even asked')
+    # A discrete card that is not from NVIDIA: preferred, but no AI entry. Told once.
+    p.evaluate("()=>{shell.os='windows';engine.none=true;engine.preferred={name:'Radeon RX 7600',set:true};window.lines=[];const say=addSystem;addSystem=(...a)=>{lines.push(a[0]);say(...a);};return findAi()}")
+    check(p.evaluate("$('voiceAiBox').hidden&&lines.length===1&&lines[0].includes('Radeon RX 7600 · 已在 Windows 图形设置中设为优先使用')"),'preferring the discrete card is told in the log')
+    p.evaluate("()=>{engine.none=false;engine.preferred.set=false;engine.ops.length=0}")
+    # Someone who used the built-in voice gets it by AI.
+    p.evaluate("()=>{shell.os='windows';state.voiceAi=null;state.voiceEffect='yujie';$('voiceEffect').value='yujie';window.job=findAi()}")
+    wait_ui(p,"!$('voiceAiBox').hidden&&$('voiceAiState').textContent.includes('正在载入')")
+    p.evaluate("toggleDmr()")
+    check(p.evaluate("!capture&&state.voiceAi==='yujie'"),'nothing is sent in the own voice while the model loads')
+    wait_ui(p,'aiReady()')
+    check(p.evaluate("$('voiceAiState').textContent.includes('0.8 秒')&&$('voiceAiCard').textContent.includes('RTX 4060')&&$('voiceBuiltin').hidden&&$('voiceCustom').hidden&&$('voiceConsoleText').textContent==='AI · 御姐音'"),'found and chosen by itself, delay is told')
+    if shots:p.locator('#voiceCard').screenshot(path=shots+'/voice-ai.png')
+    p.evaluate("()=>{shell.os=wasOs}") # the microphone of these tests
+    p.evaluate("()=>{sent.length=0;window.times=[];const push=sent.push.bind(sent);sent.push=x=>{times.push(performance.now());return push(x);};window.t0=performance.now();return toggleDmr()}")
+    wait_ui(p,'sent.length>25')
+    f=p.evaluate("pitchOf(sent.slice(10,20).flat())")
+    check(114<f<126 and p.evaluate("sent.every(x=>x.length===480&&x.every(Number.isInteger))"),'converted sound goes on air · %d Hz'%f)
+    first=p.evaluate("times[0]-t0");late=p.evaluate("Math.max(...times.map((t,i)=>t-times[0]-i*60))")
+    ahead=p.evaluate("Math.max(...times.map((t,i)=>i*60-(t-times[0])))")
+    check(first>600 and late<250 and ahead<560,'first after %d ms, then in time for the radio: at most %d ms late, %d ms ahead'%(first,late,ahead))
+    # Letting go: the microphone stops, the last words are still sent.
+    p.evaluate("()=>{transmitting=true;const l=Object.values(engine.lines).pop();toggleDmr();window.told=l;window.n0=sent.length}")
+    check(p.evaluate("!!capture?.tail&&$('pttButton').textContent.includes('正在送出最后一句')"),'the end is announced')
+    wait_ui(p,'!capture')
+    n=p.evaluate("sent.length*480-(told.total+1120)/2")
+    check(-10<n<=480 and p.evaluate("sent.length>n0+3&&!transmitting"),'nothing that was said is lost')
+    # Pressed twice: stops at once.
+    p.evaluate("()=>{sent.length=0;return toggleDmr()}");wait_ui(p,'sent.length>3')
+    p.evaluate("()=>{toggleDmr();toggleDmr()}")
+    check(p.evaluate('!capture'),'a second press cuts it off')
+    p.wait_for_timeout(700);n=p.evaluate('sent.length');p.wait_for_timeout(300)
+    check(p.evaluate('sent.length')==n,'and nothing follows')
+    p.evaluate("()=>toggleDmr()");wait_ui(p,'sent.length>%d'%(n+3))
+    p.evaluate("()=>{engine.dead=true;engine.ready=null;engine.voice='';engine.ops.length=0}")
+    wait_ui(p,'!capture&&engine.ops.some(o=>o.startsWith("voice"))')
+    p.evaluate('()=>{engine.dead=false}');wait_ui(p,'aiReady()')
+    check(True,'an engine that dies ends the transmission and is started again')
+    p.click('#voiceTest');wait_ui(p,"!!previewSample&&preview?.working")
+    check(p.evaluate("previewRate===16000&&previewSample.length>=64000"),'preview records in full quality')
+    wait_ui(p,'!!preview&&!preview.working&&heard.length');p.evaluate('stopPreview()')
+    check(p.evaluate("heard.at(-1)>=32000&&heard.at(-1)%480===0"),'and is converted and compressed')
+    # A voice of one's own: the best three seconds.
+    wav=make_wav(24000,[(2,0),(4,.4),(2,0)])
+    p.set_input_files('#voiceAiFile',{'name':'我的 御姐(1).wav','mimeType':'audio/wav','buffer':wav})
+    wait_ui(p,"aiName()==='own:我的 御姐 1'&&aiReady()")
+    check(p.evaluate("""engine.saved.rate===22050&&engine.saved.pcm.length>=66150&&engine.saved.pcm.length<67000&&engine.saved.pcm.slice(4000,66000).every((v,i,a)=>i%200||a.slice(i,i+200).some(x=>Math.abs(x)>3000))
+      &&$('voiceConsoleText').textContent==='AI · 我的 御姐 1'&&engine.ops.at(-1)!=='import'"""),'an imported voice is cut to its speech and used')
+    p.set_input_files('#voiceAiFile',{'name':'x.wav','mimeType':'audio/wav','buffer':make_wav(24000,[(2,.4)])})
+    p.wait_for_timeout(300);check(p.evaluate("aiName()==='own:我的 御姐 1'"),'one that is too short is refused')
+    p.click('#voiceAiRemove');wait_ui(p,"!aiName()&&!engine.own.includes('我的 御姐 1')")
+    check(p.evaluate("!$('voiceBuiltin').hidden&&$('voiceConsoleText').textContent==='御姐音'"),'without AI the built-in voice returns')
+    p.evaluate("()=>{engine.live=false}");p.select_option('#voiceAi','yuma')
+    wait_ui(p,"!aiName()&&$('voiceAiState').textContent.includes('速度不够')")
+    check(p.evaluate("state.voiceAi===''&&!$('voiceBuiltin').hidden"),'a card that is too slow falls back and says so')
+    p.set_viewport_size({'width':360,'height':780})
+    check(p.evaluate("document.documentElement.scrollWidth<=innerWidth+1"),'fits a narrow window')
+    p.close()
+def make_wav(rate,parts):
+    import io,math,struct,wave
+    out=io.BytesIO();x=[]
+    for seconds,level in parts:x+=[int(32767*level*math.sin(i*.05)) for i in range(int(rate*seconds))]
+    with wave.open(out,'wb') as w:
+        w.setnchannels(1);w.setsampwidth(2);w.setframerate(rate);w.writeframes(struct.pack('<%dh'%len(x),*x))
+    return out.getvalue()
 def voice(b,shots):
     p=client(b)
     p.evaluate(MIC)
@@ -85,6 +181,6 @@ def wrong_state(b):
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM'),args=['--autoplay-policy=no-user-gesture-required'])
     try:
-        voice(b,os.environ.get('SHOTS'));wrong_state(b)
+        voice(b,os.environ.get('SHOTS'));voice_ai(b,os.environ.get('SHOTS'));wrong_state(b)
         assert not issues,issues
     finally:b.close()

@@ -21,6 +21,12 @@
 
 实验性语音使用 [blip25-vocoder 1.3.0](https://crates.io/crates/blip25-vocoder/1.3.0)，MIT，© 2026 Chance Lindsey。上游专利声明注明仅供研究和教育，编译、运行和分发可能涉及专利许可。请先评估适用的许可要求。完整许可、归属及专利声明见 [随包声明](ui/storage-licenses.txt)。
 
+## AI 变声（仅 Windows x64 程序）
+
+[src-tauri/voice](src-tauri/voice/README.md) 移植自 [VoxShift](https://github.com/Metrix187/voxshift)，采用 **GPL-3.0**，编译进 Windows x64 的频航主程序。这部分代码及模型按 GPL-3.0 使用、修改和再分发，不受本项目非商业许可的限制。其他平台的程序不含这部分代码。
+
+随附模型与组件：Seed-VC（GPL-3.0）、Whisper-small 编码器（Apache-2.0，OpenAI）、BigVGAN v2（MIT，© NVIDIA）、CAMPPlus（Apache-2.0）、ONNX Runtime（MIT，© Microsoft）、DirectML（Microsoft 可再分发许可）。参考音色由 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（Apache-2.0）合成，不含真人录音。完整清单见 [src-tauri/voice/README.md](src-tauri/voice/README.md)，许可证随包放在 `voice-ai/Licenses`。
+
 ## 登记地估算
 
 [GeoNames](https://www.geonames.org/)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。从 [CN、cities15000、cities500、countryInfo 和 admin1CodesASCII](https://download.geonames.org/export/dump/) 中筛选行政区、乡镇、城市与地名别名，整理简繁写法，按地理网格编排并对补充参考点坐标取整至小数点后四位。代表点用于登记地标记与附近地名提示，不能证明实时位置或行政区边界。

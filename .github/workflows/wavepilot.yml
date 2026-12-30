@@ -77,6 +77,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -96,6 +101,7 @@ jobs:
           node --test tests/map-config.test.mjs tests/playout.test.mjs
           bash -n scripts/ci/linglong-build.sh
           python tests/release_test.py
+          python tests/voice_engine.py
           python tests/publish_feed.py
           rustc --edition=2021 --test src-tauri/src/wav.rs -o "$RUNNER_TEMP/wav-test"
           "$RUNNER_TEMP/wav-test"
@@ -103,6 +109,7 @@ jobs:
           cargo test --locked --manifest-path tests/feed/Cargo.toml
           python tests/verify_release.py
           cargo test --locked --manifest-path src-tauri/vault/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/voice/Cargo.toml
 
       - name: Select map providers
         id: map_policy
@@ -152,9 +159,20 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out with the AI voice model
+        if: matrix.label == 'Windows-x64'
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Check out without the AI voice model, 850 MB
+        if: matrix.label != 'Windows-x64'
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -192,9 +210,14 @@ jobs:
           TIANDITU_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_KEY || '' }}
           TIANDITU_SERVICE_KEY: ${{ steps.map_policy.outputs.tdt == 'true' && secrets.TIANDITU_SERVICE_KEY || '' }}
         run: node scripts/prepare-map-config.mjs --from-actions
+      - name: AI voice model and runtime
+        if: matrix.label == 'Windows-x64'
+        run: |
+          python scripts/ci/voice.py prepare
+          echo "WP_EXTRA_CONFIG=src-tauri/voice/dist/bundle.json" >> "$GITHUB_ENV"
       - name: Windows NSIS
         if: runner.os == 'Windows'
-        run: npm run tauri -- build --ci --target "$WP_TARGET" --bundles "$WP_BUNDLE"
+        run: npm run tauri -- build --ci --target "$WP_TARGET" --bundles "$WP_BUNDLE" ${WP_EXTRA_CONFIG:+--config "$WP_EXTRA_CONFIG"}
       - name: macOS universal DMG and app
         if: runner.os == 'macOS'
         env:
@@ -247,6 +270,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -368,6 +396,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -447,6 +480,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -498,6 +536,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/download-artifact@v8
         with:
           name: wp-linux-${{ matrix.cpu }}
@@ -552,6 +595,11 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          # The AI voice model, 850 MB, only goes into the 64-bit Windows package.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/src-tauri/voice/model/
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
