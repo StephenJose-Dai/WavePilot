@@ -18,6 +18,7 @@ non-commercial terms of WavePilot's own licence do not apply to this folder.
 | Seed-VC networks, exported by VoxShift | [Plachtaa/seed-vc](https://github.com/Plachtaa/seed-vc) | GPL-3.0 |
 | Whisper-small encoder | [openai/whisper-small](https://huggingface.co/openai/whisper-small) | Apache-2.0 |
 | BigVGAN v2 vocoder | [nvidia/bigvgan_v2_22khz_80band_256x](https://huggingface.co/nvidia/bigvgan_v2_22khz_80band_256x) | MIT, © NVIDIA |
+| Vocos mel 22 kHz vocoder, for slower cards | [BSC-LT/vocos-mel-22khz](https://huggingface.co/BSC-LT/vocos-mel-22khz), exported by [k2-fsa](https://github.com/k2-fsa/sherpa-onnx/releases/tag/vocoder-models) | Apache-2.0 |
 | CAMPPlus speaker embedding | [funasr/campplus](https://huggingface.co/funasr/campplus) | Apache-2.0 |
 | ONNX Runtime with DirectML 1.24.4 | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | MIT, © Microsoft |
 | DirectML.dll | ships with ONNX Runtime | Microsoft DirectML redistributable licence |

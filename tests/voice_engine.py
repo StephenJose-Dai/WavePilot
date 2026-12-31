@@ -26,13 +26,14 @@ class VoiceTests(unittest.TestCase):
             if name not in up:raise OSError('404')
             return io.BytesIO(up[name])
         wheel={**self.item('ort.whl',b'wheel','name'),'url':'https://example.org/releases/download/ort.whl'};up['ort.whl']=b'wheel'
-        (self.tmp/'model.json').write_text(json.dumps({'upstream':'https://example.org','tag':'models-v0','files':[],'runtime':wheel,'ported':{}}))
+        light={**self.item('light.onnx',b'light'),'url':'https://example.org/releases/download/light.onnx'};up['light.onnx']=b'light'
+        (self.tmp/'model.json').write_text(json.dumps({'upstream':'https://example.org','tag':'models-v0','files':[],'extra':[light],'runtime':wheel,'ported':{}}))
         store=self.tmp/'model'
         with patch.object(voice,'VOICE',self.tmp),patch.object(voice,'STORE',store),patch.object(voice,'PIECE',1_000_000),patch.object(voice.urllib.request,'urlopen',urlopen),\
              patch.object(voice,'newest',lambda u:tag),patch.object(voice,'ported',lambda u,k:[]),patch.object(voice.time,'sleep'):
             tag='models-v1';offer(tag)
             self.assertEqual(voice.update(),(True,tag,[]))
-            self.assertEqual(sorted(p.name for p in store.iterdir()),['a.onnx.01','a.onnx.02','a.onnx.03','c.json','ort.whl'])
+            self.assertEqual(sorted(p.name for p in store.iterdir()),['a.onnx.01','a.onnx.02','a.onnx.03','c.json','light.onnx','ort.whl'])
             voice.models(self.tmp/'out');self.assertEqual((self.tmp/'out/a.onnx').read_bytes(),files['a.onnx'])
             asked.clear();self.assertEqual(voice.update(),(False,tag,[]));self.assertEqual(asked,['models-v1/manifest.json'],'nothing is downloaded twice')
             # A new model: pieces of files that did not change stay as they are.
@@ -76,7 +77,7 @@ class VoiceTests(unittest.TestCase):
         self.assertLess(sum(f['size'] for f in m['files']),1.8e9)
         self.assertLess(voice.PIECE,50<<20)
         if voice.STORE.is_dir():
-            self.assertTrue(all(voice.stored(f) for f in m['files']) and voice.good(voice.STORE/m['runtime']['name'],m['runtime']))
+            self.assertTrue(all(voice.stored(f) for f in voice.files_of(m)) and voice.good(voice.STORE/m['runtime']['name'],m['runtime']))
             print('model in the repository checked')
     def test_every_voice_of_the_menu_has_a_recording(self):
         menu=re.search(r'const aiVoices=\[(.*?)\];',(root/'ui/voice-ai.js').read_text(encoding='utf-8'),re.S)[1]
@@ -88,7 +89,7 @@ class VoiceTests(unittest.TestCase):
                 self.assertGreaterEqual(w.getnframes(),66150,f.name)
     def test_package(self):
         dist=self.tmp/'dist'
-        sizes={'models/'+f['path']:f['size'] for f in voice.listing()['files']}
+        sizes={'models/'+f['path']:f['size'] for f in voice.files_of(voice.listing())}
         for base in (dist,self.tmp/'app/voice-ai'):
             for name in voice.installed():
                 f=base/name;f.parent.mkdir(parents=True,exist_ok=True)

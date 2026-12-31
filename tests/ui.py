@@ -564,8 +564,8 @@ def amap_credentials(b):
     p.click('#allowGps')
     wait_ui(p,'amapComplete')
     p.evaluate("""()=>{
-      const set=window.setTimeout;
-      window.setTimeout=(cb,ms,...args)=>set(cb,ms===5000?750:ms,...args);
+      const set=window.realTimeout=window.setTimeout;
+      window.setTimeout=(cb,ms,...args)=>set(cb,ms===12000?750:ms,...args);
     }""")
     p.click('#mapSatellite')
     wait_ui(p,"satelliteOn&&amapComplete&&roadWarning")
@@ -576,12 +576,33 @@ def amap_credentials(b):
     p.click('#mapSatellite')
     wait_ui(p,"satelliteOn&&satellitePreview&&satellitePreview.naturalWidth>0")
     wait_ui(p,"satelliteOn&&amapComplete&&roadWarning")
-    check(versions==['1.4.15','1.4.15','2.0'] and p.evaluate("!satellitePreview&&amapFrame.style.opacity==='1'"),'AMap satellite timeout retries imagery, road failure leaves imagery visible')
+    check(versions==['1.4.15','1.4.15','2.0'] and p.evaluate("!satellitePreview&&!amapFrame.style.pointerEvents"),'AMap satellite timeout retries imagery, road failure leaves imagery visible')
     p.click('#mapSatellite')
     wait_ui(p,"!satelliteOn&&amapComplete")
     p.click('#mapSatellite')
     wait_ui(p,"satelliteOn&&amapComplete")
     check(versions[-2:]==['2.0','2.0'] and len(versions)==4,'reuses successful satellite path within the session')
+    p.click('#mapSatellite')
+    wait_ui(p,"!satelliteOn&&amapComplete")
+    # Most tiles are there, one hangs: "complete" never comes, the imagery is shown all the same.
+    tiles=[]
+    def tile(route):
+        tiles.append(route.request.url)
+        route.fulfill(content_type='image/gif',body=__import__('base64').b64decode('R0lGODlhAQABAAAAACw='))
+    p.route('https://webst01.is.autonavi.com/**',tile)
+    p.unroute('https://webapi.amap.com/maps?*')
+    def partial(route):
+        versions.append(parse_qs(urlsplit(route.request.url).query)['v'][0])
+        route.fulfill(content_type='application/javascript',body='window.noComplete=true;for(let i=0;i<5;i++)new Image().src="https://webst01.is.autonavi.com/appmaptile?x="+i;'+sdk)
+    p.route('https://webapi.amap.com/maps?*',partial)
+    p.evaluate("()=>{window.setTimeout=window.realTimeout}")
+    count=len(versions)
+    p.click('#mapSatellite')
+    wait_ui(p,"satelliteOn&&!!amapFrame&&!!satellitePreview")
+    check(p.evaluate("(()=>{const f=getComputedStyle(amapFrame);return f.opacity==='1'&&satellitePreview.style.zIndex==='1'})()"),'satellite page is never transparent, the old picture lies on it')
+    p.wait_for_timeout(3000)
+    wait_ui(p,"satelliteOn&&amapComplete&&!satellitePreview")
+    check(len(versions)==count+1 and len(tiles)==5,'one hanging tile does not hold the satellite imagery back')
     p.close()
 
 def client_fixes(b):

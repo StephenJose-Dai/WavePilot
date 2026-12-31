@@ -46,7 +46,7 @@ class AiVoice{
         if(this.ready.length)this.hand([...this.ready,...Array(480-this.ready.length).fill(0)]);
         return;
       }
-      if(this.sent-this.got>16000*6)throw Error('显卡处理不过来，AI 变声已停止');
+      if(this.sent-this.got>16000*12)throw Error('显卡处理不过来，AI 变声已停止');
     }
   }
 }
@@ -69,7 +69,7 @@ function paintAi(){
     ai.error?ai.error:
     aiReady()?`已就绪 · 说话后约 ${((r.block+r.ms+90)/1000).toFixed(1)} 秒发出`:
     ai.ready?'正在切换音色…':
-    ai.parts>=5?'正在测试显卡速度…':`正在载入 AI 模型 ${ai.parts||0} / 5`);
+    ai.parts>=5?'正在测试显卡速度，首次约需一分钟…':`正在载入 AI 模型 ${ai.parts||0} / 5`);
 }
 function fillAi(){
   const box=$('voiceAi');box.replaceChildren(new Option('关闭（使用内置音色）',''));
@@ -98,8 +98,9 @@ async function useAi(name){
     if(mine!==aiWatch)return;
     if(ai.error)throw Error(ai.error);
     if(!ai.ready.live){
-      await useAi('');
-      aiNote=`${ai.card} 的速度不够，语音会断断续续。已改用内置音色`;
+      const slow=(ai.ready.ms/ai.ready.block).toFixed(1);
+      await useAi('');$('voiceAi').value='';
+      aiNote=`${ai.card} 转换 1 秒语音要 ${slow} 秒，来不及实时发出。已改用内置音色`;
       throw Error(aiNote);
     }
     addSystem(`AI 变声已就绪 · ${aiLabel()} · ${ai.card}`);

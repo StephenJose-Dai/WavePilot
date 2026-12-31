@@ -5,6 +5,7 @@ let inputProblem='',inputSerial=0,speakerFound=false,selectedRedirect='';
 $('captureDevice').addEventListener('change',()=>{
   selectedRedirect=$('captureDevice').selectedOptions[0]?.dataset.redirected==='1'?$('captureDevice').value:'';
   if(shell.os==='windows')void syncMicInputs();
+  paintDmr();
 });
 const remoteAudio=label=>/remote audio|remote desktop|remote sound|远程音频|遠端音訊|遠端音效|远程桌面|遠端桌面|\brdp\b|anydesk|teamviewer|rustdesk|todesk|向日葵|sunlogin|splashtop|parsec|citrix|vmware virtual microphone/i.test(label||'');
 const nativeLabel=s=>s.toLowerCase().replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i,'').trim();
@@ -147,6 +148,8 @@ function paintDmr(){
   const rigRunning=!!window.rigGateway?.running;
   window.rigGateway?.paint();window.modemGateway?.paint();
   $('micStatus').textContent=(capture?.stream||capture?.nativeLive)?'采音中':'未采音';
+  // A virtual cable is silent unless other software plays into it.
+  $('captureHint').hidden=!/\bCABLE\b|VB-Audio|Voicemeeter|Virtual Audio Cable|虚拟声卡/i.test($('captureDevice').selectedOptions[0]?.textContent||'');
   $('audioPermissionStatus').textContent=(capture?.stream||capture?.nativeLive)?'正在发射采音':rigRunning?'手台热点正在监听所选输入':'仅点击开始发射时采音';
   const b=$('pttButton'),ready=connected&&dmrReady&&!quitting;
   const active=!!capture||transmitting;

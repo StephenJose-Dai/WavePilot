@@ -11,10 +11,22 @@ const SEARCH: usize = TICK;
 const PAST: usize = 125 * TICK; // for the words
 const NEAR: usize = 25; // of that, ticks for the voice
 const AHEAD: usize = TICK;
+/// Frames the vocoder hears before its first one counts.
+const CONTEXT: usize = 20;
+
+/// What the encoder hears at once at once, in fiftieths of a second. The
+/// longest block needs 280. The silence after it matters: without it the end of
+/// the words, the very part that is new, comes out blurred.
+pub const WINDOW: usize = 600;
 
 pub struct Stream {
     pub block: usize,
     pub steps: usize,
+    /// Steps with guidance.
+    pub guided: usize,
+    /// Makes sound only of what is new and a little before. The original makes it
+    /// of everything.
+    pub trim: bool,
     input: Vec<f32>,
     tail: Vec<f32>,
     waiting: Vec<f32>,
@@ -24,12 +36,12 @@ pub struct Stream {
 }
 impl Stream {
     /// `block` in fiftieths of a second.
-    pub fn new(block: usize, steps: usize) -> Self {
+    pub fn new(block: usize, steps: usize, guided: usize, trim: bool) -> Self {
         let block = block * TICK;
-        Self { block, steps, input: vec![0.0; PAST + FADE + SEARCH + block + AHEAD], tail: vec![0.0; FADE], waiting: Vec::new(), loud: false, owed: 0 }
+        Self { block, steps, guided, trim, input: vec![0.0; PAST + FADE + SEARCH + block + AHEAD], tail: vec![0.0; FADE], waiting: Vec::new(), loud: false, owed: 0 }
     }
     pub fn reset(&mut self) {
-        *self = Self::new(self.block / TICK, self.steps);
+        *self = Self::new(self.block / TICK, self.steps, self.guided, self.trim);
     }
     pub fn push(&mut self, m: &mut Model, voice: &Voice, x: &[f32], mut out: impl FnMut(&[f32])) -> Result<(), String> {
         self.waiting.extend_from_slice(x);
@@ -69,7 +81,8 @@ impl Stream {
             let words = m.content(&self.input)?;
             let frames = (NEAR + ticks + AHEAD / TICK) * RATE / 50 / HOP;
             let cond = m.length(&words[skip * 768..], frames)?;
-            let wave = m.speak(voice, &cond, self.steps, 0.7)?;
+            let keep = if self.trim { ((ticks + 1) * RATE / 50).div_ceil(HOP) + CONTEXT } else { usize::MAX };
+            let wave = m.speak(voice, &cond, self.steps, self.guided, keep)?;
             let (want, late) = (ticks * RATE / 50, AHEAD / TICK * RATE / 50);
             let wave = m.resample.run(&wave[wave.len().saturating_sub(want + late)..wave.len() - late], RATE, IO);
             let n = wave.len().min(y.len());
@@ -115,11 +128,12 @@ mod tests {
         let get = |n: &str| -> Vec<f32> {
             std::fs::read(Path::new(&e).join(n)).unwrap().chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect()
         };
-        let mut m = Model::load(Path::new(&dir), Path::new(&lib), None, |_| {}).unwrap();
+        let mut m = Model::load(Path::new(&dir), Path::new(&lib), None, WINDOW, |_| {}).unwrap();
+        m.listen(None).unwrap();
         let v = m.voice(&Path::new(&e).join("voice.wav")).unwrap();
         m.random.1 = get("s_noise.f32");
         let (x, want) = (get("s_in.f32"), get("s_out.f32"));
-        let mut s = Stream::new(25, 6);
+        let mut s = Stream::new(25, 6, 6, false);
         let mut y = Vec::new();
         s.push(&mut m, &v, &x, |p| y.extend_from_slice(p)).unwrap();
         assert_eq!(y.len(), want.len());

@@ -171,6 +171,94 @@ impl Features {
     }
 }
 
+/// Between the spectrum of the conversion network, 80 bands up to 11 kHz, and the
+/// light vocoder Vocos, which wants 80 bands up to 8 kHz and answers in spectra.
+pub struct Vocos {
+    /// Middle of the bands that come in, and the logarithm of their weight.
+    from: Vec<(f64, f64)>,
+    bands: Matrix,
+    spans: Vec<(usize, usize)>,
+    back: Arc<dyn Fft<f64>>,
+}
+const BINS: usize = 513;
+const WIDTH: f64 = 22_050.0 / 1024.0;
+/// Corners of 80 triangles on the scale of Slaney, from 0 to `top` Hz.
+fn corners(top: f64) -> Vec<f64> {
+    let step = 6.4f64.ln() / 27.0;
+    let mel = if top < 1000.0 { top * 0.015 } else { 15.0 + (top / 1000.0).ln() / step };
+    (0..82).map(|i| i as f64 / 81.0 * mel).map(|m| if m < 15.0 { m / 0.015 } else { 1000.0 * ((m - 15.0) * step).exp() }).collect()
+}
+impl Vocos {
+    pub fn new(f: &Features) -> Self {
+        let (m, _) = &f.mel;
+        let from = corners(11_025.0)[1..81].iter().enumerate()
+            .map(|(b, &hz)| (hz, (0..m.rows).map(|r| m.at(r, b)).sum::<f64>().max(1e-9).ln())).collect();
+        let c = corners(8000.0);
+        let mut data = vec![0.0; BINS * 80];
+        for k in 0..BINS {
+            let hz = k as f64 * WIDTH;
+            for b in 0..80 {
+                let v = ((hz - c[b]) / (c[b + 1] - c[b])).min((c[b + 2] - hz) / (c[b + 2] - c[b + 1])).max(0.0);
+                data[k * 80 + b] = v * 2.0 / (c[b + 2] - c[b]);
+            }
+        }
+        let bands = Matrix { rows: BINS, cols: 80, data };
+        let spans = bands.spans();
+        Self { from, bands, spans, back: FftPlanner::new().plan_fft_inverse(1024) }
+    }
+    /// [80, frames] to [80, frames].
+    pub fn bands(&self, mel: &[f32]) -> Vec<f32> {
+        let frames = mel.len() / 80;
+        let mut out = vec![0.0; mel.len()];
+        for t in 0..frames {
+            let level = |b: usize| mel[b * frames + t] as f64 - self.from[b].1;
+            let mut b = 0;
+            let spectrum: Vec<f64> = (0..BINS).map(|k| {
+                let hz = k as f64 * WIDTH;
+                while b < 79 && self.from[b + 1].0 < hz {
+                    b += 1;
+                }
+                if hz <= self.from[0].0 {
+                    return level(0).exp();
+                }
+                if b == 79 {
+                    return level(79).exp();
+                }
+                let part = (hz - self.from[b].0) / (self.from[b + 1].0 - self.from[b].0);
+                (level(b) * (1.0 - part) + level(b + 1) * part).exp()
+            }).collect();
+            for (b, &(from, to)) in self.spans.iter().enumerate() {
+                out[b * frames + t] = (from..to).map(|k| self.bands.at(k, b) * spectrum[k]).sum::<f64>().max(1e-5).ln() as f32;
+            }
+        }
+        out
+    }
+    /// Size and direction of each part of the spectrum, [513, frames], to sound.
+    pub fn wave(&self, size: &[f32], x: &[f32], y: &[f32]) -> Vec<f32> {
+        let frames = size.len() / BINS;
+        let win: Vec<f64> = hanning(1025)[..1024].to_vec();
+        let (mut out, mut sum) = (vec![0.0f64; frames * 256 + 768], vec![0.0f64; frames * 256 + 768]);
+        let mut buf = vec![Complex::default(); 1024];
+        for t in 0..frames {
+            for k in 0..BINS {
+                let i = k * frames + t;
+                let v = Complex::new(x[i] as f64, y[i] as f64) * size[i] as f64;
+                buf[k] = v;
+                if k > 0 && k < 512 {
+                    buf[1024 - k] = v.conj();
+                }
+            }
+            (buf[0].im, buf[512].im) = (0.0, 0.0);
+            self.back.process(&mut buf);
+            for i in 0..1024 {
+                out[t * 256 + i] += buf[i].re / 1024.0 * win[i];
+                sum[t * 256 + i] += win[i] * win[i];
+            }
+        }
+        (384..384 + frames * 256).map(|i| (out[i] / sum[i].max(0.05)) as f32).collect()
+    }
+}
+
 fn bessel(x: f64) -> f64 {
     let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
     while term > 1e-17 * sum {

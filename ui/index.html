@@ -458,6 +458,7 @@
         <div class="card">
           <div class="section-title"><div><span class="eyebrow">DEVICE ROUTING</span><h3>音频设备</h3></div><button class="secondary-button" type="button" id="refreshInputs" hidden>刷新输入设备</button><span class="subtle-tag" id="deviceStatus">等待设备枚举</span></div>
           <label class="field"><span>麦克风 / Capture</span><select id="captureDevice"><option value="">系统默认麦克风</option></select></label>
+          <p class="rig-help" id="captureHint" hidden>这是虚拟声卡，不是麦克风。只有其他软件把声音播放到它的输入端（如 CABLE Input）时才有声音。频航自己变声并直接发射，不需要虚拟声卡，请选你的真实麦克风。</p>
           <label class="field"><span>扬声器 / Playback</span><select id="playbackDevice"><option value="">系统默认扬声器</option></select></label>
           <div id="inputHelp" hidden><span id="inputAdvice"></span> <button class="secondary-button" type="button" id="soundSettings">打开 Windows 声音设置</button></div>
           <div class="audio-meter-block"><div class="level-label"><span>输入电平</span><strong id="inputMeterText">0%</strong></div><div class="meter-track"><i id="inputMeter"></i></div><div class="level-label"><span>输出电平</span><strong id="outputMeterText">0%</strong></div><div class="meter-track"><i id="outputMeter"></i></div></div>
@@ -480,7 +481,7 @@
           </div>
           <div class="inline-actions"><button class="secondary-button" type="button" id="voiceAiImport">导入参考录音</button><button class="secondary-button" type="button" id="voiceAiRemove" hidden>删除此音色</button><span class="inline-status" id="voiceAiState" role="status"></span></div>
           <input id="voiceAiFile" type="file" accept="audio/*" hidden>
-          <p class="rig-help">由显卡在本机实时转换，不联网，声音比内置音色更像真人，但会晚约一秒发出。松开发射后会先把最后一句送完再结束。导入一段 3 秒以上、没有背景音乐的清晰人声，就能说出那个声音。请只导入本人或已同意的人的声音。</p>
+          <p class="rig-help">由显卡在本机实时转换，不联网，声音比内置音色更像真人，但会晚一秒左右发出，较旧的显卡会晚两三秒。松开发射后会先把最后一句送完再结束。导入一段 3 秒以上、没有背景音乐的清晰人声，就能说出那个声音。请只导入本人或已同意的人的声音。</p>
         </div>
         <div class="settings-grid three-col" id="voiceBuiltin">
           <label class="field"><span>效果</span><select id="voiceEffect"><option value="off">关闭（原声）</option><optgroup label="女声"><option value="loli">萝莉音</option><option value="girl">少女音</option><option value="youngyu">少御音</option><option value="yujie">御姐音</option><option value="shaofu">少妇音</option><option value="yuma">御妈音</option><option value="queen">女王音</option><option value="siren">妖孽音</option><option value="greentea">绿茶音</option><option value="madam">老鸨音</option><option value="dama">大妈音</option><option value="granny">老年音（女）</option><option value="neutral">中性嗓</option><option value="smoky">烟嗓</option></optgroup><optgroup label="男声"><option value="boy">正太音</option><option value="teen">少年音</option><option value="puppy">奶狗音</option><option value="noble">公子音</option><option value="youth">青年音</option><option value="younguncle">青叔音</option><option value="uncle">大叔音</option><option value="emperor">帝王音</option><option value="grandpa">老年音（男）</option></optgroup><optgroup label="特效"><option value="hacker">黑客蒙面</option><option value="robot">机器人</option><option value="custom">自定义</option></optgroup></select></label>

@@ -1835,7 +1835,7 @@ function mapMessage(data){
     clearTimeout(amapTimeout);amapComplete=true;
     if(satelliteOn)preferredSatelliteCompat=satelliteCompat;
     satellitePreview?.remove();satellitePreview=null;
-    if(amapFrame){amapFrame.style.opacity='1';amapFrame.style.pointerEvents='';}
+    if(amapFrame)amapFrame.style.pointerEvents='';
     mapNotice('');
   }
   if(data.type==='moved')mapAutoFit=false;
@@ -1916,10 +1916,13 @@ function renderAmapStationMap(){
       localFrame||base.startsWith('wpmap:')?'*':base,[channel.port2]);
   };
   frame.onerror=()=>{if(amapFrame===frame)failAmap('script');};
-  amapTimeout=setTimeout(()=>{if(amapFrame===frame&&!amapComplete)failAmap(amapDiagnostic||'timeout');},satelliteOn&&!satelliteRetried?5000:12000);
+  amapTimeout=setTimeout(()=>{if(amapFrame===frame&&!amapComplete)failAmap(amapDiagnostic||'timeout');},satelliteOn?(satelliteRetried?18000:12000):12000);
   if(satelliteOn&&satellitePreview){
-    frame.style.cssText='position:absolute;inset:0;opacity:0.001;pointer-events:none';
-    sdk.replaceChildren(satellitePreview,frame);
+    // Under the old picture, not transparent: a WebView may stop drawing a page
+    // that it takes for invisible, and that page would never be complete.
+    frame.style.cssText='position:absolute;inset:0;pointer-events:none';
+    satellitePreview.style.cssText+=';position:absolute;inset:0;z-index:1;pointer-events:none';
+    sdk.replaceChildren(frame,satellitePreview);
   }else sdk.replaceChildren(frame);
 }
 // During an AMap outage, keep the position markers and distance on a blank surface.

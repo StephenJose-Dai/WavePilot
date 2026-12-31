@@ -135,6 +135,7 @@ function draw(){
 function create(){
   if(initialized||!window.AMap?.Map||!latest)return;
   initialized=true;
+  const started=performance.now();
   send('sdk');
   try{
     // Wait for imagery alone. A missing road tile must not hold the satellite view.
@@ -150,7 +151,7 @@ function create(){
     document.getElementById('map').addEventListener('wheel',()=>send('moved'),{passive:true});
     map.on('dragend',view);map.on('zoomend',view);
     let completed=false;
-    map.on('complete',()=>{
+    const show=()=>{
       if(completed)return;
       completed=true;
       draw();
@@ -164,7 +165,17 @@ function create(){
           else roads.setMap(map);
         }catch{send('road-error');}
       }
-    });
+    };
+    map.on('complete',show);
+    // One slow tile holds back "complete" for all others. Imagery that has mostly
+    // arrived is shown, the rest follows on the open map.
+    if(latest.satellite){
+      const tiles=()=>performance.getEntriesByType('resource').filter(r=>/^https:\/\/[\w.-]*(is\.autonavi|is\.amap)\.com\//.test(r.name)&&r.responseEnd>0).length;
+      const watch=setInterval(()=>{
+        if(completed){clearInterval(watch);return;}
+        if(performance.now()-started>3000&&tiles()>=4){clearInterval(watch);show();}
+      },250);
+    }
     map.on('error',e=>{
       if(!completed)fail(reasonFor(e)||'init');
       else if(latest.satellite)send('road-error');

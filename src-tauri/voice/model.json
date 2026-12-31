@@ -48,5 +48,13 @@
   "voxshift/ai/onnx_backend.py": "d7987ce67eb7696e0a73da706b1828b41cc5c6c61e3996430f335f93e3070574",
   "voxshift/ai/features.py": "190949c54ab0b1cd8e3ec7f80066374d5d066d6edb16a99f6b0b9cd5efbc9f22",
   "voxshift/ai/seedvc.py": "e26c76765a587acc5622c2ed066fc3e67fbd2b2a39a7af9ccb8f7a98699247d5"
- }
+ },
+ "extra": [
+  {
+   "path": "vocos.onnx",
+   "size": 53884024,
+   "sha256": "0574a135aa1db2de6e181050db2ec528496cacd4a4701fc5d7faf9f9804c0081",
+   "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/vocoder-models/vocos-22khz-univ.onnx"
+  }
+ ]
 }

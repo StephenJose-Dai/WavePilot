@@ -25,7 +25,7 @@
 
 [src-tauri/voice](src-tauri/voice/README.md) 移植自 [VoxShift](https://github.com/Metrix187/voxshift)，采用 **GPL-3.0**，编译进 Windows x64 的频航主程序。这部分代码及模型按 GPL-3.0 使用、修改和再分发，不受本项目非商业许可的限制。其他平台的程序不含这部分代码。
 
-随附模型与组件：Seed-VC（GPL-3.0）、Whisper-small 编码器（Apache-2.0，OpenAI）、BigVGAN v2（MIT，© NVIDIA）、CAMPPlus（Apache-2.0）、ONNX Runtime（MIT，© Microsoft）、DirectML（Microsoft 可再分发许可）。参考音色由 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（Apache-2.0）合成，不含真人录音。完整清单见 [src-tauri/voice/README.md](src-tauri/voice/README.md)，许可证随包放在 `voice-ai/Licenses`。
+随附模型与组件：Seed-VC（GPL-3.0）、Whisper-small 编码器（Apache-2.0，OpenAI）、BigVGAN v2（MIT，© NVIDIA）、Vocos mel 22kHz（Apache-2.0，BSC-LT）、CAMPPlus（Apache-2.0）、ONNX Runtime（MIT，© Microsoft）、DirectML（Microsoft 可再分发许可）。参考音色由 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)（Apache-2.0）合成，不含真人录音。完整清单见 [src-tauri/voice/README.md](src-tauri/voice/README.md)，许可证随包放在 `voice-ai/Licenses`。
 
 ## 登记地估算
 

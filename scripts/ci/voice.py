@@ -23,6 +23,9 @@ REDIST=('msvcp140.dll','msvcp140_1.dll','vcruntime140.dll','vcruntime140_1.dll')
 
 def listing():
     return json.loads((VOICE/'model.json').read_text(encoding='utf-8'))
+def files_of(here):
+    """Everything that belongs into models/: from VoxShift, and what WavePilot adds."""
+    return [*here['files'],*here.get('extra',[])]
 def digest(path):
     with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
 def good(path,item):
@@ -118,6 +121,11 @@ def update():
         STORE.mkdir(parents=True,exist_ok=True)
         fetch(here['runtime']['url'],here['runtime'],STORE/here['runtime']['name'])
         changed=True
+    for f in here.get('extra',[]):
+        if not stored(f):
+            with tempfile.TemporaryDirectory(dir=VOICE) as t:
+                fetch(f['url'],f,Path(t)/f['path']);split(Path(t)/f['path'],f)
+            changed=True
     try:
         tag=newest(upstream)
         if number(tag)<number(here['tag']):raise LookupError(f"{here['tag']} was withdrawn")
@@ -139,7 +147,7 @@ def update():
             (t/'files').mkdir()
             unpack([t/c['name'] for c in there['chunks']],files,t/'files')
             for f in wanted:split(t/'files'/f['path'],f)
-    keep={n for f in files for n in pieces(f)}|{here['runtime']['name']}
+    keep={n for f in [*files,*here.get('extra',[])] for n in pieces(f)}|{here['runtime']['name']}
     for old in STORE.iterdir():
         if old.name not in keep:old.unlink()
     if wanted or (tag,files)!=(here['tag'],here['files']):
@@ -168,13 +176,13 @@ def redist(folder):
 
 def installed():
     """Everything the package must hold, below voice-ai/."""
-    return [*RUNTIME,*REDIST,*('models/'+f['path'] for f in listing()['files']),
+    return [*RUNTIME,*REDIST,*('models/'+f['path'] for f in files_of(listing())),
         *('voices/'+f.name for f in sorted((VOICE/'voices').glob('*.wav'))),
         'Licenses/GPL-3.0.txt','Licenses/README.md','Licenses/ONNX-Runtime.txt','Licenses/ONNX-Runtime-ThirdParty.txt']
 
 def check(root):
     """Of an unpacked installer."""
-    sizes={'models/'+f['path']:f['size'] for f in listing()['files']}
+    sizes={'models/'+f['path']:f['size'] for f in files_of(listing())}
     for name in installed():
         file=root/'voice-ai'/name
         if not file.is_file() or file.stat().st_size!=sizes.get(name,file.stat().st_size) or not file.stat().st_size:
@@ -182,11 +190,11 @@ def check(root):
 
 def models(folder):
     folder.mkdir(parents=True)
-    for f in listing()['files']:join(f,folder/f['path'])
+    for f in files_of(listing()):join(f,folder/f['path'])
 
 def prepare():
     here=listing()
-    if not all(stored(f) for f in here['files']) or not good(STORE/here['runtime']['name'],here['runtime']):
+    if not all(stored(f) for f in files_of(here)) or not good(STORE/here['runtime']['name'],here['runtime']):
         print('::warning::The AI model is not in this repository yet. Run the workflow "AI Voice Model" once. Downloading it for this build.')
         update()
     shutil.rmtree(DIST,ignore_errors=True)
